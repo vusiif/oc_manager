@@ -6,15 +6,22 @@ import 'package:flutter/gestures.dart';
 
 import '../application/viewport_controller.dart';
 import '../domain/editor_state.dart';
+import '../domain/graph_document.dart';
+import '../geometry/scene_geometry.dart';
+import '../geometry/scene_geometry_builder.dart';
+import '../geometry/scene_hit_tester.dart';
 
 /// Unified single-owner pointer & tool state machine for Relation Studio 2.0.
 ///
 /// Mutates [renderNotifier] directly for transient gestures (pan, pinch zoom,
-/// node drag preview, box select) with zero Widget tree rebuilds, and only
-/// invokes [onMoveNodesCommit] when a drag commits cleanly on release.
+/// node drag preview, box select, interactive port connection) with zero Widget
+/// tree rebuilds, and delegates geometry-backed hit-testing to [SceneHitTester].
 class InteractionController {
   static const double mouseDragThresholdPx = 5.0;
   static const double touchDragThresholdPx = 8.0;
+  static const double mouseEdgeHitTolerancePx = 8.0;
+  static const double touchEdgeHitTolerancePx = 14.0;
+  static const double connectSnapMarginPx = 14.0;
 
   final ValueNotifier<CanvasRenderState> renderNotifier;
   final ViewportController viewportController;
@@ -23,6 +30,13 @@ class InteractionController {
     Map<int, Offset> nextPositions,
   )?
   onMoveNodesCommit;
+  final void Function(int fromCharacterId, int toCharacterId)?
+  onConnectionCompleted;
+  final void Function(
+    List<HitTestCandidate> candidates,
+    Offset localScreenPosition,
+  )?
+  onEdgeDisambiguationRequested;
   final void Function(String reason)? onReadOnlyBlocked;
 
   final Map<int, Offset> _pointers = {};
@@ -39,35 +53,49 @@ class InteractionController {
   bool _isSpacePressed = false;
   bool _isShiftPressed = false;
 
+  SceneGeometry? _cachedGeometry;
+  GraphDocument? _cachedDoc;
+  Map<int, Offset>? _cachedOverrides;
+  Set<int>? _cachedSelectedNodes;
+
   InteractionController({
     required this.renderNotifier,
     required this.viewportController,
     this.onMoveNodesCommit,
+    this.onConnectionCompleted,
+    this.onEdgeDisambiguationRequested,
     this.onReadOnlyBlocked,
   });
 
   bool get isInteracting =>
       renderNotifier.value.transient.kind != EditorInteractionKind.idle;
 
-  int? hitTestNodeAtWorld(Offset worldPos) {
+  /// Returns cached [SceneGeometry] matching current document & overrides.
+  SceneGeometry getSceneGeometry() {
     final state = renderNotifier.value;
-    final nodes = state.document.nodes.values.toList()
-      ..sort((a, b) {
-        final aSel = state.session.selectedNodeIds.contains(a.characterId);
-        final bSel = state.session.selectedNodeIds.contains(b.characterId);
-        if (aSel != bSel) return aSel ? -1 : 1;
-        return b.characterId.compareTo(a.characterId);
-      });
+    if (_cachedGeometry != null &&
+        identical(_cachedDoc, state.document) &&
+        mapEquals(_cachedOverrides, state.transient.nodePositionOverrides) &&
+        setEquals(_cachedSelectedNodes, state.session.selectedNodeIds)) {
+      return _cachedGeometry!;
+    }
+    final built = SceneGeometryBuilder.build(
+      document: state.document,
+      positionOverrides: state.transient.nodePositionOverrides,
+      selectedNodeIds: state.session.selectedNodeIds,
+    );
+    _cachedGeometry = built;
+    _cachedDoc = state.document;
+    _cachedOverrides = state.transient.nodePositionOverrides;
+    _cachedSelectedNodes = state.session.selectedNodeIds;
+    return built;
+  }
 
-    for (final node in nodes) {
-      final center =
-          state.effectiveNodePosition(node.characterId) ?? node.position;
-      final rect = Rect.fromCenter(
-        center: center,
-        width: node.size.width,
-        height: node.size.height,
-      );
-      if (rect.contains(worldPos)) {
+  int? hitTestNodeAtWorld(Offset worldPos) {
+    final geometry = getSceneGeometry();
+    for (int i = geometry.orderedNodes.length - 1; i >= 0; i--) {
+      final node = geometry.orderedNodes[i];
+      if (node.bounds.contains(worldPos)) {
         return node.characterId;
       }
     }
@@ -81,17 +109,10 @@ class InteractionController {
       worldRect.left > worldRect.right ? worldRect.left : worldRect.right,
       worldRect.top > worldRect.bottom ? worldRect.top : worldRect.bottom,
     );
-    final state = renderNotifier.value;
+    final geometry = getSceneGeometry();
     final hits = <int>{};
-    for (final node in state.document.nodes.values) {
-      final center =
-          state.effectiveNodePosition(node.characterId) ?? node.position;
-      final rect = Rect.fromCenter(
-        center: center,
-        width: node.size.width,
-        height: node.size.height,
-      );
-      if (rect.overlaps(normalized)) {
+    for (final node in geometry.orderedNodes) {
+      if (node.bounds.overlaps(normalized)) {
         hits.add(node.characterId);
       }
     }
@@ -101,9 +122,13 @@ class InteractionController {
   void setToolMode(EditorToolMode mode) {
     cancelActiveInteraction();
     final current = renderNotifier.value;
-    if (current.session.toolMode != mode) {
+    if (current.session.toolMode != mode ||
+        current.session.pendingConnectSourceNodeId != null) {
       renderNotifier.value = current.copyWith(
-        session: current.session.copyWith(toolMode: mode),
+        session: current.session.copyWith(
+          toolMode: mode,
+          clearPendingConnectSource: true,
+        ),
       );
     }
   }
@@ -122,6 +147,7 @@ class InteractionController {
       session: current.session.copyWith(
         selectedNodeIds: current.document.nodes.keys.toSet(),
         selectedEdgeIds: const {},
+        clearSelectedFamilyGroup: true,
       ),
     );
   }
@@ -129,13 +155,17 @@ class InteractionController {
   void clearSelection() {
     final current = renderNotifier.value;
     if (current.session.selectedNodeIds.isEmpty &&
-        current.session.selectedEdgeIds.isEmpty) {
+        current.session.selectedEdgeIds.isEmpty &&
+        current.session.selectedFamilyGroupKey == null &&
+        current.session.pendingConnectSourceNodeId == null) {
       return;
     }
     renderNotifier.value = current.copyWith(
       session: current.session.copyWith(
         selectedNodeIds: const {},
         selectedEdgeIds: const {},
+        clearSelectedFamilyGroup: true,
+        clearPendingConnectSource: true,
       ),
     );
   }
@@ -195,9 +225,55 @@ class InteractionController {
     }
 
     final worldPos = current.viewport.screenToWorld(event.localPosition);
-    final hitNodeId = hitTestNodeAtWorld(worldPos);
+    final isLocked =
+        current.session.isReadOnly || current.document.isWorldLocked;
 
-    if (hitNodeId == null && event.kind == PointerDeviceKind.touch) {
+    if (current.session.toolMode == EditorToolMode.connect) {
+      if (isLocked) {
+        onReadOnlyBlocked?.call('世界观已开启只读锁定，请先解锁后再创建关系');
+        _pointers.remove(event.pointer);
+        _primaryPointerId = null;
+        return;
+      }
+      _pressedNodeId = hitTestNodeAtWorld(worldPos);
+      renderNotifier.value = current.copyWith(
+        transient: current.transient.copyWith(
+          kind: EditorInteractionKind.pressed,
+        ),
+      );
+      return;
+    }
+
+    // Select mode: check visible cardinal ports first (unless locked)
+    final portVisibleNodes = <int>{
+      ...current.session.selectedNodeIds,
+      if (current.session.hoveredNodeId != null) current.session.hoveredNodeId!,
+    };
+    final hits = SceneHitTester.hitTestAll(
+      geometry: getSceneGeometry(),
+      worldPos: worldPos,
+      scale: current.viewport.scale,
+      portVisibleNodeIds: isLocked ? const {} : portVisibleNodes,
+      pathTolerancePx: _edgeToleranceForDevice(event.kind),
+    );
+
+    if (!isLocked &&
+        hits.isNotEmpty &&
+        hits.first.kind == HitTargetKind.nodePort) {
+      final portHit = hits.first;
+      renderNotifier.value = current.copyWith(
+        transient: InteractionTransientState(
+          kind: EditorInteractionKind.connecting,
+          connectingFromNodeId: portHit.nodeId,
+          connectingSourcePort: portHit.portSide,
+          connectingCursorWorld: worldPos,
+        ),
+      );
+      return;
+    }
+
+    final nodeHit = hits.where((h) => h.kind == HitTargetKind.node).firstOrNull;
+    if (nodeHit == null && event.kind == PointerDeviceKind.touch) {
       renderNotifier.value = current.copyWith(
         transient: current.transient.copyWith(
           kind: EditorInteractionKind.panning,
@@ -206,7 +282,7 @@ class InteractionController {
       return;
     }
 
-    _pressedNodeId = hitNodeId;
+    _pressedNodeId = nodeHit?.nodeId;
     renderNotifier.value = current.copyWith(
       transient: current.transient.copyWith(
         kind: EditorInteractionKind.pressed,
@@ -242,9 +318,10 @@ class InteractionController {
         _handleDraggingNodesMove(event.localPosition);
       case EditorInteractionKind.boxSelecting:
         _handleBoxSelectMove(event.localPosition);
+      case EditorInteractionKind.connecting:
+        _handleConnectingMove(event.localPosition);
       case EditorInteractionKind.idle:
       case EditorInteractionKind.zooming:
-      case EditorInteractionKind.connecting:
         break;
     }
   }
@@ -278,27 +355,28 @@ class InteractionController {
             _downScreenPos != null &&
             (event.localPosition - _downScreenPos!).distance <
                 touchDragThresholdPx;
-        renderNotifier.value = current.copyWith(
-          session: isTouchTap
-              ? current.session.copyWith(
-                  selectedNodeIds: const {},
-                  selectedEdgeIds: const {},
-                )
-              : current.session,
-          transient: InteractionTransientState.idle,
-        );
-        if (!isTouchTap) {
+        if (isTouchTap) {
+          _handleEmptyOrEdgeTap(event.localPosition);
+        } else {
+          renderNotifier.value = current.copyWith(
+            transient: InteractionTransientState.idle,
+          );
           viewportController.scheduleSave();
         }
       case EditorInteractionKind.pressed:
-        _commitClickSelection();
+        if (current.session.toolMode == EditorToolMode.connect) {
+          _commitConnectTap();
+        } else {
+          _commitClickSelection(event.localPosition);
+        }
       case EditorInteractionKind.draggingNodes:
         _commitNodeDrag();
       case EditorInteractionKind.boxSelecting:
         _commitBoxSelection();
+      case EditorInteractionKind.connecting:
+        _commitConnectionDrag();
       case EditorInteractionKind.idle:
       case EditorInteractionKind.zooming:
-      case EditorInteractionKind.connecting:
         cancelActiveInteraction();
     }
     _downScreenPos = null;
@@ -323,8 +401,8 @@ class InteractionController {
     );
   }
 
-  /// Cancels any in-flight drag, box-select, pan, or zoom without persisting
-  /// node positions.
+  /// Cancels any in-flight drag, box-select, pan, zoom, or connection preview
+  /// without writing to the database.
   void cancelActiveInteraction() {
     _pointers.clear();
     _primaryPointerId = null;
@@ -337,8 +415,12 @@ class InteractionController {
     _pinchLastDistance = null;
 
     final current = renderNotifier.value;
-    if (current.transient != InteractionTransientState.idle) {
+    final clearPending = current.session.pendingConnectSourceNodeId != null;
+    if (current.transient != InteractionTransientState.idle || clearPending) {
       renderNotifier.value = current.copyWith(
+        session: clearPending
+            ? current.session.copyWith(clearPendingConnectSource: true)
+            : current.session,
         transient: InteractionTransientState.idle,
       );
     }
@@ -392,6 +474,26 @@ class InteractionController {
     if ((localPosition - downPos).distance < threshold) return;
 
     final current = renderNotifier.value;
+    if (current.session.toolMode == EditorToolMode.connect) {
+      if (_pressedNodeId == null) return;
+      final worldPos = current.viewport.screenToWorld(localPosition);
+      final snapTarget = _findSnapTargetNode(
+        fromNodeId: _pressedNodeId!,
+        worldPos: worldPos,
+        scale: current.viewport.scale,
+      );
+      renderNotifier.value = current.copyWith(
+        session: current.session.copyWith(clearPendingConnectSource: true),
+        transient: InteractionTransientState(
+          kind: EditorInteractionKind.connecting,
+          connectingFromNodeId: _pressedNodeId,
+          connectingCursorWorld: worldPos,
+          connectingTargetNodeId: snapTarget,
+        ),
+      );
+      return;
+    }
+
     if (_pressedNodeId != null) {
       if (current.session.isReadOnly || current.document.isWorldLocked) {
         onReadOnlyBlocked?.call('世界观已开启只读锁定，请先解锁后再移动节点');
@@ -430,6 +532,7 @@ class InteractionController {
             : current.session.copyWith(
                 selectedNodeIds: {nodeId},
                 selectedEdgeIds: const {},
+                clearSelectedFamilyGroup: true,
               ),
         transient: InteractionTransientState(
           kind: EditorInteractionKind.draggingNodes,
@@ -478,11 +581,53 @@ class InteractionController {
     );
   }
 
-  void _commitClickSelection() {
+  void _handleConnectingMove(Offset localPosition) {
+    final current = renderNotifier.value;
+    final fromId = current.transient.connectingFromNodeId;
+    if (fromId == null) return;
+
+    final worldPos = current.viewport.screenToWorld(localPosition);
+    final targetId = _findSnapTargetNode(
+      fromNodeId: fromId,
+      worldPos: worldPos,
+      scale: current.viewport.scale,
+    );
+    final targetCenter = targetId != null
+        ? getSceneGeometry().nodes[targetId]?.center
+        : null;
+
+    renderNotifier.value = current.copyWith(
+      transient: current.transient.copyWith(
+        connectingCursorWorld: targetCenter ?? worldPos,
+        connectingTargetNodeId: targetId,
+        clearConnectingTarget: targetId == null,
+      ),
+    );
+  }
+
+  int? _findSnapTargetNode({
+    required int fromNodeId,
+    required Offset worldPos,
+    required double scale,
+  }) {
+    final safeScale = (scale.isFinite && scale > 0) ? scale : 1.0;
+    final margin = connectSnapMarginPx / safeScale;
+    final geometry = getSceneGeometry();
+    for (int i = geometry.orderedNodes.length - 1; i >= 0; i--) {
+      final node = geometry.orderedNodes[i];
+      if (node.characterId == fromNodeId) continue;
+      if (node.bounds.inflate(margin).contains(worldPos)) {
+        return node.characterId;
+      }
+    }
+    return null;
+  }
+
+  void _commitClickSelection(Offset localScreenPos) {
     final current = renderNotifier.value;
     final nodeId = _pressedNodeId;
-    Set<int> nextNodes;
     if (nodeId != null) {
+      Set<int> nextNodes;
       if (_isShiftPressed) {
         final updated = Set<int>.from(current.session.selectedNodeIds);
         if (!updated.add(nodeId)) {
@@ -492,17 +637,115 @@ class InteractionController {
       } else {
         nextNodes = {nodeId};
       }
-    } else {
-      nextNodes = _isShiftPressed ? current.session.selectedNodeIds : const {};
+      renderNotifier.value = current.copyWith(
+        session: current.session.copyWith(
+          selectedNodeIds: nextNodes,
+          selectedEdgeIds: const {},
+          clearSelectedFamilyGroup: true,
+        ),
+        transient: InteractionTransientState.idle,
+      );
+      return;
+    }
+
+    _handleEmptyOrEdgeTap(localScreenPos);
+  }
+
+  void _handleEmptyOrEdgeTap(Offset localScreenPos) {
+    final current = renderNotifier.value;
+    final worldPos = current.viewport.screenToWorld(localScreenPos);
+    final rawHits = SceneHitTester.hitTestAll(
+      geometry: getSceneGeometry(),
+      worldPos: worldPos,
+      scale: current.viewport.scale,
+      pathTolerancePx: _edgeToleranceForDevice(_activeDeviceKind),
+    );
+    final edgeCandidates = SceneHitTester.deduplicateEdgeCandidates(rawHits);
+
+    if (edgeCandidates.isNotEmpty) {
+      final top = edgeCandidates.first;
+      renderNotifier.value = current.copyWith(
+        session: current.session.copyWith(
+          selectedNodeIds: const {},
+          selectedEdgeIds: top.relationIds.toSet(),
+          selectedFamilyGroupKey: top.kind == HitTargetKind.familyTrunk
+              ? top.familyGroupKey
+              : null,
+          clearSelectedFamilyGroup: top.kind != HitTargetKind.familyTrunk,
+        ),
+        transient: InteractionTransientState.idle,
+      );
+      if (edgeCandidates.length > 1) {
+        onEdgeDisambiguationRequested?.call(edgeCandidates, localScreenPos);
+      }
+      return;
     }
 
     renderNotifier.value = current.copyWith(
-      session: current.session.copyWith(
-        selectedNodeIds: nextNodes,
-        selectedEdgeIds: const {},
-      ),
+      session: _isShiftPressed
+          ? current.session
+          : current.session.copyWith(
+              selectedNodeIds: const {},
+              selectedEdgeIds: const {},
+              clearSelectedFamilyGroup: true,
+            ),
       transient: InteractionTransientState.idle,
     );
+  }
+
+  void _commitConnectTap() {
+    final current = renderNotifier.value;
+    final clickedNodeId = _pressedNodeId;
+    final sourceId = current.session.pendingConnectSourceNodeId;
+
+    if (clickedNodeId == null) {
+      renderNotifier.value = current.copyWith(
+        session: current.session.copyWith(clearPendingConnectSource: true),
+        transient: InteractionTransientState.idle,
+      );
+      return;
+    }
+
+    if (sourceId == null) {
+      renderNotifier.value = current.copyWith(
+        session: current.session.copyWith(
+          pendingConnectSourceNodeId: clickedNodeId,
+          selectedNodeIds: {clickedNodeId},
+          selectedEdgeIds: const {},
+          clearSelectedFamilyGroup: true,
+        ),
+        transient: InteractionTransientState.idle,
+      );
+      return;
+    }
+
+    if (sourceId == clickedNodeId) {
+      renderNotifier.value = current.copyWith(
+        session: current.session.copyWith(clearPendingConnectSource: true),
+        transient: InteractionTransientState.idle,
+      );
+      return;
+    }
+
+    renderNotifier.value = current.copyWith(
+      session: current.session.copyWith(clearPendingConnectSource: true),
+      transient: InteractionTransientState.idle,
+    );
+    onConnectionCompleted?.call(sourceId, clickedNodeId);
+  }
+
+  void _commitConnectionDrag() {
+    final current = renderNotifier.value;
+    final fromId = current.transient.connectingFromNodeId;
+    final toId = current.transient.connectingTargetNodeId;
+
+    renderNotifier.value = current.copyWith(
+      transient: InteractionTransientState.idle,
+    );
+
+    if (fromId != null && toId != null && fromId != toId) {
+      onConnectionCompleted?.call(fromId, toId);
+    }
   }
 
   void _commitNodeDrag() {
@@ -518,8 +761,6 @@ class InteractionController {
       return;
     }
 
-    // Keep position overrides visible until CommandEngine commits or rolls back
-    // so there is zero frame flicker while SQLite transaction completes.
     renderNotifier.value = current.copyWith(
       transient: current.transient.copyWith(kind: EditorInteractionKind.idle),
     );
@@ -539,8 +780,15 @@ class InteractionController {
       session: current.session.copyWith(
         selectedNodeIds: nextSelected,
         selectedEdgeIds: const {},
+        clearSelectedFamilyGroup: true,
       ),
       transient: InteractionTransientState.idle,
     );
+  }
+
+  double _edgeToleranceForDevice(PointerDeviceKind kind) {
+    return kind == PointerDeviceKind.touch
+        ? touchEdgeHitTolerancePx
+        : mouseEdgeHitTolerancePx;
   }
 }

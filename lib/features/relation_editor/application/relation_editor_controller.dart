@@ -7,6 +7,7 @@ import '../../../data/database/app_database.dart';
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
 import '../domain/viewport_state.dart';
+import '../geometry/scene_hit_tester.dart';
 import '../interaction/interaction_controller.dart';
 import 'command_engine.dart';
 import 'graph_command.dart';
@@ -21,6 +22,13 @@ import 'viewport_controller.dart';
 class RelationEditorController {
   final GraphRepository repository;
   final void Function(String message, {bool isError})? onFeedback;
+  final void Function(int fromCharacterId, int toCharacterId)?
+  onConnectionCompleted;
+  final void Function(
+    List<HitTestCandidate> candidates,
+    Offset localScreenPosition,
+  )?
+  onEdgeDisambiguationRequested;
 
   late final ValueNotifier<CanvasRenderState> renderNotifier;
   late final ViewportController viewportController;
@@ -44,6 +52,8 @@ class RelationEditorController {
   RelationEditorController({
     required this.repository,
     this.onFeedback,
+    this.onConnectionCompleted,
+    this.onEdgeDisambiguationRequested,
     Duration viewportSaveDebounce = const Duration(milliseconds: 350),
   }) {
     final initialDoc = GraphDocument.empty(worldId: 0);
@@ -64,6 +74,10 @@ class RelationEditorController {
       renderNotifier: renderNotifier,
       viewportController: viewportController,
       onMoveNodesCommit: _handleMoveNodesCommit,
+      onConnectionCompleted: (fromId, toId) =>
+          onConnectionCompleted?.call(fromId, toId),
+      onEdgeDisambiguationRequested: (candidates, pos) =>
+          onEdgeDisambiguationRequested?.call(candidates, pos),
       onReadOnlyBlocked: (reason) => onFeedback?.call(reason, isError: false),
     );
   }
@@ -238,6 +252,115 @@ class RelationEditorController {
     );
   }
 
+  List<GraphEdgeData> get selectedEdges {
+    final state = renderNotifier.value;
+    final ids = state.session.selectedEdgeIds;
+    if (ids.isEmpty) return const [];
+    return state.document.allEdges
+        .where((e) => ids.contains(e.relationId))
+        .toList(growable: false);
+  }
+
+  void selectHitCandidate(HitTestCandidate candidate) {
+    final current = renderNotifier.value;
+    renderNotifier.value = current.copyWith(
+      session: current.session.copyWith(
+        selectedNodeIds: const {},
+        selectedEdgeIds: candidate.relationIds.toSet(),
+        selectedFamilyGroupKey: candidate.kind == HitTargetKind.familyTrunk
+            ? candidate.familyGroupKey
+            : null,
+        clearSelectedFamilyGroup: candidate.kind != HitTargetKind.familyTrunk,
+      ),
+    );
+  }
+
+  Future<CommandResult> createRelation({
+    required int fromCharacterId,
+    required int toCharacterId,
+    required String relationType,
+    bool isBidirectional = true,
+    String? note,
+  }) async {
+    final cmd = CreateRelationCommand(
+      worldId: _worldId,
+      canvasId: _canvasId,
+      fromCharacterId: fromCharacterId,
+      toCharacterId: toCharacterId,
+      relationType: relationType,
+      isBidirectional: isBidirectional,
+      note: note,
+    );
+    final res = await _dispatchCommand(cmd);
+    if (res.succeeded && cmd.createdEdge != null && !_isDisposed) {
+      final current = renderNotifier.value;
+      renderNotifier.value = current.copyWith(
+        session: current.session.copyWith(
+          selectedNodeIds: const {},
+          selectedEdgeIds: {cmd.createdEdge!.relationId},
+          clearSelectedFamilyGroup: true,
+        ),
+      );
+    }
+    return res;
+  }
+
+  Future<CommandResult> updateRelation({
+    required GraphEdgeData previous,
+    required GraphEdgeData next,
+  }) {
+    return _dispatchCommand(
+      UpdateRelationCommand(
+        worldId: _worldId,
+        canvasId: _canvasId,
+        previous: previous,
+        next: next,
+      ),
+    );
+  }
+
+  Future<CommandResult> deleteRelations(
+    List<GraphEdgeData> edges, {
+    String? label,
+  }) {
+    return _dispatchCommand(
+      DeleteRelationsCommand(
+        worldId: _worldId,
+        canvasId: _canvasId,
+        deletedEdges: edges,
+        label: label,
+      ),
+    );
+  }
+
+  Future<CommandResult> createFamilyGroup({
+    required List<int> parentIds,
+    required List<int> childIds,
+    String relationType = '亲子',
+    String? note,
+  }) async {
+    final cmd = CreateFamilyGroupCommand(
+      worldId: _worldId,
+      canvasId: _canvasId,
+      parentIds: parentIds,
+      childIds: childIds,
+      relationType: relationType,
+      note: note,
+    );
+    final res = await _dispatchCommand(cmd);
+    if (res.succeeded && cmd.createdEdges.isNotEmpty && !_isDisposed) {
+      final current = renderNotifier.value;
+      renderNotifier.value = current.copyWith(
+        session: current.session.copyWith(
+          selectedNodeIds: const {},
+          selectedEdgeIds: {for (final e in cmd.createdEdges) e.relationId},
+          selectedFamilyGroupKey: cmd.createdEdges.first.relationGroupId,
+        ),
+      );
+    }
+    return res;
+  }
+
   Future<CommandResult> undo() async {
     if (_isDisposed) return const CommandResult.stale();
     interactionController.cancelActiveInteraction();
@@ -339,11 +462,21 @@ class RelationEditorController {
         (overrideSelectedNodeIds ?? current.session.selectedNodeIds)
             .where(nextDoc.nodes.containsKey)
             .toSet();
+    final existingEdgeIds = {for (final e in nextDoc.allEdges) e.relationId};
+    final validEdgeIds = current.session.selectedEdgeIds
+        .where(existingEdgeIds.contains)
+        .toSet();
+    final currentFamilyKey = current.session.selectedFamilyGroupKey;
+    final hasFamilyKey =
+        currentFamilyKey != null &&
+        nextDoc.allEdges.any((e) => e.relationGroupId == currentFamilyKey);
 
     renderNotifier.value = current.copyWith(
       document: nextDoc,
       session: current.session.copyWith(
         selectedNodeIds: validSelected,
+        selectedEdgeIds: validEdgeIds,
+        clearSelectedFamilyGroup: !hasFamilyKey,
         isReadOnly: nextDoc.isWorldLocked,
       ),
       transient: current.transient.copyWith(nodePositionOverrides: const {}),

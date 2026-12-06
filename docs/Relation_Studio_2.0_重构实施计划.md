@@ -308,12 +308,12 @@ SceneGeometry: nodes, edges, groups, contentBounds, revision
 
 依赖 Phase 1。
 
-- [ ] **RS-020**：SceneGeometry、节点边界与端口、普通边路由、箭头、标签布局。
-- [ ] **RS-021**：多重边自动错开、标签避让、重叠选择候选、真实路径命中。
-- [ ] **RS-022**：家谱专用路由与分组/分支命中，保留 `relationGroupId`。
-- [ ] **RS-023**：拖出锚点实时预览、目标高亮/吸附、触屏两端点选、Esc 取消。
-- [ ] **RS-024**：快捷关系类型选择、编辑方向/备注、删除确认、命令化创建与更新关系。
-- [ ] **RS-025**：同一对多条边、反向边、自定义关系、家谱多人创建及事务异常测试。
+- [x] **RS-020**：`SceneGeometry` 与 `SceneGeometryBuilder`（[scene_geometry.dart](lib/features/relation_editor/geometry/scene_geometry.dart)、[scene_geometry_builder.dart](lib/features/relation_editor/geometry/scene_geometry_builder.dart)），统一计算节点外框端口、普通二次贝塞尔边路由、切线箭头与标签碰撞避让，绘制与命中共享同一场景几何。
+- [x] **RS-021**：多重边按规范化方向自动错开 lane、标签防遮挡避让、`SceneHitTester`（[scene_hit_tester.dart](lib/features/relation_editor/geometry/scene_hit_tester.dart)）真实曲线分段距离命中与重叠候选弹窗消歧。
+- [x] **RS-022**：家谱正交干支线路由与干线/分支分层命中（保留 `relationGroupId` 与 `familyRelationTypes` 语义，干线命中整组、分支命中对应子女关系，编辑完整保留分组 ID）。
+- [x] **RS-023**：`InteractionController` 与 `RelationCanvasPainter` 支持选中/悬停锚点拖出实时预览、磁吸目标高亮、触屏连线模式两端点选、以及 Esc/空白点击取消不留空记录。
+- [x] **RS-024**：`relation_editor_dialogs.dart`（[relation_editor_dialogs.dart](lib/features/relation_editor/presentation/relation_editor_dialogs.dart)）与底部浮层操作条支持快捷关系类型选择、自定义类型、双向/方向反转/备注编辑、跨画布影响删除确认与命令化撤销重做。
+- [x] **RS-025**：新增 `scene_geometry_test.dart`、`relation_commands_test.dart` 并扩展交互与组件测试，覆盖同对多边、反向边、自定义关系、多人家谱原子创建/删除、跨画布传播与异常守卫（`test/relation_editor/` 37/37 通过，全量 `flutter test` 347/347、`flutter analyze` 0 issues）。
 
 验收：复现原截图中的多条关系与家谱场景，新版可逐条选择并编辑；边的可点击区域覆盖实际线段；不出现标签完全互相遮盖导致无法操作；取消连接不留空记录；关系变更在其他画布与人物详情中正确反映。
 
@@ -478,4 +478,4 @@ Windows 构建需要 Windows 工具链；Android 构建需要 Android SDK/JDK �
 | 剧透保护 | 设定字段、关系、事件的展示可见性；必须覆盖导出预览，避免误泄露 | P2 |
 | 角色委托管理 | 约稿状态、画师、参考图和预算；先确认真实使用需求 | P3 |
 
-**当前阶段进度：Phase 0（`RS-001` 至 `RS-004`）已提交（`ece2009`），Phase 1（`RS-010` 至 `RS-014`）已完成并验证，下一阶段任务为 Phase 2（`RS-020` 至 `RS-025`：统一 `SceneGeometry`、多重边错开与真实路径命中、家谱正交干支线路由、交互式连线与关系命令化编辑）。**不要从更换卡片颜色或直接重写数据库开始。完成核心交互与关系编辑后再推进 Phase 3 UI 全面替换。
+**当前阶段进度：Phase 0（`ece2009`）与 Phase 1（`87eb3ff`）已本地提交，Phase 2（`RS-020` 至 `RS-025`）已完成并验证，下一阶段任务为 Phase 3（`RS-030` 至 `RS-035`：三栏/移动端响应式布局、人物资源库搜索筛选定位放置、头像卡片与上下文检查器、可折叠小地图与缩放控件）。**

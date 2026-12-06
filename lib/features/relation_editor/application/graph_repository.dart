@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/world_lock_guard.dart';
@@ -45,6 +46,39 @@ abstract class GraphRepository {
     required int worldId,
     required int canvasId,
     required ViewportState viewport,
+  });
+
+  Future<GraphEdgeData> createRelation({
+    required int worldId,
+    required int fromCharacterId,
+    required int toCharacterId,
+    required String relationType,
+    required bool isBidirectional,
+    String? note,
+    String? relationGroupId,
+  });
+
+  Future<void> restoreRelations({
+    required int worldId,
+    required List<GraphEdgeData> relations,
+  });
+
+  Future<void> updateRelation({
+    required int worldId,
+    required GraphEdgeData relation,
+  });
+
+  Future<void> deleteRelations({
+    required int worldId,
+    required List<int> relationIds,
+  });
+
+  Future<List<GraphEdgeData>> createFamilyGroup({
+    required int worldId,
+    required List<int> parentIds,
+    required List<int> childIds,
+    String relationType = '亲子',
+    String? note,
   });
 }
 
@@ -217,6 +251,239 @@ class DriftGraphRepository implements GraphRepository {
       y: viewport.translation.dy,
       scale: viewport.scale,
     );
+  }
+
+  @override
+  Future<GraphEdgeData> createRelation({
+    required int worldId,
+    required int fromCharacterId,
+    required int toCharacterId,
+    required String relationType,
+    required bool isBidirectional,
+    String? note,
+    String? relationGroupId,
+  }) async {
+    final trimmedType = relationType.trim();
+    if (trimmedType.isEmpty) {
+      throw ArgumentError('Relation type must not be empty.');
+    }
+    if (fromCharacterId == toCharacterId) {
+      throw ArgumentError(
+        'Cannot create a relation from a character to themselves.',
+      );
+    }
+
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    await _assertCharactersBelongToWorld(
+      worldId: worldId,
+      characterIds: [fromCharacterId, toCharacterId],
+    );
+
+    final trimmedNote = note?.trim();
+    final effectiveNote = (trimmedNote == null || trimmedNote.isEmpty)
+        ? null
+        : trimmedNote;
+
+    final id = await _db.relationDao.createRelation(
+      RelationsCompanion(
+        fromCharacterId: Value(fromCharacterId),
+        toCharacterId: Value(toCharacterId),
+        relationType: Value(trimmedType),
+        isBidirectional: Value(isBidirectional),
+        note: Value(effectiveNote),
+        relationGroupId: Value(relationGroupId),
+      ),
+    );
+
+    return GraphEdgeData(
+      relationId: id,
+      fromCharacterId: fromCharacterId,
+      toCharacterId: toCharacterId,
+      relationType: trimmedType,
+      isBidirectional: isBidirectional,
+      note: effectiveNote,
+      relationGroupId: relationGroupId,
+    );
+  }
+
+  @override
+  Future<void> restoreRelations({
+    required int worldId,
+    required List<GraphEdgeData> relations,
+  }) async {
+    if (relations.isEmpty) return;
+
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    final charIds = <int>{};
+    for (final rel in relations) {
+      if (rel.fromCharacterId == rel.toCharacterId) {
+        throw ArgumentError('Cannot restore a self-loop relation.');
+      }
+      charIds.add(rel.fromCharacterId);
+      charIds.add(rel.toCharacterId);
+    }
+    await _assertCharactersBelongToWorld(
+      worldId: worldId,
+      characterIds: charIds.toList(),
+    );
+
+    await _db.transaction(() async {
+      for (final rel in relations) {
+        await _db.relationDao.createRelation(
+          RelationsCompanion(
+            id: Value(rel.relationId),
+            fromCharacterId: Value(rel.fromCharacterId),
+            toCharacterId: Value(rel.toCharacterId),
+            relationType: Value(rel.relationType),
+            isBidirectional: Value(rel.isBidirectional),
+            note: Value(rel.note),
+            relationGroupId: Value(rel.relationGroupId),
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  Future<void> updateRelation({
+    required int worldId,
+    required GraphEdgeData relation,
+  }) async {
+    final trimmedType = relation.relationType.trim();
+    if (trimmedType.isEmpty) {
+      throw ArgumentError('Relation type must not be empty.');
+    }
+    if (relation.fromCharacterId == relation.toCharacterId) {
+      throw ArgumentError('Cannot update a relation into a self-loop.');
+    }
+
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    await _assertCharactersBelongToWorld(
+      worldId: worldId,
+      characterIds: [relation.fromCharacterId, relation.toCharacterId],
+    );
+
+    final existing = await (_db.select(
+      _db.relations,
+    )..where((r) => r.id.equals(relation.relationId))).getSingleOrNull();
+    if (existing == null) {
+      throw StateError('Relation ${relation.relationId} not found.');
+    }
+
+    final trimmedNote = relation.note?.trim();
+    final effectiveNote = (trimmedNote == null || trimmedNote.isEmpty)
+        ? null
+        : trimmedNote;
+
+    await _db.relationDao.updateRelation(
+      RelationsCompanion(
+        id: Value(relation.relationId),
+        fromCharacterId: Value(relation.fromCharacterId),
+        toCharacterId: Value(relation.toCharacterId),
+        relationType: Value(trimmedType),
+        isBidirectional: Value(relation.isBidirectional),
+        note: Value(effectiveNote),
+        relationGroupId: Value(relation.relationGroupId),
+      ),
+    );
+  }
+
+  @override
+  Future<void> deleteRelations({
+    required int worldId,
+    required List<int> relationIds,
+  }) async {
+    final uniqueIds = relationIds.toSet().toList();
+    if (uniqueIds.isEmpty) return;
+
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    final rows = await (_db.select(
+      _db.relations,
+    )..where((r) => r.id.isIn(uniqueIds))).get();
+    final charIds = <int>{};
+    for (final row in rows) {
+      charIds.add(row.fromCharacterId);
+      charIds.add(row.toCharacterId);
+    }
+    await _assertCharactersBelongToWorld(
+      worldId: worldId,
+      characterIds: charIds.toList(),
+    );
+
+    await _db.transaction(() async {
+      for (final id in uniqueIds) {
+        await _db.relationDao.deleteRelation(id);
+      }
+    });
+  }
+
+  @override
+  Future<List<GraphEdgeData>> createFamilyGroup({
+    required int worldId,
+    required List<int> parentIds,
+    required List<int> childIds,
+    String relationType = '亲子',
+    String? note,
+  }) async {
+    final trimmedType = relationType.trim();
+    if (trimmedType.isEmpty) {
+      throw ArgumentError('Family relation type must not be empty.');
+    }
+    final parentSet = parentIds.toSet();
+    final childSet = childIds.toSet();
+    if (parentSet.isEmpty || childSet.isEmpty) {
+      throw ArgumentError(
+        'Family group requires at least one parent and one child.',
+      );
+    }
+    if (parentSet.intersection(childSet).isNotEmpty) {
+      throw ArgumentError(
+        'A character cannot be both parent and child in the same family group.',
+      );
+    }
+
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    final allIds = parentSet.union(childSet).toList();
+    await _assertCharactersBelongToWorld(
+      worldId: worldId,
+      characterIds: allIds,
+    );
+
+    final trimmedNote = note?.trim();
+    final effectiveNote = (trimmedNote == null || trimmedNote.isEmpty)
+        ? null
+        : trimmedNote;
+    final groupId = 'family_${DateTime.now().microsecondsSinceEpoch}';
+
+    final created = <GraphEdgeData>[];
+    await _db.transaction(() async {
+      for (final pid in parentSet) {
+        for (final cid in childSet) {
+          final id = await _db.relationDao.createRelation(
+            RelationsCompanion(
+              fromCharacterId: Value(pid),
+              toCharacterId: Value(cid),
+              relationType: Value(trimmedType),
+              isBidirectional: const Value(false),
+              note: Value(effectiveNote),
+              relationGroupId: Value(groupId),
+            ),
+          );
+          created.add(
+            GraphEdgeData(
+              relationId: id,
+              fromCharacterId: pid,
+              toCharacterId: cid,
+              relationType: trimmedType,
+              isBidirectional: false,
+              note: effectiveNote,
+              relationGroupId: groupId,
+            ),
+          );
+        }
+      }
+    });
+    return created;
   }
 
   Future<void> _assertCanvasBelongsToWorld({

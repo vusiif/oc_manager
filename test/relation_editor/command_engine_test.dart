@@ -90,6 +90,58 @@ class _FaultyGraphRepository implements GraphRepository {
     canvasId: canvasId,
     viewport: viewport,
   );
+
+  @override
+  Future<GraphEdgeData> createRelation({
+    required int worldId,
+    required int fromCharacterId,
+    required int toCharacterId,
+    required String relationType,
+    required bool isBidirectional,
+    String? note,
+    String? relationGroupId,
+  }) => inner.createRelation(
+    worldId: worldId,
+    fromCharacterId: fromCharacterId,
+    toCharacterId: toCharacterId,
+    relationType: relationType,
+    isBidirectional: isBidirectional,
+    note: note,
+    relationGroupId: relationGroupId,
+  );
+
+  @override
+  Future<void> restoreRelations({
+    required int worldId,
+    required List<GraphEdgeData> relations,
+  }) => inner.restoreRelations(worldId: worldId, relations: relations);
+
+  @override
+  Future<void> updateRelation({
+    required int worldId,
+    required GraphEdgeData relation,
+  }) => inner.updateRelation(worldId: worldId, relation: relation);
+
+  @override
+  Future<void> deleteRelations({
+    required int worldId,
+    required List<int> relationIds,
+  }) => inner.deleteRelations(worldId: worldId, relationIds: relationIds);
+
+  @override
+  Future<List<GraphEdgeData>> createFamilyGroup({
+    required int worldId,
+    required List<int> parentIds,
+    required List<int> childIds,
+    String relationType = '亲子',
+    String? note,
+  }) => inner.createFamilyGroup(
+    worldId: worldId,
+    parentIds: parentIds,
+    childIds: childIds,
+    relationType: relationType,
+    note: note,
+  );
 }
 
 void main() {

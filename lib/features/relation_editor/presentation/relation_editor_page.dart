@@ -9,7 +9,10 @@ import '../../../data/database/app_database.dart';
 import '../application/graph_repository.dart';
 import '../application/relation_editor_controller.dart';
 import '../domain/editor_state.dart';
+import '../domain/graph_document.dart';
+import '../geometry/scene_hit_tester.dart';
 import 'relation_canvas_surface.dart';
+import 'relation_editor_dialogs.dart';
 
 /// Isolated Relation Studio 2.0 editor page mounted at `/world/:worldId/graph-v2`.
 class RelationEditorPage extends ConsumerStatefulWidget {
@@ -33,6 +36,7 @@ class RelationEditorPage extends ConsumerStatefulWidget {
 class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
   late final RelationEditorController _controller;
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'RelationEditor');
+  final GlobalKey _surfaceKey = GlobalKey();
   Size _viewportSize = Size.zero;
 
   @override
@@ -41,6 +45,10 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
     _controller = RelationEditorController(
       repository: ref.read(graphRepositoryProvider),
       onFeedback: _showFeedback,
+      onConnectionCompleted: (fromId, toId) =>
+          unawaited(_handleConnectionCompleted(fromId, toId)),
+      onEdgeDisambiguationRequested: (candidates, localPos) =>
+          unawaited(_handleEdgeDisambiguation(candidates, localPos)),
     );
     unawaited(
       _controller.initialize(
@@ -86,6 +94,146 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       );
   }
 
+  Future<void> _handleConnectionCompleted(int fromId, int toId) async {
+    if (!mounted) return;
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再创建关系');
+      return;
+    }
+    final fromName = doc.nodes[fromId]?.name ?? '角色 #$fromId';
+    final toName = doc.nodes[toId]?.name ?? '角色 #$toId';
+    final input = await showQuickCreateRelationDialog(
+      context: context,
+      fromName: fromName,
+      toName: toName,
+    );
+    if (!mounted || input == null) return;
+
+    await _controller.createRelation(
+      fromCharacterId: fromId,
+      toCharacterId: toId,
+      relationType: input.relationType,
+      isBidirectional: input.isBidirectional,
+      note: input.note,
+    );
+  }
+
+  Future<void> _handleEdgeDisambiguation(
+    List<HitTestCandidate> candidates,
+    Offset localPos,
+  ) async {
+    if (!mounted || candidates.length <= 1) return;
+    final renderObj = _surfaceKey.currentContext?.findRenderObject();
+    if (renderObj is! RenderBox) return;
+
+    final globalPos = renderObj.localToGlobal(localPos);
+    final doc = _controller.document;
+    final edgeMap = {for (final e in doc.allEdges) e.relationId: e};
+    final charMap = {for (final c in doc.allCharacters) c.id: c.name};
+
+    final picked = await showMenu<HitTestCandidate>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        globalPos.dx,
+        globalPos.dy,
+        globalPos.dx + 1,
+        globalPos.dy + 1,
+      ),
+      items: [
+        for (final c in candidates)
+          PopupMenuItem<HitTestCandidate>(
+            value: c,
+            child: Text(_describeHitCandidate(c, edgeMap, charMap)),
+          ),
+      ],
+    );
+
+    if (!mounted || picked == null) return;
+    _controller.selectHitCandidate(picked);
+  }
+
+  String _describeHitCandidate(
+    HitTestCandidate c,
+    Map<int, GraphEdgeData> edgeMap,
+    Map<int, String> charMap,
+  ) {
+    if (c.kind == HitTargetKind.familyTrunk) {
+      return '家谱组（共 ${c.relationIds.length} 条亲子关系）';
+    }
+    final rel = c.relationId != null ? edgeMap[c.relationId] : null;
+    if (rel == null) return '关系 (${c.relationIds.length})';
+    final from = charMap[rel.fromCharacterId] ?? '#${rel.fromCharacterId}';
+    final to = charMap[rel.toCharacterId] ?? '#${rel.toCharacterId}';
+    final arrow = rel.isBidirectional ? '↔' : '→';
+    return '$from $arrow $to · ${rel.relationType}';
+  }
+
+  Future<void> _openCreateFamilyDialog() async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再添加家谱');
+      return;
+    }
+    final input = await showCreateFamilyGroupDialog(
+      context: context,
+      characters: doc.allCharacters,
+    );
+    if (!mounted || input == null) return;
+
+    await _controller.createFamilyGroup(
+      parentIds: input.parentIds,
+      childIds: input.childIds,
+      note: input.note,
+    );
+  }
+
+  Future<void> _openEditEdgeDialog(GraphEdgeData edge) async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再编辑关系');
+      return;
+    }
+    final charMap = {for (final c in doc.allCharacters) c.id: c.name};
+    final fromName =
+        charMap[edge.fromCharacterId] ?? '#${edge.fromCharacterId}';
+    final toName = charMap[edge.toCharacterId] ?? '#${edge.toCharacterId}';
+
+    final result = await showEditRelationDialog(
+      context: context,
+      edge: edge,
+      fromName: fromName,
+      toName: toName,
+    );
+    if (!mounted || result == null) return;
+
+    switch (result) {
+      case RelationEditUpdated(:final updated):
+        await _controller.updateRelation(previous: edge, next: updated);
+      case RelationEditDeleted():
+        await _controller.deleteRelations([edge]);
+    }
+  }
+
+  Future<void> _confirmAndDeleteSelectedEdges() async {
+    final edges = _controller.selectedEdges;
+    if (edges.isEmpty) return;
+    if (_controller.document.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再删除关系');
+      return;
+    }
+    final isFamily =
+        _controller.renderNotifier.value.session.selectedFamilyGroupKey != null;
+    final confirmed = await showDeleteRelationsConfirmDialog(
+      context: context,
+      count: edges.length,
+      isFamilyGroup: isFamily,
+    );
+    if (!mounted || !confirmed) return;
+
+    await _controller.deleteRelations(edges, label: isFamily ? '删除家谱组' : null);
+  }
+
   bool _isEditingText() {
     final widget = FocusManager.instance.primaryFocus?.context?.widget;
     return widget is EditableText;
@@ -116,7 +264,9 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
     final shift = HardwareKeyboard.instance.isShiftPressed;
 
     if (event.logicalKey == LogicalKeyboardKey.escape) {
-      if (_controller.interactionController.isInteracting) {
+      if (_controller.interactionController.isInteracting ||
+          _controller.renderNotifier.value.session.pendingConnectSourceNodeId !=
+              null) {
         _controller.interactionController.cancelActiveInteraction();
       } else {
         _controller.interactionController.clearSelection();
@@ -145,7 +295,11 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
 
     if (event.logicalKey == LogicalKeyboardKey.delete ||
         event.logicalKey == LogicalKeyboardKey.backspace) {
-      unawaited(_controller.removeSelectedNodes());
+      if (_controller.renderNotifier.value.session.selectedNodeIds.isNotEmpty) {
+        unawaited(_controller.removeSelectedNodes());
+      } else if (_controller.selectedEdges.isNotEmpty) {
+        unawaited(_confirmAndDeleteSelectedEdges());
+      }
       return KeyEventResult.handled;
     }
 
@@ -250,6 +404,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                       children: [
                         Positioned.fill(
                           child: RelationCanvasSurface(
+                            key: _surfaceKey,
                             renderNotifier: _controller.renderNotifier,
                             interactionController:
                                 _controller.interactionController,
@@ -303,11 +458,15 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                               valueListenable: _controller.renderNotifier,
                               builder: (context, state, _) {
                                 final doc = state.document;
-                                final selectedCount =
+                                final selectedNodes =
                                     state.session.selectedNodeIds.length;
-                                final selectionSuffix = selectedCount > 0
-                                    ? ' · 已选 $selectedCount'
-                                    : '';
+                                final selectedEdges =
+                                    state.session.selectedEdgeIds.length;
+                                final selectionSuffix = selectedNodes > 0
+                                    ? ' · 已选 $selectedNodes 人物'
+                                    : (selectedEdges > 0
+                                          ? ' · 已选 $selectedEdges 条关系'
+                                          : '');
                                 return Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: AppSpacing.md,
@@ -337,6 +496,26 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                             ),
                           ),
                         ),
+                        Positioned(
+                          left: AppSpacing.md,
+                          right: AppSpacing.md,
+                          bottom: AppSpacing.xxl,
+                          child: ValueListenableBuilder<CanvasRenderState>(
+                            valueListenable: _controller.renderNotifier,
+                            builder: (context, state, _) {
+                              if (state.session.selectedEdgeIds.isEmpty) {
+                                return const SizedBox.shrink();
+                              }
+                              return Center(
+                                child: _buildEdgeActionBar(
+                                  context,
+                                  state,
+                                  isDark,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
                       ],
                     );
                   },
@@ -346,6 +525,113 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
           },
         );
       },
+    );
+  }
+
+  Widget _buildEdgeActionBar(
+    BuildContext context,
+    CanvasRenderState state,
+    bool isDark,
+  ) {
+    final doc = state.document;
+    final selectedEdges = doc.allEdges
+        .where((e) => state.session.selectedEdgeIds.contains(e.relationId))
+        .toList(growable: false);
+    if (selectedEdges.isEmpty) return const SizedBox.shrink();
+
+    final isFamily = state.session.selectedFamilyGroupKey != null;
+    final singleEdge = selectedEdges.length == 1 && !isFamily
+        ? selectedEdges.first
+        : null;
+    final charMap = {for (final c in doc.allCharacters) c.id: c.name};
+
+    final String summary;
+    if (isFamily) {
+      summary = '家谱组（${selectedEdges.length} 条亲子）';
+    } else if (singleEdge != null) {
+      final from = charMap[singleEdge.fromCharacterId] ?? '#';
+      final to = charMap[singleEdge.toCharacterId] ?? '#';
+      final arrow = singleEdge.isBidirectional ? '↔' : '→';
+      summary = '$from $arrow $to · ${singleEdge.relationType}';
+    } else {
+      summary = '已选 ${selectedEdges.length} 条关系';
+    }
+
+    return Material(
+      elevation: 4,
+      borderRadius: AppRadius.radiusFull,
+      color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs,
+        ),
+        decoration: BoxDecoration(
+          borderRadius: AppRadius.radiusFull,
+          border: Border.all(
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                summary,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  context,
+                ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (!doc.isWorldLocked) ...[
+              const SizedBox(width: AppSpacing.sm),
+              if (singleEdge != null) ...[
+                IconButton(
+                  tooltip: '编辑关系',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => unawaited(_openEditEdgeDialog(singleEdge)),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                ),
+                IconButton(
+                  tooltip: '切换双向/单向',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => unawaited(
+                    _controller.updateRelation(
+                      previous: singleEdge,
+                      next: singleEdge.copyWith(
+                        isBidirectional: !singleEdge.isBidirectional,
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.sync_alt, size: 18),
+                ),
+                IconButton(
+                  tooltip: '反转箭头方向',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => unawaited(
+                    _controller.updateRelation(
+                      previous: singleEdge,
+                      next: singleEdge.copyWith(
+                        fromCharacterId: singleEdge.toCharacterId,
+                        toCharacterId: singleEdge.fromCharacterId,
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.swap_horiz, size: 18),
+                ),
+              ],
+              IconButton(
+                tooltip: isFamily ? '删除家谱组' : '删除关系',
+                visualDensity: VisualDensity.compact,
+                color: AppColors.danger,
+                onPressed: () => unawaited(_confirmAndDeleteSelectedEdges()),
+                icon: const Icon(Icons.delete_outline, size: 18),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -410,7 +696,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
         ValueListenableBuilder<CanvasRenderState>(
           valueListenable: _controller.renderNotifier,
           builder: (context, state, _) {
-            final isSelect = state.session.toolMode == EditorToolMode.select;
+            final toolMode = state.session.toolMode;
             final unplaced = state.document.unplacedCharacters;
             final hasSelection = state.session.selectedNodeIds.isNotEmpty;
             final isLocked = state.document.isWorldLocked;
@@ -420,18 +706,32 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
               children: [
                 IconButton(
                   tooltip: '选择模式',
-                  isSelected: isSelect,
+                  isSelected: toolMode == EditorToolMode.select,
                   onPressed: () => _controller.interactionController
                       .setToolMode(EditorToolMode.select),
                   icon: const Icon(Icons.near_me_outlined, size: 18),
                 ),
                 IconButton(
                   tooltip: '平移模式',
-                  isSelected: !isSelect,
+                  isSelected: toolMode == EditorToolMode.pan,
                   onPressed: () => _controller.interactionController
                       .setToolMode(EditorToolMode.pan),
                   icon: const Icon(Icons.pan_tool_outlined, size: 18),
                 ),
+                if (!isLocked)
+                  IconButton(
+                    tooltip: '连线模式',
+                    isSelected: toolMode == EditorToolMode.connect,
+                    onPressed: () => _controller.interactionController
+                        .setToolMode(EditorToolMode.connect),
+                    icon: const Icon(Icons.timeline, size: 18),
+                  ),
+                if (!isLocked && state.document.allCharacters.length >= 2)
+                  IconButton(
+                    tooltip: '添加家谱关系',
+                    onPressed: () => unawaited(_openCreateFamilyDialog()),
+                    icon: const Icon(Icons.account_tree_outlined, size: 18),
+                  ),
                 if (!isLocked && unplaced.isNotEmpty)
                   PopupMenuButton<Character>(
                     tooltip: '放置人物到画布',

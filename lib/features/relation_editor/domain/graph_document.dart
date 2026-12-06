@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../../../data/database/app_database.dart';
+import '../../relation/painters/relation_label_helper.dart';
 import 'viewport_state.dart';
 
 /// Immutable node representation on a Relation Studio 2.0 canvas.
@@ -108,7 +109,32 @@ class GraphEdgeData {
   });
 
   bool get isFamilyEdge =>
-      relationGroupId != null && relationGroupId!.startsWith('family_');
+      relationGroupId != null &&
+      (familyRelationTypes.contains(relationType) ||
+          relationGroupId!.startsWith('family_'));
+
+  GraphEdgeData copyWith({
+    int? fromCharacterId,
+    int? toCharacterId,
+    String? relationType,
+    bool? isBidirectional,
+    String? note,
+    bool clearNote = false,
+    String? relationGroupId,
+    bool clearRelationGroupId = false,
+  }) {
+    return GraphEdgeData(
+      relationId: relationId,
+      fromCharacterId: fromCharacterId ?? this.fromCharacterId,
+      toCharacterId: toCharacterId ?? this.toCharacterId,
+      relationType: relationType ?? this.relationType,
+      isBidirectional: isBidirectional ?? this.isBidirectional,
+      note: clearNote ? null : (note ?? this.note),
+      relationGroupId: clearRelationGroupId
+          ? null
+          : (relationGroupId ?? this.relationGroupId),
+    );
+  }
 
   @override
   bool operator ==(Object other) {

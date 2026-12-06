@@ -10,11 +10,13 @@ import '../../relation/painters/relation_style_helper.dart';
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
 import '../domain/viewport_state.dart';
+import '../geometry/scene_geometry.dart';
+import '../geometry/scene_geometry_builder.dart';
 
 /// Pure Canvas painter for Relation Studio 2.0.
 ///
-/// Draws background grid, culled edges, and culled character cards directly to
-/// the Flutter [Canvas] driven by [renderListenable] with zero per-node Widgets.
+/// Consumes unified [SceneGeometry] so display, hit-testing, and export share
+/// identical edge routing, family pedigree orthogonal trunks, and label bounds.
 class RelationCanvasPainter extends CustomPainter {
   static const int _maxTextCacheEntries = 512;
 
@@ -50,7 +52,7 @@ class RelationCanvasPainter extends CustomPainter {
       Paint()..color = isDark ? AppColors.darkBg : AppColors.lightBg,
     );
 
-    // 2. Infinite adaptive grid in screen coordinates (supports negative world coords)
+    // 2. Infinite adaptive grid in screen coordinates
     _paintInfiniteGrid(canvas, size, vp);
 
     if (size.isEmpty) return;
@@ -66,26 +68,46 @@ class RelationCanvasPainter extends CustomPainter {
     );
     final lod = GraphViewportCulling.getLodLevel(vp.scale);
 
-    // 4. Edges (grouped by canonical character pair for deterministic lane separation)
+    final geometry = SceneGeometryBuilder.build(
+      document: doc,
+      positionOverrides: state.transient.nodePositionOverrides,
+      selectedNodeIds: state.session.selectedNodeIds,
+    );
+
+    // 4. Family pedigree groups & normal relation edges from unified SceneGeometry
+    _paintFamilyGroups(
+      canvas: canvas,
+      state: state,
+      geometry: geometry,
+      visibleWorldRect: visibleWorldRect,
+      lod: lod,
+      scale: vp.scale,
+    );
     _paintEdges(
       canvas: canvas,
       state: state,
-      doc: doc,
+      geometry: geometry,
       visibleWorldRect: visibleWorldRect,
       lod: lod,
       scale: vp.scale,
     );
 
-    // 5. Nodes (sorted deterministically, selected drawn last)
+    // 5. Character node cards & visible anchor ports
     _paintNodes(
       canvas: canvas,
       state: state,
       doc: doc,
+      geometry: geometry,
       visibleWorldRect: visibleWorldRect,
       lod: lod,
     );
 
-    // 6. Marquee selection box (if active)
+    // 6. Active connecting preview line
+    if (state.transient.kind == EditorInteractionKind.connecting) {
+      _paintConnectingPreview(canvas, state, geometry);
+    }
+
+    // 7. Marquee selection box
     final selectionBox = state.transient.selectionBoxWorld;
     if (selectionBox != null) {
       _paintSelectionBox(canvas, selectionBox, vp.scale);
@@ -142,169 +164,210 @@ class RelationCanvasPainter extends CustomPainter {
     }
   }
 
-  void _paintEdges({
+  void _paintFamilyGroups({
     required Canvas canvas,
     required CanvasRenderState state,
-    required GraphDocument doc,
+    required SceneGeometry geometry,
     required Rect visibleWorldRect,
     required GraphLodLevel lod,
     required double scale,
   }) {
-    final placedEdges = doc.placedEdges;
-    if (placedEdges.isEmpty) return;
+    for (final group in geometry.familyGroups) {
+      if (!visibleWorldRect.overlaps(group.bounds)) continue;
 
-    final grouped = <({int low, int high}), List<GraphEdgeData>>{};
-    for (final edge in placedEdges) {
-      final low = math.min(edge.fromCharacterId, edge.toCharacterId);
-      final high = math.max(edge.fromCharacterId, edge.toCharacterId);
-      grouped.putIfAbsent((low: low, high: high), () => []).add(edge);
-    }
+      final isGroupSelected =
+          state.session.selectedFamilyGroupKey == group.groupKey ||
+          group.memberRelationIds.every(state.session.selectedEdgeIds.contains);
+      final anyBranchSelected = group.memberRelationIds.any(
+        state.session.selectedEdgeIds.contains,
+      );
 
-    for (final entry in grouped.entries) {
-      final pairEdges = entry.value
-        ..sort((a, b) => a.relationId.compareTo(b.relationId));
-      final total = pairEdges.length;
+      final baseColor = RelationStyleHelper.getRelationColor(
+        group.relationType,
+        isBidirectional: false,
+        isDark: isDark,
+        isSelected: isGroupSelected,
+      );
 
-      final lowNode = doc.nodes[entry.key.low];
-      final highNode = doc.nodes[entry.key.high];
-      if (lowNode == null || highNode == null) continue;
-
-      final lowPos =
-          state.effectiveNodePosition(lowNode.characterId) ?? lowNode.position;
-      final highPos =
-          state.effectiveNodePosition(highNode.characterId) ??
-          highNode.position;
-
-      final pairBounds = Rect.fromPoints(lowPos, highPos).inflate(110.0);
-      if (!visibleWorldRect.overlaps(pairBounds)) continue;
-
-      final canonDx = highPos.dx - lowPos.dx;
-      final canonDy = highPos.dy - lowPos.dy;
-      final canonDist = math.sqrt(canonDx * canonDx + canonDy * canonDy);
-      if (canonDist < 1e-4) continue;
-
-      final canonNormalX = -canonDy / canonDist;
-      final canonNormalY = canonDx / canonDist;
-
-      for (int i = 0; i < total; i++) {
-        final edge = pairEdges[i];
-        final fromNode = doc.nodes[edge.fromCharacterId];
-        final toNode = doc.nodes[edge.toCharacterId];
-        if (fromNode == null || toNode == null) continue;
-
-        final fromPos =
-            state.effectiveNodePosition(fromNode.characterId) ??
-            fromNode.position;
-        final toPos =
-            state.effectiveNodePosition(toNode.characterId) ?? toNode.position;
-
-        final fromRect = Rect.fromCenter(
-          center: fromPos,
-          width: fromNode.size.width,
-          height: fromNode.size.height,
-        );
-        final toRect = Rect.fromCenter(
-          center: toPos,
-          width: toNode.size.width,
-          height: toNode.size.height,
-        );
-
-        final Offset controlPoint;
-        if (total == 1) {
-          controlPoint = RelationStyleHelper.computeSingleLineControlPoint(
-            fromPos,
-            toPos,
-          );
-        } else {
-          final offset = RelationStyleHelper.computeCurveOffset(
-            i,
-            total,
-            canonDist,
-          );
-          controlPoint = Offset(
-            (fromPos.dx + toPos.dx) / 2.0 + canonNormalX * offset,
-            (fromPos.dy + toPos.dy) / 2.0 + canonNormalY * offset,
-          );
-        }
-
-        final start = _intersectRectBoundary(fromRect, controlPoint);
-        final end = _intersectRectBoundary(toRect, controlPoint);
-
-        final path = Path()
-          ..moveTo(start.dx, start.dy)
-          ..quadraticBezierTo(controlPoint.dx, controlPoint.dy, end.dx, end.dy);
-
-        final isSelected = state.session.selectedEdgeIds.contains(
-          edge.relationId,
-        );
-        final color = RelationStyleHelper.getRelationColor(
-          edge.relationType,
-          isBidirectional: edge.isBidirectional,
-          isDark: isDark,
-          isSelected: isSelected,
-        );
-
-        if (isSelected) {
-          RelationStyleHelper.drawGlow(canvas, path, color);
-        }
-
-        final strokePaint = Paint()
-          ..color = color
-          ..strokeWidth = isSelected
-              ? 2.6
-              : (lod == GraphLodLevel.overview ? 1.2 : 1.7)
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..isAntiAlias = true;
-
-        if (RelationStyleHelper.isDashedRelation(edge.relationType) &&
-            lod != GraphLodLevel.overview) {
-          RelationStyleHelper.drawDashedPath(canvas, path, strokePaint);
-        } else {
-          canvas.drawPath(path, strokePaint);
-        }
-
-        if (lod != GraphLodLevel.overview) {
-          final endDir = math.atan2(
-            end.dy - controlPoint.dy,
-            end.dx - controlPoint.dx,
-          );
-          RelationStyleHelper.drawFilledArrow(
-            canvas,
-            tip: end,
-            direction: endDir,
-            color: color,
-          );
-          if (edge.isBidirectional) {
-            final startDir = math.atan2(
-              start.dy - controlPoint.dy,
-              start.dx - controlPoint.dx,
-            );
-            RelationStyleHelper.drawFilledArrow(
-              canvas,
-              tip: start,
-              direction: startDir,
-              color: color,
-            );
+      final trunkPath = Path();
+      for (final poly in group.parentConnectorPolylines) {
+        if (poly.length >= 2) {
+          trunkPath.moveTo(poly.first.dx, poly.first.dy);
+          for (int i = 1; i < poly.length; i++) {
+            trunkPath.lineTo(poly[i].dx, poly[i].dy);
           }
         }
-
-        if (lod == GraphLodLevel.full || isSelected) {
-          final labelCenter = Offset(
-            0.25 * start.dx + 0.5 * controlPoint.dx + 0.25 * end.dx,
-            0.25 * start.dy + 0.5 * controlPoint.dy + 0.25 * end.dy,
-          );
-          RelationStyleHelper.drawRelationBadge(
-            canvas,
-            _badgePainter,
-            edge.relationType,
-            labelCenter,
-            color: color,
-            isSelected: isSelected,
-            isDark: isDark,
-            scale: scale,
+      }
+      if (group.trunkSegments.length >= 2) {
+        trunkPath.moveTo(
+          group.trunkSegments.first.dx,
+          group.trunkSegments.first.dy,
+        );
+        for (int i = 1; i < group.trunkSegments.length; i++) {
+          trunkPath.lineTo(
+            group.trunkSegments[i].dx,
+            group.trunkSegments[i].dy,
           );
         }
+      }
+      if (group.siblingBarSegments.length >= 2) {
+        trunkPath.moveTo(
+          group.siblingBarSegments.first.dx,
+          group.siblingBarSegments.first.dy,
+        );
+        for (int i = 1; i < group.siblingBarSegments.length; i++) {
+          trunkPath.lineTo(
+            group.siblingBarSegments[i].dx,
+            group.siblingBarSegments[i].dy,
+          );
+        }
+      }
+
+      if (isGroupSelected) {
+        RelationStyleHelper.drawGlow(canvas, trunkPath, baseColor);
+      }
+
+      canvas.drawPath(
+        trunkPath,
+        Paint()
+          ..color = baseColor
+          ..strokeWidth = isGroupSelected
+              ? 2.8
+              : (lod == GraphLodLevel.overview ? 1.4 : 2.0)
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..isAntiAlias = true,
+      );
+
+      for (final branch in group.branches) {
+        if (branch.segments.length < 2) continue;
+        final isBranchSelected =
+            isGroupSelected ||
+            branch.relationIds.any(state.session.selectedEdgeIds.contains);
+        final branchColor = RelationStyleHelper.getRelationColor(
+          group.relationType,
+          isBidirectional: false,
+          isDark: isDark,
+          isSelected: isBranchSelected,
+        );
+        final branchPath = Path()
+          ..moveTo(branch.segments.first.dx, branch.segments.first.dy);
+        for (int i = 1; i < branch.segments.length; i++) {
+          branchPath.lineTo(branch.segments[i].dx, branch.segments[i].dy);
+        }
+        if (isBranchSelected) {
+          RelationStyleHelper.drawGlow(canvas, branchPath, branchColor);
+        }
+        canvas.drawPath(
+          branchPath,
+          Paint()
+            ..color = branchColor
+            ..strokeWidth = isBranchSelected
+                ? 2.8
+                : (lod == GraphLodLevel.overview ? 1.4 : 2.0)
+            ..style = PaintingStyle.stroke
+            ..strokeCap = StrokeCap.round
+            ..isAntiAlias = true,
+        );
+        if (lod != GraphLodLevel.overview) {
+          RelationStyleHelper.drawFilledArrow(
+            canvas,
+            tip: branch.arrowhead.tip,
+            direction: branch.arrowhead.directionRad,
+            color: branchColor,
+          );
+        }
+      }
+
+      if (lod == GraphLodLevel.full || isGroupSelected || anyBranchSelected) {
+        RelationStyleHelper.drawRelationBadge(
+          canvas,
+          _badgePainter,
+          group.relationType,
+          group.labelCenter,
+          color: baseColor,
+          isSelected: isGroupSelected || anyBranchSelected,
+          isDark: isDark,
+          scale: scale,
+        );
+      }
+    }
+  }
+
+  void _paintEdges({
+    required Canvas canvas,
+    required CanvasRenderState state,
+    required SceneGeometry geometry,
+    required Rect visibleWorldRect,
+    required GraphLodLevel lod,
+    required double scale,
+  }) {
+    for (final edge in geometry.edges) {
+      if (!visibleWorldRect.overlaps(edge.pathBounds)) continue;
+
+      final path = Path()
+        ..moveTo(edge.start.dx, edge.start.dy)
+        ..quadraticBezierTo(
+          edge.controlPoint.dx,
+          edge.controlPoint.dy,
+          edge.end.dx,
+          edge.end.dy,
+        );
+
+      final isSelected = state.session.selectedEdgeIds.contains(
+        edge.relationId,
+      );
+      final color = RelationStyleHelper.getRelationColor(
+        edge.relationType,
+        isBidirectional: edge.isBidirectional,
+        isDark: isDark,
+        isSelected: isSelected,
+      );
+
+      if (isSelected) {
+        RelationStyleHelper.drawGlow(canvas, path, color);
+      }
+
+      final strokePaint = Paint()
+        ..color = color
+        ..strokeWidth = isSelected
+            ? 2.6
+            : (lod == GraphLodLevel.overview ? 1.2 : 1.7)
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..isAntiAlias = true;
+
+      if (RelationStyleHelper.isDashedRelation(edge.relationType) &&
+          lod != GraphLodLevel.overview) {
+        RelationStyleHelper.drawDashedPath(canvas, path, strokePaint);
+      } else {
+        canvas.drawPath(path, strokePaint);
+      }
+
+      if (lod != GraphLodLevel.overview) {
+        for (final arrow in edge.arrowheads) {
+          RelationStyleHelper.drawFilledArrow(
+            canvas,
+            tip: arrow.tip,
+            direction: arrow.directionRad,
+            color: color,
+          );
+        }
+      }
+
+      if ((lod == GraphLodLevel.full && !edge.labelHiddenByCrowding) ||
+          isSelected) {
+        RelationStyleHelper.drawRelationBadge(
+          canvas,
+          _badgePainter,
+          edge.relationType,
+          edge.labelCenter,
+          color: color,
+          isSelected: isSelected,
+          isDark: isDark,
+          scale: scale,
+        );
       }
     }
   }
@@ -313,43 +376,129 @@ class RelationCanvasPainter extends CustomPainter {
     required Canvas canvas,
     required CanvasRenderState state,
     required GraphDocument doc,
+    required SceneGeometry geometry,
     required Rect visibleWorldRect,
     required GraphLodLevel lod,
   }) {
-    if (doc.nodes.isEmpty) return;
+    if (geometry.orderedNodes.isEmpty) return;
 
-    final sortedNodes = doc.nodes.values.toList()
-      ..sort((a, b) {
-        final aSel = state.session.selectedNodeIds.contains(a.characterId);
-        final bSel = state.session.selectedNodeIds.contains(b.characterId);
-        if (aSel != bSel) return aSel ? 1 : -1;
-        return a.characterId.compareTo(b.characterId);
-      });
+    final showPortsForAll =
+        !state.session.isReadOnly &&
+        !doc.isWorldLocked &&
+        lod != GraphLodLevel.overview;
 
-    for (final node in sortedNodes) {
-      final center =
-          state.effectiveNodePosition(node.characterId) ?? node.position;
-      final rect = Rect.fromCenter(
-        center: center,
-        width: node.size.width,
-        height: node.size.height,
-      );
+    for (final nodeGeo in geometry.orderedNodes) {
+      final node = doc.nodes[nodeGeo.characterId];
+      if (node == null) continue;
+      final rect = nodeGeo.bounds;
       if (!visibleWorldRect.overlaps(rect)) continue;
 
       final isSelected = state.session.selectedNodeIds.contains(
         node.characterId,
       );
       final isHovered = state.session.hoveredNodeId == node.characterId;
+      final isConnectSource =
+          state.session.pendingConnectSourceNodeId == node.characterId ||
+          state.transient.connectingFromNodeId == node.characterId;
+      final isConnectTarget =
+          state.transient.connectingTargetNodeId == node.characterId;
+
       final accent = _genderAccentColor(node.gender);
 
       if (lod == GraphLodLevel.overview) {
-        _paintOverviewNode(canvas, center, accent, isSelected);
+        _paintOverviewNode(
+          canvas,
+          rect.center,
+          accent,
+          isSelected || isConnectSource || isConnectTarget,
+        );
       } else if (lod == GraphLodLevel.medium) {
-        _paintMediumNode(canvas, rect, node, accent, isSelected, isHovered);
+        _paintMediumNode(
+          canvas,
+          rect,
+          node,
+          accent,
+          isSelected || isConnectSource,
+          isHovered || isConnectTarget,
+        );
       } else {
-        _paintFullNode(canvas, rect, node, accent, isSelected, isHovered);
+        _paintFullNode(
+          canvas,
+          rect,
+          node,
+          accent,
+          isSelected || isConnectSource,
+          isHovered || isConnectTarget,
+        );
+      }
+
+      if (isConnectSource || isConnectTarget) {
+        final ringColor = isConnectTarget ? AppColors.success : AppColors.brand;
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            rect.inflate(4.0),
+            const Radius.circular(AppRadius.md + 3.0),
+          ),
+          Paint()
+            ..color = ringColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.4,
+        );
+      }
+
+      if (showPortsForAll && (isSelected || isHovered)) {
+        _paintAnchorPorts(canvas, nodeGeo);
       }
     }
+  }
+
+  void _paintAnchorPorts(Canvas canvas, NodeGeometry nodeGeo) {
+    final fillPaint = Paint()
+      ..color = isDark ? AppColors.darkSurface : AppColors.lightSurface
+      ..style = PaintingStyle.fill;
+    final strokePaint = Paint()
+      ..color = AppColors.brand
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8;
+
+    for (final port in nodeGeo.ports.values) {
+      canvas.drawCircle(port.position, 5.0, fillPaint);
+      canvas.drawCircle(port.position, 5.0, strokePaint);
+    }
+  }
+
+  void _paintConnectingPreview(
+    Canvas canvas,
+    CanvasRenderState state,
+    SceneGeometry geometry,
+  ) {
+    final fromId = state.transient.connectingFromNodeId;
+    final cursor = state.transient.connectingCursorWorld;
+    if (fromId == null || cursor == null) return;
+    final fromNode = geometry.nodes[fromId];
+    if (fromNode == null) return;
+
+    final startPort = state.transient.connectingSourcePort;
+    final start = startPort != null
+        ? (fromNode.ports[startPort]?.position ?? fromNode.center)
+        : fromNode.center;
+    final isSnapped = state.transient.connectingTargetNodeId != null;
+    final color = isSnapped ? AppColors.success : AppColors.brand;
+
+    final path = Path()
+      ..moveTo(start.dx, start.dy)
+      ..lineTo(cursor.dx, cursor.dy);
+    RelationStyleHelper.drawGlow(canvas, path, color);
+    canvas.drawLine(
+      start,
+      cursor,
+      Paint()
+        ..color = color
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(cursor, isSnapped ? 7.0 : 5.0, Paint()..color = color);
+    canvas.drawCircle(cursor, 2.2, Paint()..color = Colors.white);
   }
 
   void _paintOverviewNode(
@@ -442,7 +591,6 @@ class RelationCanvasPainter extends CustomPainter {
               ? AppColors.brand.withValues(alpha: 0.55)
               : (isDark ? AppColors.darkBorder : AppColors.lightBorder));
 
-    // Soft card shadow
     final shadowColor = isSelected
         ? AppColors.brand.withValues(alpha: 0.28)
         : Colors.black.withValues(alpha: isDark ? 0.35 : 0.08);
@@ -453,7 +601,6 @@ class RelationCanvasPainter extends CustomPainter {
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0),
     );
 
-    // Card surface & border
     canvas.drawRRect(rrect, Paint()..color = surface);
     canvas.drawRRect(
       rrect,
@@ -463,7 +610,6 @@ class RelationCanvasPainter extends CustomPainter {
         ..strokeWidth = isSelected ? 2.2 : (isHovered ? 1.6 : 1.1),
     );
 
-    // Left circular avatar badge
     const avatarRadius = 18.0;
     final avatarCenter = Offset(
       rect.left + 12.0 + avatarRadius,
@@ -500,7 +646,6 @@ class RelationCanvasPainter extends CustomPainter {
       ),
     );
 
-    // Character name
     final textLeft = avatarCenter.dx + avatarRadius + 10.0;
     final maxTextWidth = math.max(20.0, rect.right - textLeft - 14.0);
     final tp = _obtainLabelPainter(
@@ -550,21 +695,6 @@ class RelationCanvasPainter extends CustomPainter {
     if (gender.contains('男')) return AppColors.genderMale;
     if (gender.contains('女')) return AppColors.genderFemale;
     return AppColors.genderOther;
-  }
-
-  /// Intersects the ray from [rect.center] toward [target] with [rect]'s boundary.
-  Offset _intersectRectBoundary(Rect rect, Offset target) {
-    final center = rect.center;
-    final dx = target.dx - center.dx;
-    final dy = target.dy - center.dy;
-    if (dx.abs() < 1e-4 && dy.abs() < 1e-4) return center;
-
-    final halfW = rect.width / 2.0;
-    final halfH = rect.height / 2.0;
-    final tx = dx.abs() > 1e-4 ? halfW / dx.abs() : double.infinity;
-    final ty = dy.abs() > 1e-4 ? halfH / dy.abs() : double.infinity;
-    final t = math.min(tx, ty);
-    return Offset(center.dx + dx * t, center.dy + dy * t);
   }
 
   @override

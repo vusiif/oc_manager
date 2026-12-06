@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../geometry/scene_geometry.dart';
 import 'graph_document.dart';
 import 'viewport_state.dart';
 
@@ -24,14 +25,18 @@ enum EditorInteractionKind {
 class EditorSessionState {
   final Set<int> selectedNodeIds;
   final Set<int> selectedEdgeIds;
+  final String? selectedFamilyGroupKey;
   final int? hoveredNodeId;
+  final int? pendingConnectSourceNodeId;
   final EditorToolMode toolMode;
   final bool isReadOnly;
 
   EditorSessionState({
     Set<int> selectedNodeIds = const {},
     Set<int> selectedEdgeIds = const {},
+    this.selectedFamilyGroupKey,
     this.hoveredNodeId,
+    this.pendingConnectSourceNodeId,
     this.toolMode = EditorToolMode.select,
     this.isReadOnly = false,
   }) : selectedNodeIds = Set<int>.unmodifiable(selectedNodeIds),
@@ -40,17 +45,27 @@ class EditorSessionState {
   EditorSessionState copyWith({
     Set<int>? selectedNodeIds,
     Set<int>? selectedEdgeIds,
+    String? selectedFamilyGroupKey,
+    bool clearSelectedFamilyGroup = false,
     int? hoveredNodeId,
     bool clearHoveredNode = false,
+    int? pendingConnectSourceNodeId,
+    bool clearPendingConnectSource = false,
     EditorToolMode? toolMode,
     bool? isReadOnly,
   }) {
     return EditorSessionState(
       selectedNodeIds: selectedNodeIds ?? this.selectedNodeIds,
       selectedEdgeIds: selectedEdgeIds ?? this.selectedEdgeIds,
+      selectedFamilyGroupKey: clearSelectedFamilyGroup
+          ? null
+          : (selectedFamilyGroupKey ?? this.selectedFamilyGroupKey),
       hoveredNodeId: clearHoveredNode
           ? null
           : (hoveredNodeId ?? this.hoveredNodeId),
+      pendingConnectSourceNodeId: clearPendingConnectSource
+          ? null
+          : (pendingConnectSourceNodeId ?? this.pendingConnectSourceNodeId),
       toolMode: toolMode ?? this.toolMode,
       isReadOnly: isReadOnly ?? this.isReadOnly,
     );
@@ -62,7 +77,9 @@ class EditorSessionState {
     return other is EditorSessionState &&
         setEquals(other.selectedNodeIds, selectedNodeIds) &&
         setEquals(other.selectedEdgeIds, selectedEdgeIds) &&
+        other.selectedFamilyGroupKey == selectedFamilyGroupKey &&
         other.hoveredNodeId == hoveredNodeId &&
+        other.pendingConnectSourceNodeId == pendingConnectSourceNodeId &&
         other.toolMode == toolMode &&
         other.isReadOnly == isReadOnly;
   }
@@ -71,7 +88,9 @@ class EditorSessionState {
   int get hashCode => Object.hash(
     Object.hashAllUnordered(selectedNodeIds),
     Object.hashAllUnordered(selectedEdgeIds),
+    selectedFamilyGroupKey,
     hoveredNodeId,
+    pendingConnectSourceNodeId,
     toolMode,
     isReadOnly,
   );
@@ -87,21 +106,27 @@ class InteractionTransientState {
   final Map<int, Offset> nodePositionOverrides;
   final Rect? selectionBoxWorld;
   final int? connectingFromNodeId;
+  final PortSide? connectingSourcePort;
   final Offset? connectingCursorWorld;
+  final int? connectingTargetNodeId;
 
   const InteractionTransientState._idle()
     : kind = EditorInteractionKind.idle,
       nodePositionOverrides = const {},
       selectionBoxWorld = null,
       connectingFromNodeId = null,
-      connectingCursorWorld = null;
+      connectingSourcePort = null,
+      connectingCursorWorld = null,
+      connectingTargetNodeId = null;
 
   InteractionTransientState({
     this.kind = EditorInteractionKind.idle,
     Map<int, Offset> nodePositionOverrides = const {},
     this.selectionBoxWorld,
     this.connectingFromNodeId,
+    this.connectingSourcePort,
     this.connectingCursorWorld,
+    this.connectingTargetNodeId,
   }) : nodePositionOverrides = Map<int, Offset>.unmodifiable(
          nodePositionOverrides,
        );
@@ -112,8 +137,11 @@ class InteractionTransientState {
     Rect? selectionBoxWorld,
     bool clearSelectionBox = false,
     int? connectingFromNodeId,
-    bool clearConnecting = false,
+    PortSide? connectingSourcePort,
     Offset? connectingCursorWorld,
+    int? connectingTargetNodeId,
+    bool clearConnectingTarget = false,
+    bool clearConnecting = false,
   }) {
     return InteractionTransientState(
       kind: kind ?? this.kind,
@@ -125,9 +153,15 @@ class InteractionTransientState {
       connectingFromNodeId: clearConnecting
           ? null
           : (connectingFromNodeId ?? this.connectingFromNodeId),
+      connectingSourcePort: clearConnecting
+          ? null
+          : (connectingSourcePort ?? this.connectingSourcePort),
       connectingCursorWorld: clearConnecting
           ? null
           : (connectingCursorWorld ?? this.connectingCursorWorld),
+      connectingTargetNodeId: (clearConnecting || clearConnectingTarget)
+          ? null
+          : (connectingTargetNodeId ?? this.connectingTargetNodeId),
     );
   }
 
@@ -139,7 +173,9 @@ class InteractionTransientState {
         mapEquals(other.nodePositionOverrides, nodePositionOverrides) &&
         other.selectionBoxWorld == selectionBoxWorld &&
         other.connectingFromNodeId == connectingFromNodeId &&
-        other.connectingCursorWorld == connectingCursorWorld;
+        other.connectingSourcePort == connectingSourcePort &&
+        other.connectingCursorWorld == connectingCursorWorld &&
+        other.connectingTargetNodeId == connectingTargetNodeId;
   }
 
   @override
@@ -150,7 +186,9 @@ class InteractionTransientState {
     ),
     selectionBoxWorld,
     connectingFromNodeId,
+    connectingSourcePort,
     connectingCursorWorld,
+    connectingTargetNodeId,
   );
 }
 

@@ -8,6 +8,8 @@ import 'package:oc_manager/features/relation_editor/application/viewport_control
 import 'package:oc_manager/features/relation_editor/domain/editor_state.dart';
 import 'package:oc_manager/features/relation_editor/domain/graph_document.dart';
 import 'package:oc_manager/features/relation_editor/domain/viewport_state.dart';
+import 'package:oc_manager/features/relation_editor/geometry/scene_geometry.dart';
+import 'package:oc_manager/features/relation_editor/geometry/scene_hit_tester.dart';
 import 'package:oc_manager/features/relation_editor/interaction/interaction_controller.dart';
 
 import 'fixtures/relation_editor_fixtures.dart';
@@ -23,6 +25,8 @@ void main() {
     late InteractionController controller;
     late List<({Map<int, Offset> prev, Map<int, Offset> next})> commits;
     late List<String> blockedReasons;
+    late List<({int from, int to})> completedConnections;
+    late List<List<HitTestCandidate>> disambiguations;
 
     setUp(() async {
       db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -41,6 +45,8 @@ void main() {
       );
       commits = [];
       blockedReasons = [];
+      completedConnections = [];
+      disambiguations = [];
       controller = InteractionController(
         renderNotifier: renderNotifier,
         viewportController: viewportController,
@@ -59,6 +65,10 @@ void main() {
             transient: InteractionTransientState.idle,
           );
         },
+        onConnectionCompleted: (from, to) =>
+            completedConnections.add((from: from, to: to)),
+        onEdgeDisambiguationRequested: (candidates, _) =>
+            disambiguations.add(candidates),
         onReadOnlyBlocked: blockedReasons.add,
       );
     });
@@ -362,6 +372,177 @@ void main() {
           renderNotifier.value.transient.kind,
           equals(EditorInteractionKind.idle),
         );
+      },
+    );
+
+    test(
+      'port drag snaps to target node and emits onConnectionCompleted; Esc cancels cleanly',
+      () {
+        // Select node 1 so its cardinal ports are visible
+        renderNotifier.value = renderNotifier.value.copyWith(
+          session: renderNotifier.value.session.copyWith(selectedNodeIds: {1}),
+        );
+        final geometry = controller.getSceneGeometry();
+        final portPos = geometry.nodes[1]!.ports[PortSide.right]!.position;
+        final targetCenter = geometry.nodes[2]!.center;
+
+        // 1. Start port drag, move near node 2 -> snaps, cancel with Esc -> zero completion
+        controller.onPointerDown(
+          PointerDownEvent(
+            pointer: 10,
+            position: portPos,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        expect(
+          renderNotifier.value.transient.kind,
+          equals(EditorInteractionKind.connecting),
+        );
+        controller.onPointerMove(
+          PointerMoveEvent(
+            pointer: 10,
+            position: targetCenter + const Offset(6, 0),
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        expect(
+          renderNotifier.value.transient.connectingTargetNodeId,
+          equals(2),
+        );
+        controller.cancelActiveInteraction();
+        expect(completedConnections, isEmpty);
+        expect(
+          renderNotifier.value.transient.kind,
+          equals(EditorInteractionKind.idle),
+        );
+
+        // 2. Drag port again and release on node 2 -> completes connection
+        controller.onPointerDown(
+          PointerDownEvent(
+            pointer: 11,
+            position: portPos,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        controller.onPointerMove(
+          PointerMoveEvent(
+            pointer: 11,
+            position: targetCenter,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        controller.onPointerUp(
+          PointerUpEvent(
+            pointer: 11,
+            position: targetCenter,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        expect(completedConnections, equals([(from: 1, to: 2)]));
+      },
+    );
+
+    test(
+      'connect tool mode supports two-tap connect and clicking curved edge selects it',
+      () {
+        // Two-tap connect
+        controller.setToolMode(EditorToolMode.connect);
+        controller.onPointerDown(
+          const PointerDownEvent(
+            pointer: 20,
+            position: Offset(-220, -120),
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        controller.onPointerUp(
+          const PointerUpEvent(
+            pointer: 20,
+            position: Offset(-220, -120),
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        expect(
+          renderNotifier.value.session.pendingConnectSourceNodeId,
+          equals(1),
+        );
+
+        controller.onPointerDown(
+          const PointerDownEvent(
+            pointer: 21,
+            position: Offset(180, 140),
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        controller.onPointerUp(
+          const PointerUpEvent(
+            pointer: 21,
+            position: Offset(180, 140),
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        expect(completedConnections, equals([(from: 1, to: 2)]));
+        expect(renderNotifier.value.session.pendingConnectSourceNodeId, isNull);
+
+        // Switch back to select and click curved edge 101 away from nodes
+        controller.setToolMode(EditorToolMode.select);
+        final edge101 = controller.getSceneGeometry().edgesById[101]!;
+        final samplePt = edge101.polylineSamples[6];
+        controller.onPointerDown(
+          PointerDownEvent(
+            pointer: 22,
+            position: samplePt,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        controller.onPointerUp(
+          PointerUpEvent(
+            pointer: 22,
+            position: samplePt,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        expect(renderNotifier.value.session.selectedEdgeIds, equals({101}));
+        expect(renderNotifier.value.session.selectedNodeIds, isEmpty);
+
+        // Add a second edge between 1 and 2 and zoom out so both paths overlap near click tolerance
+        final multiDoc = renderNotifier.value.document.copyWith(
+          allEdges: [
+            ...renderNotifier.value.document.allEdges,
+            const GraphEdgeData(
+              relationId: 102,
+              fromCharacterId: 2,
+              toCharacterId: 1,
+              relationType: '宿敌',
+              isBidirectional: false,
+            ),
+          ],
+        );
+        renderNotifier.value = renderNotifier.value.copyWith(
+          document: multiDoc,
+          viewport: const ViewportState(translation: Offset.zero, scale: 0.2),
+        );
+        final geoMulti = controller.getSceneGeometry();
+        final midWorld =
+            (geoMulti.edgesById[101]!.labelCenter +
+                geoMulti.edgesById[102]!.labelCenter) /
+            2.0;
+        final midScreen = renderNotifier.value.viewport.worldToScreen(midWorld);
+        controller.onPointerDown(
+          PointerDownEvent(
+            pointer: 23,
+            position: midScreen,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        controller.onPointerUp(
+          PointerUpEvent(
+            pointer: 23,
+            position: midScreen,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        expect(disambiguations, isNotEmpty);
+        expect(disambiguations.single.length, equals(2));
       },
     );
   });

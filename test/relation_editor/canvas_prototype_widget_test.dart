@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -120,7 +121,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('未放置角色'));
         await tester.pumpAndSettle();
-        expect(find.text('7 人物 · 7 关系 · 7 世界总角色 · 已选 1'), findsOneWidget);
+        expect(find.text('7 人物 · 7 关系 · 7 世界总角色 · 已选 1 人物'), findsOneWidget);
 
         await tester.tap(find.byIcon(Icons.undo));
         await tester.pumpAndSettle();
@@ -222,6 +223,98 @@ void main() {
 
         expect(find.byType(RelationGraphPage), findsOneWidget);
         expect(find.byType(RelationEditorPage), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
+      },
+    );
+
+    testWidgets(
+      'connect mode creates relation via quick dialog, deletes with confirmation, and restores on Undo',
+      (tester) async {
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '连线测试世界'));
+        final c1 = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '角色甲'));
+        final c2 = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '角色乙'));
+        final canvasId = await db
+            .into(db.graphCanvases)
+            .insert(
+              GraphCanvasesCompanion.insert(
+                worldId: worldId,
+                name: '主画布',
+                isDefault: const drift.Value(true),
+              ),
+            );
+        await db.canvasDao.batchSavePositions(worldId, canvasId, {
+          c1: const Offset(200, 200),
+          c2: const Offset(520, 200),
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [databaseProvider.overrideWithValue(db)],
+            child: MaterialApp(home: RelationEditorPage(worldId: worldId)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final surfaceTopLeft = tester.getTopLeft(
+          find.byType(RelationCanvasSurface),
+        );
+        final node1Global = surfaceTopLeft + const Offset(200, 200);
+        final node2Global = surfaceTopLeft + const Offset(520, 200);
+
+        await tester.tap(find.byTooltip('连线模式'));
+        await tester.pump();
+
+        // 1. Two-tap connect then Cancel dialog -> zero DB rows created
+        await tester.tapAt(node1Global);
+        await tester.pump();
+        await tester.tapAt(node2Global);
+        await tester.pumpAndSettle();
+        expect(find.text('创建人物关系'), findsOneWidget);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(await db.relationDao.getRelationsByWorld(worldId), isEmpty);
+
+        // 2. Connect again and confirm '恋人' -> relation created and action bar shown
+        await tester.tapAt(node1Global);
+        await tester.pump();
+        await tester.tapAt(node2Global);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('恋人'));
+        await tester.pump();
+        await tester.tap(find.text('创建'));
+        await tester.pumpAndSettle();
+
+        expect(
+          (await db.relationDao.getRelationsByWorld(
+            worldId,
+          )).single.relationType,
+          equals('恋人'),
+        );
+        expect(find.text('角色甲 ↔ 角色乙 · 恋人'), findsOneWidget);
+
+        // 3. Delete relation via bottom bar -> confirm -> Undo restores it
+        await tester.tap(find.byTooltip('删除关系'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('确认删除'));
+        await tester.pumpAndSettle();
+        expect(await db.relationDao.getRelationsByWorld(worldId), isEmpty);
+
+        await tester.tap(find.byIcon(Icons.undo));
+        await tester.pumpAndSettle();
+        expect(
+          (await db.relationDao.getRelationsByWorld(
+            worldId,
+          )).single.relationType,
+          equals('恋人'),
+        );
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));

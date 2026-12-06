@@ -197,3 +197,246 @@ class RemoveNodesFromCanvasCommand extends GraphCommand {
     return doc.copyWith(nodes: updated, revision: doc.revision + 1);
   }
 }
+
+/// Creates a single relation edge and captures its database ID for stable Undo/Redo.
+class CreateRelationCommand extends GraphCommand {
+  final int fromCharacterId;
+  final int toCharacterId;
+  final String relationType;
+  final bool isBidirectional;
+  final String? note;
+  final String? relationGroupId;
+
+  GraphEdgeData? _createdEdge;
+
+  CreateRelationCommand({
+    required super.worldId,
+    required super.canvasId,
+    required this.fromCharacterId,
+    required this.toCharacterId,
+    required this.relationType,
+    this.isBidirectional = true,
+    this.note,
+    this.relationGroupId,
+  }) : super(label: '创建关系「$relationType」');
+
+  GraphEdgeData? get createdEdge => _createdEdge;
+
+  @override
+  Future<void> execute(GraphRepository repo) async {
+    if (_createdEdge == null) {
+      _createdEdge = await repo.createRelation(
+        worldId: worldId,
+        fromCharacterId: fromCharacterId,
+        toCharacterId: toCharacterId,
+        relationType: relationType,
+        isBidirectional: isBidirectional,
+        note: note,
+        relationGroupId: relationGroupId,
+      );
+    } else {
+      await repo.restoreRelations(worldId: worldId, relations: [_createdEdge!]);
+    }
+  }
+
+  @override
+  Future<void> undo(GraphRepository repo) async {
+    final created = _createdEdge;
+    if (created == null) return;
+    await repo.deleteRelations(
+      worldId: worldId,
+      relationIds: [created.relationId],
+    );
+  }
+
+  @override
+  GraphDocument applyToDocument(GraphDocument doc) {
+    final created = _createdEdge;
+    if (created == null) return doc;
+    final updated = [
+      for (final e in doc.allEdges)
+        if (e.relationId != created.relationId) e,
+      created,
+    ]..sort((a, b) => a.relationId.compareTo(b.relationId));
+    return doc.copyWith(allEdges: updated, revision: doc.revision + 1);
+  }
+
+  @override
+  GraphDocument revertOnDocument(GraphDocument doc) {
+    final created = _createdEdge;
+    if (created == null) return doc;
+    final updated = doc.allEdges
+        .where((e) => e.relationId != created.relationId)
+        .toList(growable: false);
+    return doc.copyWith(allEdges: updated, revision: doc.revision + 1);
+  }
+}
+
+/// Updates an existing relation edge (type, direction, bidirectional flag, note)
+/// while preserving its [relationGroupId].
+class UpdateRelationCommand extends GraphCommand {
+  final GraphEdgeData previous;
+  final GraphEdgeData next;
+
+  UpdateRelationCommand({
+    required super.worldId,
+    required super.canvasId,
+    required this.previous,
+    required this.next,
+  }) : assert(previous.relationId == next.relationId),
+       super(label: '修改关系「${next.relationType}」');
+
+  @override
+  bool get isNoOp => previous == next;
+
+  @override
+  Future<void> execute(GraphRepository repo) {
+    return repo.updateRelation(worldId: worldId, relation: next);
+  }
+
+  @override
+  Future<void> undo(GraphRepository repo) {
+    return repo.updateRelation(worldId: worldId, relation: previous);
+  }
+
+  @override
+  GraphDocument applyToDocument(GraphDocument doc) => _replace(doc, next);
+
+  @override
+  GraphDocument revertOnDocument(GraphDocument doc) => _replace(doc, previous);
+
+  GraphDocument _replace(GraphDocument doc, GraphEdgeData target) {
+    final updated = [
+      for (final e in doc.allEdges)
+        e.relationId == target.relationId ? target : e,
+    ];
+    return doc.copyWith(allEdges: updated, revision: doc.revision + 1);
+  }
+}
+
+/// Deletes one or more relation edges (or an entire family group) atomically.
+class DeleteRelationsCommand extends GraphCommand {
+  final List<GraphEdgeData> deletedEdges;
+
+  DeleteRelationsCommand({
+    required super.worldId,
+    required super.canvasId,
+    required List<GraphEdgeData> deletedEdges,
+    String? label,
+  }) : deletedEdges = List<GraphEdgeData>.unmodifiable(deletedEdges),
+       super(
+         label:
+             label ??
+             (deletedEdges.length > 1
+                 ? '删除 ${deletedEdges.length} 条关系'
+                 : '删除关系'),
+       );
+
+  @override
+  bool get isNoOp => deletedEdges.isEmpty;
+
+  @override
+  Future<void> execute(GraphRepository repo) {
+    return repo.deleteRelations(
+      worldId: worldId,
+      relationIds: [for (final e in deletedEdges) e.relationId],
+    );
+  }
+
+  @override
+  Future<void> undo(GraphRepository repo) {
+    return repo.restoreRelations(worldId: worldId, relations: deletedEdges);
+  }
+
+  @override
+  GraphDocument applyToDocument(GraphDocument doc) {
+    final removeIds = {for (final e in deletedEdges) e.relationId};
+    final updated = doc.allEdges
+        .where((e) => !removeIds.contains(e.relationId))
+        .toList(growable: false);
+    return doc.copyWith(allEdges: updated, revision: doc.revision + 1);
+  }
+
+  @override
+  GraphDocument revertOnDocument(GraphDocument doc) {
+    final restoredIds = {for (final e in deletedEdges) e.relationId};
+    final updated = [
+      for (final e in doc.allEdges)
+        if (!restoredIds.contains(e.relationId)) e,
+      ...deletedEdges,
+    ]..sort((a, b) => a.relationId.compareTo(b.relationId));
+    return doc.copyWith(allEdges: updated, revision: doc.revision + 1);
+  }
+}
+
+/// Atomically creates a multi-parent / multi-child family pedigree group.
+class CreateFamilyGroupCommand extends GraphCommand {
+  final List<int> parentIds;
+  final List<int> childIds;
+  final String relationType;
+  final String? note;
+
+  List<GraphEdgeData>? _createdEdges;
+
+  CreateFamilyGroupCommand({
+    required super.worldId,
+    required super.canvasId,
+    required List<int> parentIds,
+    required List<int> childIds,
+    this.relationType = '亲子',
+    this.note,
+  }) : parentIds = List<int>.unmodifiable(parentIds),
+       childIds = List<int>.unmodifiable(childIds),
+       super(label: '创建家谱关系');
+
+  List<GraphEdgeData> get createdEdges => _createdEdges ?? const [];
+
+  @override
+  Future<void> execute(GraphRepository repo) async {
+    if (_createdEdges == null) {
+      _createdEdges = await repo.createFamilyGroup(
+        worldId: worldId,
+        parentIds: parentIds,
+        childIds: childIds,
+        relationType: relationType,
+        note: note,
+      );
+    } else {
+      await repo.restoreRelations(worldId: worldId, relations: _createdEdges!);
+    }
+  }
+
+  @override
+  Future<void> undo(GraphRepository repo) async {
+    final created = _createdEdges;
+    if (created == null || created.isEmpty) return;
+    await repo.deleteRelations(
+      worldId: worldId,
+      relationIds: [for (final e in created) e.relationId],
+    );
+  }
+
+  @override
+  GraphDocument applyToDocument(GraphDocument doc) {
+    final created = _createdEdges;
+    if (created == null || created.isEmpty) return doc;
+    final createdIds = {for (final e in created) e.relationId};
+    final updated = [
+      for (final e in doc.allEdges)
+        if (!createdIds.contains(e.relationId)) e,
+      ...created,
+    ]..sort((a, b) => a.relationId.compareTo(b.relationId));
+    return doc.copyWith(allEdges: updated, revision: doc.revision + 1);
+  }
+
+  @override
+  GraphDocument revertOnDocument(GraphDocument doc) {
+    final created = _createdEdges;
+    if (created == null || created.isEmpty) return doc;
+    final createdIds = {for (final e in created) e.relationId};
+    final updated = doc.allEdges
+        .where((e) => !createdIds.contains(e.relationId))
+        .toList(growable: false);
+    return doc.copyWith(allEdges: updated, revision: doc.revision + 1);
+  }
+}
