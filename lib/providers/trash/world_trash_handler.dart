@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../data/database/app_database.dart';
+import 'world_lore_trash_helper.dart';
 import 'world_story_trash_helper.dart';
 
 /// Handler for cascading soft-deletion and safe restoration of Worlds in the trash bin.
@@ -83,7 +84,7 @@ class WorldTrashHandler {
       });
     }
 
-    final lores = await db.loreDao.getEntitiesByWorld(world.id);
+    final loreSnapshots = await WorldLoreTrashHelper(db).snapshot(world.id);
     final worldRevisions = await (db.select(
       db.entityRevisions,
     )..where((r) => r.worldId.equals(world.id))).get();
@@ -159,22 +160,9 @@ class WorldTrashHandler {
             'createdAt': t.createdAt.toIso8601String(),
           },
       ],
-      'lores': [
-        for (final l in lores)
-          {
-            'id': l.id,
-            'worldId': l.worldId,
-            'name': l.name,
-            'entityType': l.entityType,
-            'summary': l.summary,
-            'content': l.content,
-            'customFields': l.customFields,
-            'tags': l.tags,
-            'coverImagePath': l.coverImagePath,
-            'createdAt': l.createdAt.toIso8601String(),
-            'updatedAt': l.updatedAt.toIso8601String(),
-          },
-      ],
+      'lores': loreSnapshots['lores'],
+      'loreRelations': loreSnapshots['loreRelations'],
+      'loreEntityRelations': loreSnapshots['loreEntityRelations'],
       'revisions': [
         for (final rev in worldRevisions)
           {
@@ -489,28 +477,8 @@ class WorldTrashHandler {
             );
       }
 
-      // 5.2 恢复世界观百科实体
-      final loresData = (parsed['lores'] as List<dynamic>?) ?? [];
-      for (final l in loresData) {
-        final lm = l as Map<String, dynamic>;
-        await db
-            .into(db.loreEntities)
-            .insertOnConflictUpdate(
-              LoreEntitiesCompanion(
-                id: Value(lm['id'] as int),
-                worldId: Value(worldId),
-                name: Value(lm['name'] as String),
-                entityType: Value(lm['entityType'] as String),
-                summary: Value(lm['summary'] as String? ?? ''),
-                content: Value(lm['content'] as String? ?? ''),
-                customFields: Value(lm['customFields'] as String? ?? '{}'),
-                tags: Value(lm['tags'] as String? ?? ''),
-                coverImagePath: Value(lm['coverImagePath'] as String?),
-                createdAt: Value(DateTime.parse(lm['createdAt'] as String)),
-                updatedAt: Value(DateTime.parse(lm['updatedAt'] as String)),
-              ),
-            );
-      }
+      // 5.2 恢复世界观百科实体（含父子层级、人物百科关联及实体间关系）
+      await WorldLoreTrashHelper(db).restore(worldId, parsed);
 
       // 5.3 恢复设定版本历史快照
       final revisionsData = (parsed['revisions'] as List<dynamic>?) ?? [];

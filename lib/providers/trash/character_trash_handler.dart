@@ -53,6 +53,10 @@ class CharacterTrashHandler {
     )..where((s) => s.povCharacterId.equals(character.id))).get();
     final povSceneIds = povScenes.map((s) => s.id).toList();
 
+    final charLoreRelations = await (db.select(
+      db.loreRelations,
+    )..where((r) => r.characterId.equals(character.id))).get();
+
     final fullData = {
       'character': {
         'id': character.id,
@@ -139,6 +143,14 @@ class CharacterTrashHandler {
           },
       ],
       'povSceneIds': povSceneIds,
+      'loreRelations': [
+        for (final r in charLoreRelations)
+          {
+            'loreId': r.loreId,
+            'role': r.role,
+            'createdAt': r.createdAt.toIso8601String(),
+          },
+      ],
     };
 
     await db.transaction(() async {
@@ -458,6 +470,32 @@ class CharacterTrashHandler {
         await (db.update(db.storyScenes)..where((s) => s.id.equals(sId))).write(
           StoryScenesCompanion(povCharacterId: Value(charId)),
         );
+      }
+
+      // 6.3 还原人物与百科实体关联（仅当目标百科实体仍存在于同一世界观时还原）
+      final charLoreRelationsData =
+          (parsed['loreRelations'] as List<dynamic>?) ?? [];
+      for (final lr in charLoreRelationsData) {
+        final lm = lr as Map<String, dynamic>;
+        final loreId = lm['loreId'] as int;
+        final loreEntity = await db.loreDao.getEntityById(loreId);
+        if (loreEntity != null && loreEntity.worldId == effectiveWorldId) {
+          await db
+              .into(db.loreRelations)
+              .insert(
+                LoreRelationsCompanion.insert(
+                  worldId: effectiveWorldId,
+                  loreId: loreId,
+                  characterId: charId,
+                  role: Value(lm['role'] as String? ?? '成员'),
+                  createdAt: Value(
+                    lm['createdAt'] != null
+                        ? DateTime.parse(lm['createdAt'] as String)
+                        : DateTime.now(),
+                  ),
+                ),
+              );
+        }
       }
 
       // 7. 移除回收站记录

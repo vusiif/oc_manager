@@ -285,14 +285,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 ## P0（立即处理：仓库卫生与数据完整）
 
 -   [x] **REL-001：清理源码仓库中的 `.apk` / `.exe` 二进制产物并规范 Release 发布**（已完成：已重写 Git 历史彻底清除 6 次历史提交中的 `Output/` 二进制产物，`.git` pack 体积由 `71.85 MiB` 降至 `1.10 MiB`；已在 `.gitignore` 添加 `/Output/`、`*.apk`、`*.aab`、`*.exe`、`*.msi`、`*.msix`、`*.ocpkg` 拦截规则；本地 `Output/` 5 个产物完整保留且未被跟踪；已强制同步 `main` 与 `v1.1.0` tag 至 GitHub）
--   [ ] **DATA-001：补全世界观回收站的百科层级与关联快照**
-    -   目的：修复世界观软删除再恢复时丢失百科父子层级、人物百科关联及百科实体间关系的静默数据丢失隐患。
-    -   当前状态：`lib/providers/trash/world_trash_handler.dart` 在 `deleteWorld()` 中删除了 `loreRelations` 和 `loreEntityRelations` 但未写入快照，且 `lores` 快照漏保存 `parentId`。
-    -   依赖：无。
-    -   实施范围：扩展 `WorldTrashHandler` 快照与恢复逻辑，完整覆盖 `LoreEntities.parentId`、`LoreRelations`、`LoreEntityRelations`，并保证旧回收站快照向后兼容与拓扑恢复顺序安全。
-    -   不包含：不改动数据库 Schema。
-    -   验收标准：含多层地点/组织、人物百科归属和外交/装备关系的世界观经“软删除 -> 恢复”后数据 100% 等价还原。
-    -   测试：在 `test/trash_and_isolation_test.dart` 新增世界观百科层级与双关系表往返回归测试。
+-   [x] **DATA-001：补全世界观回收站的百科层级与关联快照**（已完成：新增 `lib/providers/trash/world_lore_trash_helper.dart`，更新 `world_trash_handler.dart` 与 `character_trash_handler.dart`，采用两阶段外键安全恢复完整保留 `LoreEntities.parentId` 层级、`LoreRelations` 与 `LoreEntityRelations`，并兼容旧快照，通过 `test/trash_and_isolation_test.dart` 14/14 验证）
 -   [ ] **DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体**
     -   目的：让 `.ocpkg` 导入导出与出版级设定集支持百科实体、多命名画布和故事工坊数据，消除跨设备/分享丢数据盲区。
     -   当前状态：`oc_package_exporter.dart`、`oc_package_importer.dart` 与 `booklet_export_service.dart` 仅覆盖 v1.5 表，未包含 `LoreEntities`、`LoreRelations`、`LoreEntityRelations`、`GraphCanvases`、`StoryWorks/Chapters/Scenes`。
@@ -352,7 +345,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 ## Next：下一阶段（2026-12-06 巡检更新）
 
 -   [x] REL-001：清理源码仓库中的 `.apk` / `.exe` 二进制产物并规范 Release 发布（已完成，`.git` pack 从 `71.85 MiB` 降至 `1.10 MiB`）
--   [ ] DATA-001：补全世界观回收站的百科层级与关联快照
+-   [x] DATA-001：补全世界观回收站的百科层级与关联快照（已完成）
 -   [ ] DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体
 -   [ ] DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重
 -   [ ] PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移

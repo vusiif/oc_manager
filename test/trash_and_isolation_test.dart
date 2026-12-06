@@ -821,5 +821,150 @@ void main() {
         expect(rs.mood, equals('沧桑'));
       },
     );
+
+    test(
+      'DATA-001: Soft delete world and restore preserves lore hierarchy (parentId), loreRelations, and loreEntityRelations',
+      () async {
+        final trashActions = container.read(trashActionsProvider);
+
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '艾泽拉斯'));
+
+        final charId = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '阿尔萨斯'));
+
+        // Parent name sorts AFTER child name alphabetically ('王城' > '主殿') to
+        // verify two-pass restore never trips over SQLite self-FK constraints.
+        final kingdomId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: worldId,
+            entityType: 'location',
+            name: '洛丹伦王国',
+          ),
+        );
+        final cityId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: worldId,
+            parentId: Value(kingdomId),
+            entityType: 'location',
+            name: 'A-洛丹伦王城',
+          ),
+        );
+        final factionId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: worldId,
+            entityType: 'faction',
+            name: '白银之手',
+          ),
+        );
+
+        await db.loreDao.addCharacterRelation(
+          worldId: worldId,
+          loreId: factionId,
+          characterId: charId,
+          role: '圣骑士',
+        );
+        await db.loreDao.addEntityRelation(
+          worldId: worldId,
+          fromLoreId: factionId,
+          toLoreId: cityId,
+          relationType: '驻地',
+          isBidirectional: false,
+          note: '骑士团总部',
+        );
+
+        final world = await db.worldDao.getWorldById(worldId);
+        await trashActions.deleteWorld(world);
+
+        expect(await db.loreDao.getEntitiesByWorld(worldId), isEmpty);
+        expect(await db.loreDao.getLoreRelationsByWorld(worldId), isEmpty);
+        expect(
+          await db.loreDao.getLoreEntityRelationsByWorld(worldId),
+          isEmpty,
+        );
+
+        final trashList = await db.trashDao.getAllTrash();
+        expect(trashList.length, equals(1));
+
+        await trashActions.restoreWorld(trashList.first);
+
+        final restoredCity = await db.loreDao.getEntityById(cityId);
+        expect(restoredCity, isNotNull);
+        expect(restoredCity!.parentId, equals(kingdomId));
+
+        final restoredCharLores = await db.loreDao.getLoresByCharacter(charId);
+        expect(restoredCharLores.length, equals(1));
+        expect(restoredCharLores.first.lore.id, equals(factionId));
+        expect(restoredCharLores.first.relation.role, equals('圣骑士'));
+
+        final restoredEntityRels = await db.loreDao
+            .getLoreEntityRelationsByWorld(worldId);
+        expect(restoredEntityRels.length, equals(1));
+        expect(restoredEntityRels.first.fromLoreId, equals(factionId));
+        expect(restoredEntityRels.first.toLoreId, equals(cityId));
+        expect(restoredEntityRels.first.relationType, equals('驻地'));
+        expect(restoredEntityRels.first.isBidirectional, isFalse);
+        expect(restoredEntityRels.first.note, equals('骑士团总部'));
+      },
+    );
+
+    test(
+      'DATA-001: Soft delete single character and restore preserves loreRelations and skips deleted lore',
+      () async {
+        final trashActions = container.read(trashActionsProvider);
+
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '提瓦特'));
+        final charId = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '琴'));
+        final keepLoreId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: worldId,
+            entityType: 'faction',
+            name: '西风骑士团',
+          ),
+        );
+        final dropLoreId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: worldId,
+            entityType: 'item',
+            name: '临时武器',
+          ),
+        );
+
+        await db.loreDao.addCharacterRelation(
+          worldId: worldId,
+          loreId: keepLoreId,
+          characterId: charId,
+          role: '代理团长',
+        );
+        await db.loreDao.addCharacterRelation(
+          worldId: worldId,
+          loreId: dropLoreId,
+          characterId: charId,
+          role: '持有者',
+        );
+
+        final character = await db.characterDao.getCharacterById(charId);
+        await trashActions.deleteCharacter(character);
+
+        // Permanently delete one lore entity while character is in trash
+        await db.loreDao.deleteEntity(dropLoreId);
+
+        final trashList = await db.trashDao.getAllTrash();
+        await trashActions.restoreCharacter(trashList.first);
+
+        final restoredAffiliations = await db.loreDao.getLoresByCharacter(
+          charId,
+        );
+        expect(restoredAffiliations.length, equals(1));
+        expect(restoredAffiliations.first.lore.id, equals(keepLoreId));
+        expect(restoredAffiliations.first.relation.role, equals('代理团长'));
+      },
+    );
   });
 }
