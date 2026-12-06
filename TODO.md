@@ -290,14 +290,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 
 ## P1（性能、依赖与工程治理）
 
--   [ ] **PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移**
-    -   目的：消除高频外键查询全表扫描，并在数据库层落实 `GraphLayouts` 唯一约束。
-    -   当前状态：`lib/data/database/tables/*.dart` 全部 13 个表定义文件均未配置 `@TableIndex` 或 `uniqueKeys`。
-    -   依赖：无（可与 `UX-005` 配合推进）。
-    -   实施范围：为高频外键列（`worldId`、`characterId`、`fromCharacterId`/`toCharacterId`、`chapterId`、`workId` 等）补充索引；为 `GraphLayouts` 清理潜在重复项并加唯一约束；编写 Schema v15 -> v16 幂等迁移与代码生成。
-    -   不包含：不改变表业务字段含义。
-    -   验收标准：旧库无损升至 v16，关键查询走索引，无重复布局记录。
-    -   测试：补充 `test/database_migration_test.dart` v15 -> v16 迁移与重复布局清理测试。
+-   [x] **PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移**（已完成：`lib/data/database/app_database.dart` 升至 Schema v16，为全部高频外键列补充 31 个二级索引，新增 `graph_layouts` 画布级部分唯一约束 `idx_graph_layouts_unique_canvas_char` 并在 v15→v16 迁移前自动去重，已重新生成 Drift 代码并通过 `test/database_migration_test.dart` 与 `EXPLAIN QUERY PLAN` 索引命中验证）
 -   [ ] **SEARCH-001：深度搜索可扩展性与边界加固**
     -   目的：提升大数据量搜索稳定性，修复 `LIKE` 通配符边界并扩展检索范围。
     -   当前状态：`lib/data/database/daos/character_dao.dart` 的 `searchCharactersDeep()` 全量加载 `characters` 后以 `isIn(eligibleCharIds)` 拼参数，且未转义 `%`/`_`，未覆盖百科/编年史/故事场景。
@@ -334,7 +327,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] DATA-001：补全世界观回收站的百科层级与关联快照（已完成）
 -   [x] DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体（已完成）
 -   [x] DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重（已完成）
--   [ ] PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移
+-   [x] PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移（已完成）
 -   [ ] SEARCH-001：深度搜索可扩展性与边界加固
 -   [ ] QA-003：强化 CI 质量门禁与跨平台构建验证
 -   [ ] DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环

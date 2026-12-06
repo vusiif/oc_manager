@@ -15,6 +15,17 @@ class _SimulatedV6User extends QueryExecutorUser {
   ) async {}
 }
 
+class _SimulatedV15User extends QueryExecutorUser {
+  @override
+  final int schemaVersion = 15;
+
+  @override
+  Future<void> beforeOpen(
+    QueryExecutor executor,
+    OpeningDetails details,
+  ) async {}
+}
+
 void main() {
   test('Database Migration from v6 with existing parent_id succeeds seamlessly', () async {
     final tempDir = await Directory.systemTemp.createTemp('migration_test_');
@@ -51,7 +62,7 @@ void main() {
         .getSingle();
     final newVersion = versionResult.data.values.first;
 
-    expect(newVersion, 15);
+    expect(newVersion, 16);
 
     // Verify tables exist
     final tablesResult = await appDb
@@ -100,7 +111,7 @@ void main() {
           .getSingle();
       final newVersion = versionResult.data.values.first;
 
-      expect(newVersion, 15);
+      expect(newVersion, 16);
 
       // Verify all tables exist
       final tablesResult = await appDb
@@ -117,6 +128,109 @@ void main() {
       expect(tableNames.contains('story_scenes'), isTrue);
 
       await appDb.close();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
+    'PERF-002: Migration from v15 to v16 deduplicates graph_layouts, creates performance indexes, and enforces unique canvas layout',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('v15_to_v16_');
+      final dbFile = File('${tempDir.path}/v15.db');
+
+      // 1. Seed a full schema DB, then downgrade user_version to 15 and drop v16 indexes
+      final seedDb = AppDatabase.forTesting(NativeDatabase(dbFile));
+      final worldId = await seedDb
+          .into(seedDb.worlds)
+          .insert(WorldsCompanion.insert(name: '索引迁移世界'));
+      final charId = await seedDb
+          .into(seedDb.characters)
+          .insert(CharactersCompanion.insert(worldId: worldId, name: '艾琳'));
+      final canvasId = await seedDb
+          .into(seedDb.graphCanvases)
+          .insert(GraphCanvasesCompanion.insert(worldId: worldId, name: '主画布'));
+
+      // Drop unique index & simulate pre-v16 state with duplicate canvas layouts
+      await seedDb.customStatement(
+        'DROP INDEX IF EXISTS idx_graph_layouts_unique_canvas_char;',
+      );
+      await seedDb.customStatement(
+        'DROP INDEX IF EXISTS idx_characters_world_id;',
+      );
+      await seedDb.customStatement(
+        'INSERT INTO graph_layouts (world_id, character_id, x, y, canvas_id) VALUES (?, ?, 10, 20, ?);',
+        [worldId, charId, canvasId],
+      );
+      await seedDb.customStatement(
+        'INSERT INTO graph_layouts (world_id, character_id, x, y, canvas_id) VALUES (?, ?, 99, 88, ?);',
+        [worldId, charId, canvasId],
+      );
+      await seedDb.customStatement('PRAGMA user_version = 15;');
+      await seedDb.close();
+
+      // Sanity check simulated v15 has 2 duplicate rows
+      final checkRaw = NativeDatabase(dbFile);
+      await checkRaw.ensureOpen(_SimulatedV15User());
+      final dupBefore = await checkRaw.runSelect(
+        'SELECT COUNT(*) AS cnt FROM graph_layouts;',
+        [],
+      );
+      expect(dupBefore.first['cnt'], 2);
+      await checkRaw.close();
+
+      // 2. Re-open with AppDatabase (v16) to trigger v15 -> v16 migration
+      final migratedDb = AppDatabase.forTesting(NativeDatabase(dbFile));
+      final versionRow = await migratedDb
+          .customSelect('PRAGMA user_version;')
+          .getSingle();
+      expect(versionRow.data.values.first, 16);
+
+      // Verify duplicates were collapsed keeping newest coordinates (99, 88)
+      final layouts = await migratedDb.select(migratedDb.graphLayouts).get();
+      expect(layouts.length, 1);
+      expect(layouts.first.x, 99.0);
+      expect(layouts.first.y, 88.0);
+
+      // Verify indexes exist in sqlite_master
+      final indexRows = await migratedDb
+          .customSelect("SELECT name FROM sqlite_master WHERE type='index';")
+          .get();
+      final indexNames = indexRows.map((r) => r.data['name'] as String).toSet();
+      expect(indexNames, contains('idx_characters_world_id'));
+      expect(indexNames, contains('idx_relations_from_char'));
+      expect(indexNames, contains('idx_lore_world_type'));
+      expect(indexNames, contains('idx_story_scenes_chapter'));
+      expect(indexNames, contains('idx_graph_layouts_unique_canvas_char'));
+
+      // Verify unique constraint blocks duplicate non-null canvas layout
+      await expectLater(
+        () => migratedDb
+            .into(migratedDb.graphLayouts)
+            .insert(
+              GraphLayoutsCompanion.insert(
+                worldId: worldId,
+                characterId: charId,
+                canvasId: Value(canvasId),
+                x: const Value(50),
+                y: const Value(60),
+              ),
+            ),
+        throwsA(isA<Exception>()),
+      );
+
+      // Verify query planner actually uses idx_characters_world_id
+      final planRows = await migratedDb
+          .customSelect(
+            'EXPLAIN QUERY PLAN SELECT * FROM characters WHERE world_id = ?;',
+            variables: [Variable.withInt(worldId)],
+          )
+          .get();
+      final planText = planRows.map((r) => r.data.values.join(' ')).join('\n');
+      expect(planText, contains('idx_characters_world_id'));
+
+      await migratedDb.close();
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }

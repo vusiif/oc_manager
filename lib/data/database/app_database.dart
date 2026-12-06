@@ -83,11 +83,14 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 15;
+  int get schemaVersion => 16;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+      await _createPerformanceIndexes();
+    },
     onUpgrade: (m, from, to) async {
       Future<void> safeAddColumn(
         TableInfo table,
@@ -176,11 +179,177 @@ class AppDatabase extends _$AppDatabase {
         await safeCreateTable(storyChapters);
         await safeCreateTable(storyScenes);
       }
+      if (from < 16) {
+        await _deduplicateGraphLayouts();
+        await _createPerformanceIndexes();
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON;');
     },
   );
+
+  /// Deduplicates historical graph_layouts rows keeping the newest id per
+  /// (world_id, COALESCE(canvas_id, -1), character_id) before adding unique index.
+  Future<void> _deduplicateGraphLayouts() async {
+    await customStatement('''
+      DELETE FROM graph_layouts
+      WHERE id NOT IN (
+        SELECT MAX(id) FROM graph_layouts
+        GROUP BY world_id, COALESCE(canvas_id, -1), character_id
+      );
+    ''');
+  }
+
+  /// Creates secondary B-tree indexes on hot foreign-key lookup columns and
+  /// a partial unique index preventing duplicate canvas-scoped graph layouts.
+  Future<void> _createPerformanceIndexes() async {
+    final existingTablesRows = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table';",
+    ).get();
+    final existingTables = existingTablesRows
+        .map((r) => r.data['name']?.toString() ?? '')
+        .toSet();
+
+    const tableIndexes = <MapEntry<String, String>>[
+      MapEntry(
+        'characters',
+        'CREATE INDEX IF NOT EXISTS idx_characters_world_id ON characters (world_id);',
+      ),
+      MapEntry(
+        'characters',
+        'CREATE INDEX IF NOT EXISTS idx_characters_world_status ON characters (world_id, status);',
+      ),
+      MapEntry(
+        'character_fields',
+        'CREATE INDEX IF NOT EXISTS idx_character_fields_char_id ON character_fields (character_id);',
+      ),
+      MapEntry(
+        'character_stats',
+        'CREATE INDEX IF NOT EXISTS idx_character_stats_char_id ON character_stats (character_id);',
+      ),
+      MapEntry(
+        'character_galleries',
+        'CREATE INDEX IF NOT EXISTS idx_character_galleries_char_id ON character_galleries (character_id);',
+      ),
+      MapEntry(
+        'relations',
+        'CREATE INDEX IF NOT EXISTS idx_relations_from_char ON relations (from_character_id);',
+      ),
+      MapEntry(
+        'relations',
+        'CREATE INDEX IF NOT EXISTS idx_relations_to_char ON relations (to_character_id);',
+      ),
+      MapEntry(
+        'groups',
+        'CREATE INDEX IF NOT EXISTS idx_groups_world_id ON groups (world_id);',
+      ),
+      MapEntry(
+        'character_groups',
+        'CREATE INDEX IF NOT EXISTS idx_character_groups_char_id ON character_groups (character_id);',
+      ),
+      MapEntry(
+        'character_groups',
+        'CREATE INDEX IF NOT EXISTS idx_character_groups_group_id ON character_groups (group_id);',
+      ),
+      MapEntry(
+        'character_tags',
+        'CREATE INDEX IF NOT EXISTS idx_character_tags_tag_id ON character_tags (tag_id);',
+      ),
+      MapEntry(
+        'timeline_events',
+        'CREATE INDEX IF NOT EXISTS idx_timeline_world_sort ON timeline_events (world_id, sort_order);',
+      ),
+      MapEntry(
+        'timeline_events',
+        'CREATE INDEX IF NOT EXISTS idx_timeline_char_id ON timeline_events (character_id);',
+      ),
+      MapEntry(
+        'lore_entities',
+        'CREATE INDEX IF NOT EXISTS idx_lore_world_type ON lore_entities (world_id, entity_type);',
+      ),
+      MapEntry(
+        'lore_entities',
+        'CREATE INDEX IF NOT EXISTS idx_lore_parent_id ON lore_entities (parent_id);',
+      ),
+      MapEntry(
+        'lore_relations',
+        'CREATE INDEX IF NOT EXISTS idx_lore_relations_world ON lore_relations (world_id);',
+      ),
+      MapEntry(
+        'lore_relations',
+        'CREATE INDEX IF NOT EXISTS idx_lore_relations_lore ON lore_relations (lore_id);',
+      ),
+      MapEntry(
+        'lore_relations',
+        'CREATE INDEX IF NOT EXISTS idx_lore_relations_char ON lore_relations (character_id);',
+      ),
+      MapEntry(
+        'lore_entity_relations',
+        'CREATE INDEX IF NOT EXISTS idx_lore_entity_rels_world ON lore_entity_relations (world_id);',
+      ),
+      MapEntry(
+        'lore_entity_relations',
+        'CREATE INDEX IF NOT EXISTS idx_lore_entity_rels_from ON lore_entity_relations (from_lore_id);',
+      ),
+      MapEntry(
+        'lore_entity_relations',
+        'CREATE INDEX IF NOT EXISTS idx_lore_entity_rels_to ON lore_entity_relations (to_lore_id);',
+      ),
+      MapEntry(
+        'entity_revisions',
+        'CREATE INDEX IF NOT EXISTS idx_entity_revisions_world ON entity_revisions (world_id);',
+      ),
+      MapEntry(
+        'entity_revisions',
+        'CREATE INDEX IF NOT EXISTS idx_entity_revisions_target ON entity_revisions (entity_type, entity_id);',
+      ),
+      MapEntry(
+        'graph_canvases',
+        'CREATE INDEX IF NOT EXISTS idx_graph_canvases_world ON graph_canvases (world_id);',
+      ),
+      MapEntry(
+        'graph_layouts',
+        'CREATE INDEX IF NOT EXISTS idx_graph_layouts_world_canvas ON graph_layouts (world_id, canvas_id, character_id);',
+      ),
+      MapEntry(
+        'graph_layouts',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_graph_layouts_unique_canvas_char ON graph_layouts (world_id, canvas_id, character_id) WHERE canvas_id IS NOT NULL;',
+      ),
+      MapEntry(
+        'story_works',
+        'CREATE INDEX IF NOT EXISTS idx_story_works_world ON story_works (world_id);',
+      ),
+      MapEntry(
+        'story_chapters',
+        'CREATE INDEX IF NOT EXISTS idx_story_chapters_work ON story_chapters (work_id);',
+      ),
+      MapEntry(
+        'story_scenes',
+        'CREATE INDEX IF NOT EXISTS idx_story_scenes_chapter ON story_scenes (chapter_id);',
+      ),
+      MapEntry(
+        'story_scenes',
+        'CREATE INDEX IF NOT EXISTS idx_story_scenes_pov ON story_scenes (pov_character_id);',
+      ),
+      MapEntry(
+        'story_scenes',
+        'CREATE INDEX IF NOT EXISTS idx_story_scenes_location ON story_scenes (location_id);',
+      ),
+    ];
+
+    for (final entry in tableIndexes) {
+      if (!existingTables.contains(entry.key)) continue;
+      try {
+        await customStatement(entry.value);
+      } catch (e) {
+        final msg = e.toString().toLowerCase();
+        if (!msg.contains('no such column')) {
+          rethrow;
+        }
+      }
+    }
+  }
 
   Future<void> backupTo(String targetPath) async {
     final targetFile = File(targetPath);
