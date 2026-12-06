@@ -34,8 +34,8 @@ class PackageManifest {
 
   const PackageManifest({
     this.format = 'ocpkg',
-    this.version = '1.0',
-    this.appVersion = '1.5.0',
+    this.version = '2.0',
+    this.appVersion = '2.2.0',
     required this.exportDate,
     required this.packageType,
     required this.title,
@@ -87,6 +87,15 @@ class OcPackageBundle {
   final List<Map<String, dynamic>> tags;
   final List<Map<String, dynamic>> characterTags;
   final List<Map<String, dynamic>> timelineEvents;
+  // Schema v10-v15 extended entities (ocpkg v2.0, backward-compatible)
+  final List<Map<String, dynamic>> loreEntities;
+  final List<Map<String, dynamic>> loreRelations;
+  final List<Map<String, dynamic>> loreEntityRelations;
+  final List<Map<String, dynamic>> graphCanvases;
+  final List<Map<String, dynamic>> graphLayouts;
+  final List<Map<String, dynamic>> storyWorks;
+  final List<Map<String, dynamic>> storyChapters;
+  final List<Map<String, dynamic>> storyScenes;
 
   const OcPackageBundle({
     required this.manifest,
@@ -101,6 +110,14 @@ class OcPackageBundle {
     this.tags = const [],
     this.characterTags = const [],
     this.timelineEvents = const [],
+    this.loreEntities = const [],
+    this.loreRelations = const [],
+    this.loreEntityRelations = const [],
+    this.graphCanvases = const [],
+    this.graphLayouts = const [],
+    this.storyWorks = const [],
+    this.storyChapters = const [],
+    this.storyScenes = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -116,34 +133,42 @@ class OcPackageBundle {
     'tags': tags,
     'characterTags': characterTags,
     'timelineEvents': timelineEvents,
+    'loreEntities': loreEntities,
+    'loreRelations': loreRelations,
+    'loreEntityRelations': loreEntityRelations,
+    'graphCanvases': graphCanvases,
+    'graphLayouts': graphLayouts,
+    'storyWorks': storyWorks,
+    'storyChapters': storyChapters,
+    'storyScenes': storyScenes,
   };
 
   factory OcPackageBundle.fromJson(Map<String, dynamic> json) {
     final manifestJson = json['manifest'] as Map<String, dynamic>? ?? {};
+    List<Map<String, dynamic>> readList(String key) =>
+        (json[key] as List?)?.cast<Map<String, dynamic>>() ?? [];
+
     return OcPackageBundle(
       manifest: PackageManifest.fromJson(manifestJson),
       world: json['world'] as Map<String, dynamic>?,
-      characters:
-          (json['characters'] as List?)?.cast<Map<String, dynamic>>() ?? [],
-      characterFields:
-          (json['characterFields'] as List?)?.cast<Map<String, dynamic>>() ??
-          [],
-      characterStats:
-          (json['characterStats'] as List?)?.cast<Map<String, dynamic>>() ?? [],
-      characterGalleries:
-          (json['characterGalleries'] as List?)?.cast<Map<String, dynamic>>() ??
-          [],
-      relations:
-          (json['relations'] as List?)?.cast<Map<String, dynamic>>() ?? [],
-      groups: (json['groups'] as List?)?.cast<Map<String, dynamic>>() ?? [],
-      characterGroups:
-          (json['characterGroups'] as List?)?.cast<Map<String, dynamic>>() ??
-          [],
-      tags: (json['tags'] as List?)?.cast<Map<String, dynamic>>() ?? [],
-      characterTags:
-          (json['characterTags'] as List?)?.cast<Map<String, dynamic>>() ?? [],
-      timelineEvents:
-          (json['timelineEvents'] as List?)?.cast<Map<String, dynamic>>() ?? [],
+      characters: readList('characters'),
+      characterFields: readList('characterFields'),
+      characterStats: readList('characterStats'),
+      characterGalleries: readList('characterGalleries'),
+      relations: readList('relations'),
+      groups: readList('groups'),
+      characterGroups: readList('characterGroups'),
+      tags: readList('tags'),
+      characterTags: readList('characterTags'),
+      timelineEvents: readList('timelineEvents'),
+      loreEntities: readList('loreEntities'),
+      loreRelations: readList('loreRelations'),
+      loreEntityRelations: readList('loreEntityRelations'),
+      graphCanvases: readList('graphCanvases'),
+      graphLayouts: readList('graphLayouts'),
+      storyWorks: readList('storyWorks'),
+      storyChapters: readList('storyChapters'),
+      storyScenes: readList('storyScenes'),
     );
   }
 

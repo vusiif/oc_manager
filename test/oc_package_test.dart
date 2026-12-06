@@ -618,5 +618,194 @@ void main() {
         expect(badResolved, isNull);
       },
     );
+
+    test(
+      'DATA-002: World .ocpkg v2.0 round-trip preserves lore hierarchy, relations, canvases, layouts, and story works/chapters/scenes',
+      () async {
+        // Seed Schema v10-v15 entities into world 1
+        final parentLoreId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: 1,
+            entityType: 'location',
+            name: '诺克萨斯帝国',
+            summary: const drift.Value('扩张主义军事帝国'),
+            content: const drift.Value('核心疆域设定'),
+          ),
+        );
+        final childLoreId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: 1,
+            parentId: drift.Value(parentLoreId),
+            entityType: 'location',
+            name: 'A-不朽堡垒',
+            summary: const drift.Value('帝国都城'),
+          ),
+        );
+        final factionLoreId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: 1,
+            entityType: 'faction',
+            name: '黑色玫瑰',
+          ),
+        );
+        await db.loreDao.addCharacterRelation(
+          worldId: 1,
+          loreId: factionLoreId,
+          characterId: 101,
+          role: '首领',
+        );
+        await db.loreDao.addEntityRelation(
+          worldId: 1,
+          fromLoreId: factionLoreId,
+          toLoreId: childLoreId,
+          relationType: '盘踞地',
+          isBidirectional: false,
+          note: '暗中掌控',
+        );
+
+        final canvasId = await db
+            .into(db.graphCanvases)
+            .insert(
+              GraphCanvasesCompanion.insert(
+                worldId: 1,
+                name: '主关系画布',
+                isDefault: const drift.Value(true),
+                viewportX: const drift.Value(42.5),
+                viewportY: const drift.Value(-18.0),
+                zoomScale: const drift.Value(1.25),
+              ),
+            );
+        await db
+            .into(db.graphLayouts)
+            .insert(
+              GraphLayoutsCompanion.insert(
+                worldId: 1,
+                characterId: 101,
+                canvasId: drift.Value(canvasId),
+                x: const drift.Value(150.0),
+                y: const drift.Value(260.0),
+              ),
+            );
+
+        final workId = await db
+            .into(db.storyWorks)
+            .insert(
+              StoryWorksCompanion.insert(
+                worldId: 1,
+                title: '暗影崛起',
+                type: const drift.Value('小说'),
+                summary: const drift.Value('主线长篇'),
+              ),
+            );
+        final chapterId = await db
+            .into(db.storyChapters)
+            .insert(
+              StoryChaptersCompanion.insert(
+                workId: workId,
+                arcName: const drift.Value('第一卷'),
+                title: '第一章 堡垒秘议',
+                wordCount: const drift.Value(3200),
+              ),
+            );
+        await db
+            .into(db.storyScenes)
+            .insert(
+              StoryScenesCompanion.insert(
+                chapterId: chapterId,
+                title: '密室交锋',
+                povCharacterId: const drift.Value(101),
+                locationId: drift.Value(childLoreId),
+                locationName: const drift.Value('不朽堡垒地下'),
+                characterIds: const drift.Value('[101, 102]'),
+                mood: const drift.Value('紧张'),
+              ),
+            );
+
+        final pkgPath = '${tempDir.path}/world_v2.ocpkg';
+        await service.exportWorldPackage(worldId: 1, outputPath: pkgPath);
+
+        // Import into a brand new clean database
+        final targetDb = AppDatabase.forTesting(NativeDatabase.memory());
+        final targetService = OcPackageService(targetDb);
+
+        final inspection = await targetService.inspectPackage(pkgPath);
+        expect(inspection.manifest.version, equals('2.0'));
+        expect(inspection.manifest.entityCounts['loreEntities'], equals(3));
+        expect(inspection.manifest.entityCounts['canvases'], equals(1));
+        expect(inspection.manifest.entityCounts['storyWorks'], equals(1));
+
+        final result = await targetService.importPackage(
+          packagePath: pkgPath,
+          conflictPolicy: ConflictPolicy.renameCopy,
+        );
+        expect(result.importedLoreEntities, equals(3));
+        expect(result.importedCanvases, equals(1));
+        expect(result.importedStoryWorks, equals(1));
+
+        final worlds = await targetDb.select(targetDb.worlds).get();
+        expect(worlds.length, equals(1));
+        final newWorldId = worlds.first.id;
+
+        final importedLores = await targetDb.loreDao.getEntitiesByWorld(
+          newWorldId,
+        );
+        expect(importedLores.length, equals(3));
+        final importedParent = importedLores.firstWhere(
+          (l) => l.name == '诺克萨斯帝国',
+        );
+        final importedChild = importedLores.firstWhere(
+          (l) => l.name == 'A-不朽堡垒',
+        );
+        expect(importedChild.parentId, equals(importedParent.id));
+
+        final importedLoreRels = await targetDb.loreDao.getLoreRelationsByWorld(
+          newWorldId,
+        );
+        expect(importedLoreRels.length, equals(1));
+        expect(importedLoreRels.first.role, equals('首领'));
+
+        final importedEntityRels = await targetDb.loreDao
+            .getLoreEntityRelationsByWorld(newWorldId);
+        expect(importedEntityRels.length, equals(1));
+        expect(importedEntityRels.first.relationType, equals('盘踞地'));
+
+        final importedCanvases = await (targetDb.select(
+          targetDb.graphCanvases,
+        )..where((c) => c.worldId.equals(newWorldId))).get();
+        expect(importedCanvases.length, equals(1));
+        expect(importedCanvases.first.zoomScale, equals(1.25));
+
+        final importedLayouts = await (targetDb.select(
+          targetDb.graphLayouts,
+        )..where((l) => l.worldId.equals(newWorldId))).get();
+        expect(importedLayouts.length, equals(1));
+        expect(
+          importedLayouts.first.canvasId,
+          equals(importedCanvases.first.id),
+        );
+        expect(importedLayouts.first.x, equals(150.0));
+
+        final importedWorks = await targetDb.storyDao.getWorksByWorld(
+          newWorldId,
+        );
+        expect(importedWorks.length, equals(1));
+        expect(importedWorks.first.title, equals('暗影崛起'));
+
+        final importedChapters = await targetDb.storyDao.getChaptersByWork(
+          importedWorks.first.id,
+        );
+        expect(importedChapters.length, equals(1));
+        expect(importedChapters.first.wordCount, equals(3200));
+
+        final importedScenes = await targetDb.storyDao.getScenesByChapter(
+          importedChapters.first.id,
+        );
+        expect(importedScenes.length, equals(1));
+        expect(importedScenes.first.locationId, equals(importedChild.id));
+        expect(importedScenes.first.povCharacterId, isNotNull);
+
+        await targetDb.close();
+      },
+    );
   });
 }

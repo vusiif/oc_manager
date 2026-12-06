@@ -34,6 +34,9 @@ class ImportResult {
   final int importedGroups;
   final int importedFields;
   final int importedTags;
+  final int importedLoreEntities;
+  final int importedCanvases;
+  final int importedStoryWorks;
   final List<String> createdCharacterNames;
   final List<String> skippedCharacterNames;
 
@@ -45,6 +48,9 @@ class ImportResult {
     required this.importedGroups,
     this.importedFields = 0,
     this.importedTags = 0,
+    this.importedLoreEntities = 0,
+    this.importedCanvases = 0,
+    this.importedStoryWorks = 0,
     required this.createdCharacterNames,
     required this.skippedCharacterNames,
   });

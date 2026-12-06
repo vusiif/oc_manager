@@ -16,6 +16,7 @@ Future<void> exportMarkdownZipBooklet({
   required Map<int, List<CharacterGallery>> galleriesMap,
   required List<TimelineEvent> timelineEvents,
   required List<Relation> relations,
+  List<LoreEntity> loreEntities = const [],
   required BookletExportOptions options,
   required String outputPath,
 }) async {
@@ -72,6 +73,11 @@ Future<void> exportMarkdownZipBooklet({
     indexSb.writeln('  - [[${c.name}]]');
   }
   indexSb.writeln('- [[04_关系网络拓扑|04 · 全局人际关系拓扑]]');
+  if (options.includeLoreEntities && loreEntities.isNotEmpty) {
+    indexSb.writeln(
+      '- [[05_世界百科|05 · 世界观百科图鉴]] (共 ${loreEntities.length} 条词条)',
+    );
+  }
   addArchiveString(archive, 'index.md', indexSb.toString());
 
   // 3. 00_世界概况.md
@@ -258,6 +264,30 @@ Future<void> exportMarkdownZipBooklet({
       );
     }
     addArchiveString(archive, '04_关系网络拓扑.md', relSb.toString());
+  }
+
+  // 7.5. 05_世界百科.md
+  if (options.includeLoreEntities && loreEntities.isNotEmpty) {
+    final loreSb = StringBuffer();
+    loreSb.writeln('# 05 · 世界观百科图鉴');
+    loreSb.writeln();
+    for (final lore in loreEntities) {
+      loreSb.writeln('## ${lore.name} (`${lore.entityType}`)');
+      loreSb.writeln();
+      if (lore.summary.isNotEmpty) {
+        loreSb.writeln('> ${lore.summary}');
+        loreSb.writeln();
+      }
+      if (lore.content.isNotEmpty) {
+        loreSb.writeln(lore.content);
+        loreSb.writeln();
+      }
+      if (lore.tags.isNotEmpty) {
+        loreSb.writeln('**标签：** ${lore.tags}');
+        loreSb.writeln();
+      }
+    }
+    addArchiveString(archive, '05_世界百科.md', loreSb.toString());
   }
 
   // 8. Write Zip to outputPath

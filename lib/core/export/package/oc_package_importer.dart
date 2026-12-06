@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:archive/archive.dart';
 import 'dart:convert';
 import 'dart:io';
+import 'oc_package_v2_importer.dart';
 import 'package_inspection_service.dart';
 
 /// Handles inspecting, unpacking, verifying, and atomically importing .ocpkg archives into database.
@@ -457,6 +458,16 @@ class OcPackageImporter {
           }
         }
 
+        // Handle Schema v10-v15 extended entities (lore, canvases, stories)
+        final v2Counts = await OcPackageV2Importer(db).importExtendedEntities(
+          bundle: bundle,
+          finalWorldId: finalWorldId,
+          conflictPolicy: conflictPolicy,
+          oldCharIdToNew: oldCharIdToNew,
+          mediaMap: mediaMap,
+          resolveRenameCopy: _resolveRenameCopy,
+        );
+
         return ImportResult(
           importedCharacters: createdNames.length,
           importedTimelineEvents: importedTimelineCount,
@@ -465,6 +476,9 @@ class OcPackageImporter {
           importedGroups: importedGroupsCount,
           importedFields: importedFieldsCount,
           importedTags: importedTagsCount,
+          importedLoreEntities: v2Counts.loreEntities,
+          importedCanvases: v2Counts.canvases,
+          importedStoryWorks: v2Counts.storyWorks,
           createdCharacterNames: createdNames,
           skippedCharacterNames: skippedNames,
         );

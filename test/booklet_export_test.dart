@@ -302,5 +302,54 @@ void main() {
         expect(content, isNot(contains('<b onmouseover=')));
       },
     );
+
+    test(
+      'DATA-002: should export LoreEntities chapter in both HTML (XSS-escaped) and Markdown ZIP',
+      () async {
+        await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: 1,
+            entityType: 'location',
+            name: '阿瓦隆<script>x</script>',
+            summary: const drift.Value('传说中的雾之岛'),
+            content: const drift.Value('王者沉睡之地'),
+            tags: const drift.Value('圣地, 秘境'),
+          ),
+        );
+
+        final htmlPath = '${tempDir.path}/booklet_lore.html';
+        await service.exportBooklet(
+          worldId: 1,
+          outputPath: htmlPath,
+          options: const BookletExportOptions(
+            format: BookletFormat.html,
+            includeLoreEntities: true,
+          ),
+        );
+        final htmlContent = File(htmlPath).readAsStringSync();
+        expect(htmlContent, contains('第五章 · 世界观百科图鉴'));
+        expect(htmlContent, contains('阿瓦隆&lt;script&gt;x&lt;/script&gt;'));
+        expect(htmlContent, isNot(contains('<script>x</script>')));
+        expect(htmlContent, contains('传说中的雾之岛'));
+
+        final zipPath = '${tempDir.path}/booklet_lore.zip';
+        await service.exportBooklet(
+          worldId: 1,
+          outputPath: zipPath,
+          options: const BookletExportOptions(
+            format: BookletFormat.markdownZip,
+            includeLoreEntities: true,
+          ),
+        );
+        final archive = ZipDecoder().decodeBytes(
+          File(zipPath).readAsBytesSync(),
+        );
+        final loreMdFile = archive.findFile('05_世界百科.md');
+        expect(loreMdFile, isNotNull);
+        final loreMd = utf8.decode(loreMdFile!.content as List<int>);
+        expect(loreMd, contains('传说中的雾之岛'));
+        expect(loreMd, contains('王者沉睡之地'));
+      },
+    );
   });
 }

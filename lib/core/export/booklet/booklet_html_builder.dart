@@ -18,6 +18,7 @@ Future<void> exportHtmlBooklet({
   required Map<int, List<CharacterGallery>> galleriesMap,
   required List<TimelineEvent> timelineEvents,
   required List<Relation> relations,
+  List<LoreEntity> loreEntities = const [],
   required BookletExportOptions options,
   required String outputPath,
 }) async {
@@ -107,7 +108,8 @@ Future<void> exportHtmlBooklet({
           <div class="toc-item"><span class="toc-title">02 / 势力与组织 (Factions & Groups)</span><span class="toc-dots"></span><span class="toc-page-num">P. 4</span></div>
           <div class="toc-item"><span class="toc-title">03 / 纪元编年史 (World Chronicle)</span><span class="toc-dots"></span><span class="toc-page-num">P. 5</span></div>
           <div class="toc-item"><span class="toc-title">04 / 角色档案全录 (Character Compendium)</span><span class="toc-dots"></span><span class="toc-page-num">P. 6+</span></div>
-          <div class="toc-item"><span class="toc-title">05 / 人际关系网络 (Relational Network)</span><span class="toc-dots"></span><span class="toc-page-num">附录</span></div>
+          <div class="toc-item"><span class="toc-title">05 / 世界观百科图鉴 (World Lore Encyclopedia)</span><span class="toc-dots"></span><span class="toc-page-num">图鉴</span></div>
+          <div class="toc-item"><span class="toc-title">06 / 人际关系网络 (Relational Network)</span><span class="toc-dots"></span><span class="toc-page-num">附录</span></div>
         </div>
       </section>
     ''');
@@ -302,6 +304,24 @@ Future<void> exportHtmlBooklet({
 
       sb.writeln('</section>');
     }
+  }
+
+  // 6.5. World Lore Encyclopedia
+  if (options.includeLoreEntities && loreEntities.isNotEmpty) {
+    sb.writeln('''
+        <section class="page section-page">
+          <h2 class="section-heading">第五章 · 世界观百科图鉴</h2>
+      ''');
+    for (final lore in loreEntities) {
+      sb.writeln('''
+          <div class="card" style="margin-bottom: 14px;">
+            <h3 style="margin: 0 0 6px 0;">${escapeHtml(lore.name)} <span class="badge">${escapeHtml(lore.entityType)}</span></h3>
+            ${lore.summary.isNotEmpty ? '<p style="margin: 4px 0; color: #555;">${escapeHtml(lore.summary)}</p>' : ''}
+            ${lore.content.isNotEmpty ? '<p style="margin: 6px 0; white-space: pre-wrap;">${escapeHtml(lore.content)}</p>' : ''}
+          </div>
+        ''');
+    }
+    sb.writeln('</section>');
   }
 
   // 7. Relations Overview

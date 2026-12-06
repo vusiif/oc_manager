@@ -36,6 +36,7 @@ class _BookletExportDialogState extends ConsumerState<BookletExportDialog> {
   bool _includeRadarStats = true;
   bool _includeGalleries = true;
   bool _includeRelations = true;
+  bool _includeLoreEntities = true;
 
   Set<int>? _selectedCharacterIds;
   bool _isExporting = false;
@@ -202,6 +203,17 @@ class _BookletExportDialogState extends ConsumerState<BookletExportDialog> {
                       onChanged: _isExporting
                           ? null
                           : (v) => setState(() => _includeTimeline = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      dense: true,
+                      title: const Text('世界观百科图鉴'),
+                      subtitle: const Text('收录地点、组织势力、物品、种族与能力体系词条'),
+                      value: _includeLoreEntities,
+                      onChanged: _isExporting
+                          ? null
+                          : (v) => setState(
+                              () => _includeLoreEntities = v ?? true,
+                            ),
                     ),
                     CheckboxListTile(
                       dense: true,
@@ -409,6 +421,7 @@ class _BookletExportDialogState extends ConsumerState<BookletExportDialog> {
         includeRadarStats: _includeRadarStats,
         includeGalleries: _includeGalleries,
         includeRelations: _includeRelations,
+        includeLoreEntities: _includeLoreEntities,
         selectedCharacterIds: _selectedCharacterIds,
         format: _format,
       );

@@ -13,6 +13,7 @@ class BookletExportOptions {
   final bool includeRelations;
   final bool includeGalleries;
   final bool includeRadarStats;
+  final bool includeLoreEntities;
   final Set<int>? selectedCharacterIds;
   final BookletFormat format;
 
@@ -24,6 +25,7 @@ class BookletExportOptions {
     this.includeRelations = true,
     this.includeGalleries = true,
     this.includeRadarStats = true,
+    this.includeLoreEntities = true,
     this.selectedCharacterIds,
     this.format = BookletFormat.html,
   });
@@ -103,7 +105,7 @@ class BookletExportService {
               ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
             .get();
 
-    // 7. Load relations
+    // 7. Load relations & lore entities
     final allRelations = await db.select(db.relations).get();
     final relations = allRelations
         .where(
@@ -112,6 +114,9 @@ class BookletExportService {
               characterIds.contains(r.toCharacterId),
         )
         .toList();
+    final loreEntities = options.includeLoreEntities
+        ? await db.loreDao.getEntitiesByWorld(worldId)
+        : const <LoreEntity>[];
 
     // 8. Generate output according to chosen format
     if (options.format == BookletFormat.html) {
@@ -124,6 +129,7 @@ class BookletExportService {
         galleriesMap: galleriesMap,
         timelineEvents: timelineEvents,
         relations: relations,
+        loreEntities: loreEntities,
         options: options,
         outputPath: outputPath,
       );
@@ -137,6 +143,7 @@ class BookletExportService {
         galleriesMap: galleriesMap,
         timelineEvents: timelineEvents,
         relations: relations,
+        loreEntities: loreEntities,
         options: options,
         outputPath: outputPath,
       );

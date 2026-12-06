@@ -286,14 +286,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 
 -   [x] **REL-001：清理源码仓库中的 `.apk` / `.exe` 二进制产物并规范 Release 发布**（已完成：已重写 Git 历史彻底清除 6 次历史提交中的 `Output/` 二进制产物，`.git` pack 体积由 `71.85 MiB` 降至 `1.10 MiB`；已在 `.gitignore` 添加 `/Output/`、`*.apk`、`*.aab`、`*.exe`、`*.msi`、`*.msix`、`*.ocpkg` 拦截规则；本地 `Output/` 5 个产物完整保留且未被跟踪；已强制同步 `main` 与 `v1.1.0` tag 至 GitHub）
 -   [x] **DATA-001：补全世界观回收站的百科层级与关联快照**（已完成：新增 `lib/providers/trash/world_lore_trash_helper.dart`，更新 `world_trash_handler.dart` 与 `character_trash_handler.dart`，采用两阶段外键安全恢复完整保留 `LoreEntities.parentId` 层级、`LoreRelations` 与 `LoreEntityRelations`，并兼容旧快照，通过 `test/trash_and_isolation_test.dart` 14/14 验证）
--   [ ] **DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体**
-    -   目的：让 `.ocpkg` 导入导出与出版级设定集支持百科实体、多命名画布和故事工坊数据，消除跨设备/分享丢数据盲区。
-    -   当前状态：`oc_package_exporter.dart`、`oc_package_importer.dart` 与 `booklet_export_service.dart` 仅覆盖 v1.5 表，未包含 `LoreEntities`、`LoreRelations`、`LoreEntityRelations`、`GraphCanvases`、`StoryWorks/Chapters/Scenes`。
-    -   依赖：DATA-001。
-    -   实施范围：升级 `.ocpkg` manifest 版本号（兼容旧包），补齐新表导出、冲突预检、外键 ID 重映射与事务回滚；为 `BookletExportService` 增加可选“世界观百科”章节。
-    -   不包含：不改变现有旧版 `.ocpkg` 的向后兼容导入行为。
-    -   验收标准：完整世界观经 `.ocpkg` 导出再导入后，百科、画布、故事线语义完整且保持世界观隔离与异常回滚清理。
-    -   测试：扩展 `test/oc_package_test.dart` 与 `test/booklet_export_test.dart`。
+-   [x] **DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体**（已完成：`.ocpkg` 升至 manifest v2.0，新增 `lib/core/export/package/oc_package_v2_importer.dart` 实现百科实体两阶段层级恢复、`LoreRelations`/`LoreEntityRelations`、多画布/布局与故事作品/章节/分镜外键重映射，兼容旧版 v1.0 包；设定集 HTML/Markdown ZIP 与弹窗新增可选“世界观百科图鉴”章节并做好 XSS 转义；通过 `test/oc_package_test.dart` 与 `test/booklet_export_test.dart` 14/14 验证）
 
 ## P1（性能、依赖与工程治理）
 
@@ -346,7 +339,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 
 -   [x] REL-001：清理源码仓库中的 `.apk` / `.exe` 二进制产物并规范 Release 发布（已完成，`.git` pack 从 `71.85 MiB` 降至 `1.10 MiB`）
 -   [x] DATA-001：补全世界观回收站的百科层级与关联快照（已完成）
--   [ ] DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体
+-   [x] DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体（已完成）
 -   [ ] DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重
 -   [ ] PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移
 -   [ ] SEARCH-001：深度搜索可扩展性与边界加固
