@@ -275,8 +275,8 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     **UX-005：大数据量性能**（已完成：`WorldDetailPage` 经典卡片与分组列表全面改为 `ListView.builder` 懒加载虚拟化；`WorldTableView` 新增每页 50 条分页控制条；新增 `test/large_dataset_performance_test.dart` 覆盖 1,000 角色 + 1,500 关系 + 1,000 编年史事件查询/检索/统计、1,000 卡片虚拟化断言、表格分页及千节点视口裁剪压测 4/4 通过）
 -   [x] **UX-006：Android
     体验复核**（已完成，位于 `lib/features/main_shell.dart` 与 `lib/features/shell/workspace_hub_view.dart`，< 720px 窄屏自动切换为 `Drawer` 抽屉侧栏与单列卡片流，接入 `PopScope` 系统返回键分级回退，标题栏防溢出，已通过 `test/mobile_layout_test.dart` 及 `flutter build apk --release` 构建验证）
--   [ ]
-    **UX-007：无障碍与可读性**：文字缩放、对比度、焦点顺序、语义标签（当前 `lib/` 内 `Semantics` 使用数为 0）、键盘可达性。
+-   [x]
+    **UX-007：无障碍与可读性**（已完成：为 `OcAvatar`、`OcCard`、`WorldCard`、`EmptyStateView` 与 `SearchPage` 全面补充 `Semantics` 语义标签、装饰元素排除、键盘焦点轮廓高亮、搜索结果 `liveRegion` 播报及 1.8x–2.0x 大字体防溢出适配，通过 `test/accessibility_test.dart` 3/3 验证）
 
 ------------------------------------------------------------------------
 
@@ -311,7 +311,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] QA-003：强化 CI 质量门禁与跨平台构建验证（已完成）
 -   [x] DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环（已完成）
 -   [x] UX-005：大数据量性能压测与优化（已完成）
--   [ ] UX-007：无障碍与可读性改造
+-   [x] UX-007：无障碍与可读性改造（已完成）
 -   [x] DOC-001：同步项目文档状态（基础对齐已完成，剩余漂移与去重并入 DOC-003）
 -   [x] QA-001：确认质量门禁与构建流程（基础门禁已建立，CI 扩展并入 QA-003）
 -   [x] UX-001：全局命令面板（已完成，Ctrl+K 深度全库检索与跨端触控支持）

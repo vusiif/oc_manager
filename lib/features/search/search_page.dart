@@ -102,19 +102,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: TextField(
-          controller: _searchController,
-          decoration: const InputDecoration(
-            hintText: '搜索人物、小传、标签、阵营、百科、编年史与故事场景...',
-            border: InputBorder.none,
+        title: Semantics(
+          label: '全局搜索输入框',
+          textField: true,
+          child: TextField(
+            controller: _searchController,
+            decoration: const InputDecoration(
+              hintText: '搜索人物、小传、标签、阵营、百科、编年史与故事场景...',
+              border: InputBorder.none,
+            ),
+            autofocus: true,
+            onChanged: _onSearchChanged,
           ),
-          autofocus: true,
-          onChanged: _onSearchChanged,
         ),
         actions: [
           if (_searchController.text.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.clear),
+              tooltip: '清空搜索词',
               onPressed: () {
                 _searchController.clear();
                 _debounceTimer?.cancel();
@@ -129,6 +134,27 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           _buildFilterChipsBar(),
 
           const Divider(height: 1),
+          if (_searchController.text.trim().isNotEmpty && !_isSearching)
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                color: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerLow.withValues(alpha: 0.6),
+                child: Text(
+                  '找到 ${_results.length} 条匹配结果',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
 
           // Content Area
           Expanded(

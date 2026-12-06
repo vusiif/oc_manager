@@ -92,16 +92,29 @@ class _OcAvatarState extends State<OcAvatar> {
       child = _buildFallback(genderColor, initial);
     }
 
-    if (widget.shape == BoxShape.circle) {
-      return ClipOval(
-        child: SizedBox(width: widget.size, height: widget.size, child: child),
-      );
-    } else {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(widget.borderRadius),
-        child: SizedBox(width: widget.size, height: widget.size, child: child),
-      );
-    }
+    final clipped = widget.shape == BoxShape.circle
+        ? ClipOval(
+            child: SizedBox(
+              width: widget.size,
+              height: widget.size,
+              child: child,
+            ),
+          )
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            child: SizedBox(
+              width: widget.size,
+              height: widget.size,
+              child: child,
+            ),
+          );
+
+    return Semantics(
+      image: true,
+      excludeSemantics: true,
+      label: widget.name.isNotEmpty ? '${widget.name} 头像' : '角色头像',
+      child: clipped,
+    );
   }
 
   Widget _buildFallback(Color genderColor, String initial) {
@@ -123,6 +136,7 @@ class _OcAvatarState extends State<OcAvatar> {
         alignment: Alignment.center,
         child: Text(
           initial,
+          textScaler: TextScaler.noScaling,
           style: TextStyle(
             fontSize: widget.size * 0.44,
             fontWeight: FontWeight.bold,
@@ -151,6 +165,7 @@ class _OcAvatarState extends State<OcAvatar> {
       alignment: Alignment.center,
       child: Text(
         initial,
+        textScaler: TextScaler.noScaling,
         style: TextStyle(
           fontSize: widget.size * 0.42,
           fontWeight: FontWeight.bold,
