@@ -276,16 +276,93 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] **UX-006：Android
     体验复核**（已完成，位于 `lib/features/main_shell.dart` 与 `lib/features/shell/workspace_hub_view.dart`，< 720px 窄屏自动切换为 `Drawer` 抽屉侧栏与单列卡片流，接入 `PopScope` 系统返回键分级回退，标题栏防溢出，已通过 `test/mobile_layout_test.dart` 及 `flutter build apk --release` 构建验证）
 -   [ ]
-    **UX-007：无障碍与可读性**：文字缩放、对比度、焦点顺序、语义标签、键盘可达性。
+    **UX-007：无障碍与可读性**：文字缩放、对比度、焦点顺序、语义标签（当前 `lib/` 内 `Semantics` 使用数为 0）、键盘可达性。
+
+------------------------------------------------------------------------
+
+# 8.5 架构巡检与工程加固待办（2026-12-06 巡检新增）
+
+## P0（立即处理：仓库卫生与数据完整）
+
+-   [x] **REL-001：清理源码仓库中的 `.apk` / `.exe` 二进制产物并规范 Release 发布**（已完成：已重写 Git 历史彻底清除 6 次历史提交中的 `Output/` 二进制产物，`.git` pack 体积由 `71.85 MiB` 降至 `1.10 MiB`；已在 `.gitignore` 添加 `/Output/`、`*.apk`、`*.aab`、`*.exe`、`*.msi`、`*.msix`、`*.ocpkg` 拦截规则；本地 `Output/` 5 个产物完整保留且未被跟踪；已强制同步 `main` 与 `v1.1.0` tag 至 GitHub）
+-   [ ] **DATA-001：补全世界观回收站的百科层级与关联快照**
+    -   目的：修复世界观软删除再恢复时丢失百科父子层级、人物百科关联及百科实体间关系的静默数据丢失隐患。
+    -   当前状态：`lib/providers/trash/world_trash_handler.dart` 在 `deleteWorld()` 中删除了 `loreRelations` 和 `loreEntityRelations` 但未写入快照，且 `lores` 快照漏保存 `parentId`。
+    -   依赖：无。
+    -   实施范围：扩展 `WorldTrashHandler` 快照与恢复逻辑，完整覆盖 `LoreEntities.parentId`、`LoreRelations`、`LoreEntityRelations`，并保证旧回收站快照向后兼容与拓扑恢复顺序安全。
+    -   不包含：不改动数据库 Schema。
+    -   验收标准：含多层地点/组织、人物百科归属和外交/装备关系的世界观经“软删除 -> 恢复”后数据 100% 等价还原。
+    -   测试：在 `test/trash_and_isolation_test.dart` 新增世界观百科层级与双关系表往返回归测试。
+-   [ ] **DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体**
+    -   目的：让 `.ocpkg` 导入导出与出版级设定集支持百科实体、多命名画布和故事工坊数据，消除跨设备/分享丢数据盲区。
+    -   当前状态：`oc_package_exporter.dart`、`oc_package_importer.dart` 与 `booklet_export_service.dart` 仅覆盖 v1.5 表，未包含 `LoreEntities`、`LoreRelations`、`LoreEntityRelations`、`GraphCanvases`、`StoryWorks/Chapters/Scenes`。
+    -   依赖：DATA-001。
+    -   实施范围：升级 `.ocpkg` manifest 版本号（兼容旧包），补齐新表导出、冲突预检、外键 ID 重映射与事务回滚；为 `BookletExportService` 增加可选“世界观百科”章节。
+    -   不包含：不改变现有旧版 `.ocpkg` 的向后兼容导入行为。
+    -   验收标准：完整世界观经 `.ocpkg` 导出再导入后，百科、画布、故事线语义完整且保持世界观隔离与异常回滚清理。
+    -   测试：扩展 `test/oc_package_test.dart` 与 `test/booklet_export_test.dart`。
+
+## P1（性能、依赖与工程治理）
+
+-   [ ] **PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移**
+    -   目的：消除高频外键查询全表扫描，并在数据库层落实 `GraphLayouts` 唯一约束。
+    -   当前状态：`lib/data/database/tables/*.dart` 全部 13 个表定义文件均未配置 `@TableIndex` 或 `uniqueKeys`。
+    -   依赖：无（可与 `UX-005` 配合推进）。
+    -   实施范围：为高频外键列（`worldId`、`characterId`、`fromCharacterId`/`toCharacterId`、`chapterId`、`workId` 等）补充索引；为 `GraphLayouts` 清理潜在重复项并加唯一约束；编写 Schema v15 -> v16 幂等迁移与代码生成。
+    -   不包含：不改变表业务字段含义。
+    -   验收标准：旧库无损升至 v16，关键查询走索引，无重复布局记录。
+    -   测试：补充 `test/database_migration_test.dart` v15 -> v16 迁移与重复布局清理测试。
+-   [ ] **SEARCH-001：深度搜索可扩展性与边界加固**
+    -   目的：提升大数据量搜索稳定性，修复 `LIKE` 通配符边界并扩展检索范围。
+    -   当前状态：`lib/data/database/daos/character_dao.dart` 的 `searchCharactersDeep()` 全量加载 `characters` 后以 `isIn(eligibleCharIds)` 拼参数，且未转义 `%`/`_`，未覆盖百科/编年史/故事场景。
+    -   依赖：PERF-002（可选）。
+    -   实施范围：改用 SQL `JOIN` / 分页或受控分块查询替代全量 `isIn`；转义 `LIKE` 特殊字符；评估并接入百科、事件与故事场景统一检索。
+    -   不包含：未经基准测试不强行全量引入 FTS5。
+    -   验收标准：1,000+ 角色数据集下检索无 SQLite 参数上限错误，含 `%`/`_` 关键词匹配准确。
+    -   测试：扩展 `test/search_page_test.dart` 边界与大数据集测试。
+-   [ ] **DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环**
+    -   目的：消除 `sqlite3_flutter_libs` EOL 长期风险，明确 `Worlds.isLocked` 的实际保护语义。
+    -   当前状态：`pubspec.yaml` 中 `sqlite3_flutter_libs` 已标记 `0.6.0+eol`；`local_auth` 被注释后 `isLocked` 仅作 UI 标记无解锁守卫。
+    -   依赖：无。
+    -   实施范围：调研并验证 `drift_flutter` / 官方新版 SQLite 原生资产替代方案在 Windows & Android 的兼容性；明确 `isLocked` 为本地密码/PIN 守卫或只读防误改锁并补齐交互闭环。
+    -   不包含：不擅自引入重型平台插件破坏 Windows 构建。
+    -   验收标准：给出依赖迁移可行性验证结果与 `isLocked` 完整交互闭环。
+    -   测试：Windows & Android 构建验证与锁定交互单测。
+-   [ ] **DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重**
+    -   目的：彻底消除多份项目文档间的版本、测试数、Schema 与重复章节冲突。
+    -   当前状态：`vusiif/project-docs` 的 `PROGRESS.md` 与 `ROADMAP.md` 新于本地；`pubspec.yaml` (`1.8.0+5`)、`installer.iss` (`1.5.0`)、`README.md` (`v2.2.0` 且含重复章节与旧数字)、`STATUS.md` (`210 项测试`)、`CLAUDE.md` (Schema v4) 存在漂移。
+    -   依赖：无（修改版本号前须先获用户确认）。
+    -   实施范围：同步 `project-docs` 新版 `PROGRESS.md` / `ROADMAP.md` 至本地；清理 `README.md` 重复的 `### 11.` 及尾部重复 `6/7/8` 节与过期数字；刷新 `STATUS.md` / `CLAUDE.md`；经确认后统一版本声明。
+    -   不包含：未经用户明确要求不发布 Tag/Release。
+    -   验收标准：所有文档的版本号、Schema 版本、测试数和已完成项彼此一致，无重复章节。
+    -   测试：人工审校与文档引用路径核验。
+-   [ ] **QA-003：强化 CI 质量门禁与跨平台构建验证**
+    -   目的：防止格式回归、环境依赖型测试跳过和平台构建破坏合入主干。
+    -   当前状态：`.github/workflows/ci.yml` 仅在 Ubuntu 跑 `analyze` + `test`；`test/database_migration_test.dart` 第二条用例依赖本机 `USERPROFILE` 路径。
+    -   依赖：REL-001。
+    -   实施范围：CI 增加 `dart format --output=none --set-exit-if-changed .`；将迁移测试中的样例旧库改为仓库内脱敏夹具或代码生成，不依赖宿主用户目录；评估新增 Windows/Android 构建 workflow（或 tag 触发发布 workflow）。
+    -   不包含：不在 CI 中提交真实用户数据库。
+    -   验收标准：CI 在干净环境全绿且所有迁移测试真实执行不静默跳过。
+    -   测试：本地验证 `dart format`、`flutter analyze`、`flutter test` 与 workflow 语法核查。
 
 ------------------------------------------------------------------------
 
 # 9. 建议执行顺序
 
-## Next：下一阶段
+## Next：下一阶段（2026-12-06 巡检更新）
 
--   [ ] DOC-001：同步项目文档状态
--   [ ] QA-001：确认质量门禁与构建流程
+-   [x] REL-001：清理源码仓库中的 `.apk` / `.exe` 二进制产物并规范 Release 发布（已完成，`.git` pack 从 `71.85 MiB` 降至 `1.10 MiB`）
+-   [ ] DATA-001：补全世界观回收站的百科层级与关联快照
+-   [ ] DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体
+-   [ ] DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重
+-   [ ] PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移
+-   [ ] SEARCH-001：深度搜索可扩展性与边界加固
+-   [ ] QA-003：强化 CI 质量门禁与跨平台构建验证
+-   [ ] DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环
+-   [ ] UX-005：大数据量性能压测与优化
+-   [ ] UX-007：无障碍与可读性改造
+-   [x] DOC-001：同步项目文档状态（基础对齐已完成，剩余漂移与去重并入 DOC-003）
+-   [x] QA-001：确认质量门禁与构建流程（基础门禁已建立，CI 扩展并入 QA-003）
 -   [x] UX-001：全局命令面板（已完成，Ctrl+K 深度全库检索与跨端触控支持）
 -   [x] GRAPH-001：关系图多画布（已完成，Schema v12 多画布隔离与全生命周期管理）
 -   [x] GRAPH-002：关系图撤销/重做（已完成，命令模式历史栈、全动作覆盖、快捷键与双端交互）
