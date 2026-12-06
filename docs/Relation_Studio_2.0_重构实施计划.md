@@ -296,11 +296,11 @@ SceneGeometry: nodes, edges, groups, contentBounds, revision
 
 依赖 Phase 0。
 
-- [ ] **RS-010**：GraphDocument、EditorSession、GraphRepository，完成旧数据加载和外部更新处理。
-- [ ] **RS-011**：ViewportController，实现世界/屏幕转换、负坐标、缩放锚点、平移、Fit、视口恢复。
-- [ ] **RS-012**：统一 InteractionController 和状态机，实现选择、拖动、框选、取消、手势竞争处理。
-- [ ] **RS-013**：CommandEngine、事务写入、失败回滚、撤销重做；先覆盖节点放置、移出、移动。
-- [ ] **RS-014**：多选与批量移动，保存一次事务；切换画布/销毁时的任务隔离。
+- [x] **RS-010**：`GraphDocument`、`EditorSessionState`、`GraphRepository` / `DriftGraphRepository`（[graph_repository.dart](lib/features/relation_editor/application/graph_repository.dart)），完成旧数据加载、Schema v16 upsert 持久化与外部 DB 变更同步处理。
+- [x] **RS-011**：`ViewportController`（[viewport_controller.dart](lib/features/relation_editor/application/viewport_controller.dart)），实现世界/屏幕转换、负坐标、缩放锚点、平移、Fit、防抖持久化与视口恢复。
+- [x] **RS-012**：统一 `InteractionController` 和状态机（[interaction_controller.dart](lib/features/relation_editor/interaction/interaction_controller.dart)），实现点击/拖拽阈值、单选/Shift 多选、框选、Esc/取消、触屏空区平移与双指加入取消拖动手势竞争处理。
+- [x] **RS-013**：`CommandEngine` 与 `GraphCommand`（[command_engine.dart](lib/features/relation_editor/application/command_engine.dart)、[graph_command.dart](lib/features/relation_editor/application/graph_command.dart)），实现串行事务写入、失败回滚与历史栈保护、撤销重做、只读锁守卫，覆盖节点放置、移出、移动。
+- [x] **RS-014**：多选批量移动与 `RelationEditorController` 会话协调器（[relation_editor_controller.dart](lib/features/relation_editor/application/relation_editor_controller.dart)），单次事务保存，切换画布/销毁时冲刷视口并按会话代次隔离任务（`test/relation_editor/` 27/27 通过，全量 `flutter test` 337/337、`flutter analyze` 0 issues）。
 
 验收：仅用简单节点也必须手感正确；0.25×、1×、2×、4× 缩放下拖动无跳变；可移动到负坐标；取消不写数据库；写入失败不破坏历史；快速切换两张画布不串数据。此阶段不急着美化。
 
@@ -478,4 +478,4 @@ Windows 构建需要 Windows 工具链；Android 构建需要 Android SDK/JDK �
 | 剧透保护 | 设定字段、关系、事件的展示可见性；必须覆盖导出预览，避免误泄露 | P2 |
 | 角色委托管理 | 约稿状态、画师、参考图和预算；先确认真实使用需求 | P3 |
 
-**当前阶段进度：Phase 0（`RS-001` 至 `RS-004`）已完成并验证，下一阶段任务为 Phase 1（`RS-010` 至 `RS-014`：编辑器文档写入/订阅、视口持久化、统一指针状态机、事务化命令引擎与多选批量移动）。**不要从更换卡片颜色或直接重写数据库开始。完成核心交互原型后再批准 UI 全面替换；这比在现有关系图上继续加功能更能降低长期维护成本。
+**当前阶段进度：Phase 0（`RS-001` 至 `RS-004`）已提交（`ece2009`），Phase 1（`RS-010` 至 `RS-014`）已完成并验证，下一阶段任务为 Phase 2（`RS-020` 至 `RS-025`：统一 `SceneGeometry`、多重边错开与真实路径命中、家谱正交干支线路由、交互式连线与关系命令化编辑）。**不要从更换卡片颜色或直接重写数据库开始。完成核心交互与关系编辑后再推进 Phase 3 UI 全面替换。

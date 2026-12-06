@@ -28,39 +28,41 @@ void main() {
       await db.close();
     });
 
+    testWidgets('renders Canvas editor with stats and pure CustomPainter', (
+      tester,
+    ) async {
+      final ids = await RelationEditorFixtures.seedStandardWorld(db);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(home: RelationEditorPage(worldId: ids.worldId)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('关系工作台 2.0 · 主画布'), findsOneWidget);
+      expect(find.text('核心交互'), findsOneWidget);
+      expect(find.text('6 人物 · 7 关系 · 7 世界总角色'), findsOneWidget);
+      expect(find.byType(RelationCanvasSurface), findsOneWidget);
+
+      final customPaints = tester.widgetList<CustomPaint>(
+        find.descendant(
+          of: find.byType(RelationCanvasSurface),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      expect(
+        customPaints.any((cp) => cp.painter is RelationCanvasPainter),
+        isTrue,
+      );
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 100));
+    });
+
     testWidgets(
-      'renders read-only Canvas prototype with stats and pure CustomPainter',
-      (tester) async {
-        final ids = await RelationEditorFixtures.seedStandardWorld(db);
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [databaseProvider.overrideWithValue(db)],
-            child: MaterialApp(home: RelationEditorPage(worldId: ids.worldId)),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.textContaining('关系工作台 2.0 · 主画布'), findsOneWidget);
-        expect(find.text('只读原型'), findsOneWidget);
-        expect(find.text('6 人物 · 7 关系 · 7 世界总角色'), findsOneWidget);
-        expect(find.byType(RelationCanvasSurface), findsOneWidget);
-
-        final customPaints = tester.widgetList<CustomPaint>(
-          find.descendant(
-            of: find.byType(RelationCanvasSurface),
-            matching: find.byType(CustomPaint),
-          ),
-        );
-        expect(
-          customPaints.any((cp) => cp.painter is RelationCanvasPainter),
-          isTrue,
-        );
-      },
-    );
-
-    testWidgets(
-      'pan and anchor-zoom trigger zero Widget rebuilds on RelationCanvasSurface',
+      'pan, zoom, and node drag trigger zero Widget rebuilds and persist to DB with Undo/Redo',
       (tester) async {
         final ids = await RelationEditorFixtures.seedStandardWorld(db);
         int surfaceBuildCount = 0;
@@ -82,21 +84,22 @@ void main() {
 
         expect(find.text('100%'), findsOneWidget);
 
-        // Reset counters after initial load settles
-        surfaceBuildCount = 0;
-        canvasPaintCount = 0;
-
         final surfaceFinder = find.byType(RelationCanvasSurface);
         final center = tester.getCenter(surfaceFinder);
 
-        // 1. Pan across canvas
+        // 1. Switch to pan mode, pan across canvas (zero surface rebuilds)
+        await tester.tap(find.byTooltip('平移模式'));
+        await tester.pump();
+        surfaceBuildCount = 0;
+        canvasPaintCount = 0;
+
         await tester.dragFrom(center, const Offset(120, -60));
         await tester.pump();
 
         expect(surfaceBuildCount, equals(0));
         expect(canvasPaintCount, greaterThan(0));
 
-        // 2. Scroll wheel anchor-zoom
+        // 2. Scroll wheel anchor-zoom (zero surface rebuilds)
         canvasPaintCount = 0;
         final testPointer = TestPointer(1, PointerDeviceKind.mouse);
         await tester.sendEventToBinding(testPointer.hover(center));
@@ -108,6 +111,51 @@ void main() {
         expect(surfaceBuildCount, equals(0));
         expect(canvasPaintCount, greaterThan(0));
         expect(find.text('112%'), findsOneWidget);
+
+        // 3. Switch back to select mode, place unplaced character at center, undo/redo, then drag it
+        await tester.tap(find.byTooltip('选择模式'));
+        await tester.pump();
+
+        await tester.tap(find.byTooltip('放置人物到画布'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('未放置角色'));
+        await tester.pumpAndSettle();
+        expect(find.text('7 人物 · 7 关系 · 7 世界总角色 · 已选 1'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.undo));
+        await tester.pumpAndSettle();
+        expect(find.text('6 人物 · 7 关系 · 7 世界总角色'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.redo));
+        await tester.pumpAndSettle();
+        expect(find.text('7 人物 · 7 关系 · 7 世界总角色'), findsOneWidget);
+
+        final layoutsBeforeDrag = await db.canvasDao.getLayoutsByCanvas(
+          ids.defaultCanvasId,
+        );
+        final placedBefore = layoutsBeforeDrag.firstWhere(
+          (l) => l.characterId == ids.unplacedChar,
+        );
+
+        surfaceBuildCount = 0;
+        canvasPaintCount = 0;
+        await tester.dragFrom(center, const Offset(-80, -50));
+        await tester.pumpAndSettle();
+
+        expect(surfaceBuildCount, equals(0));
+        expect(canvasPaintCount, greaterThan(0));
+
+        final layoutsAfterDrag = await db.canvasDao.getLayoutsByCanvas(
+          ids.defaultCanvasId,
+        );
+        final placedAfter = layoutsAfterDrag.firstWhere(
+          (l) => l.characterId == ids.unplacedChar,
+        );
+        expect(placedAfter.x, lessThan(placedBefore.x));
+        expect(placedAfter.y, lessThan(placedBefore.y));
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
       },
     );
 
@@ -134,6 +182,9 @@ void main() {
           lockedIds.worldId,
         );
         expect(canvases, isEmpty);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
       },
     );
 

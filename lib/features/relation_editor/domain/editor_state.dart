@@ -9,7 +9,15 @@ import 'viewport_state.dart';
 enum EditorToolMode { select, pan, connect }
 
 /// Transient pointer session state for the canvas gesture state machine.
-enum EditorInteractionKind { idle, panning, zooming }
+enum EditorInteractionKind {
+  idle,
+  pressed,
+  draggingNodes,
+  panning,
+  zooming,
+  boxSelecting,
+  connecting,
+}
 
 /// Session-scoped UI/selection state owned by the active canvas editor.
 @immutable
@@ -24,8 +32,8 @@ class EditorSessionState {
     Set<int> selectedNodeIds = const {},
     Set<int> selectedEdgeIds = const {},
     this.hoveredNodeId,
-    this.toolMode = EditorToolMode.pan,
-    this.isReadOnly = true,
+    this.toolMode = EditorToolMode.select,
+    this.isReadOnly = false,
   }) : selectedNodeIds = Set<int>.unmodifiable(selectedNodeIds),
        selectedEdgeIds = Set<int>.unmodifiable(selectedEdgeIds);
 

@@ -85,7 +85,35 @@ class RelationCanvasPainter extends CustomPainter {
       lod: lod,
     );
 
+    // 6. Marquee selection box (if active)
+    final selectionBox = state.transient.selectionBoxWorld;
+    if (selectionBox != null) {
+      _paintSelectionBox(canvas, selectionBox, vp.scale);
+    }
+
     canvas.restore();
+  }
+
+  void _paintSelectionBox(Canvas canvas, Rect worldRect, double scale) {
+    final normalized = Rect.fromLTRB(
+      math.min(worldRect.left, worldRect.right),
+      math.min(worldRect.top, worldRect.bottom),
+      math.max(worldRect.left, worldRect.right),
+      math.max(worldRect.top, worldRect.bottom),
+    );
+    canvas.drawRect(
+      normalized,
+      Paint()
+        ..color = AppColors.brand.withValues(alpha: 0.12)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawRect(
+      normalized,
+      Paint()
+        ..color = AppColors.brand.withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5 / scale,
+    );
   }
 
   void _paintInfiniteGrid(Canvas canvas, Size size, ViewportState vp) {
@@ -311,14 +339,15 @@ class RelationCanvasPainter extends CustomPainter {
       final isSelected = state.session.selectedNodeIds.contains(
         node.characterId,
       );
+      final isHovered = state.session.hoveredNodeId == node.characterId;
       final accent = _genderAccentColor(node.gender);
 
       if (lod == GraphLodLevel.overview) {
         _paintOverviewNode(canvas, center, accent, isSelected);
       } else if (lod == GraphLodLevel.medium) {
-        _paintMediumNode(canvas, rect, node, accent, isSelected);
+        _paintMediumNode(canvas, rect, node, accent, isSelected, isHovered);
       } else {
-        _paintFullNode(canvas, rect, node, accent, isSelected);
+        _paintFullNode(canvas, rect, node, accent, isSelected, isHovered);
       }
     }
   }
@@ -355,6 +384,7 @@ class RelationCanvasPainter extends CustomPainter {
     GraphNodeData node,
     Color accent,
     bool isSelected,
+    bool isHovered,
   ) {
     final rrect = RRect.fromRectAndRadius(
       rect,
@@ -363,7 +393,9 @@ class RelationCanvasPainter extends CustomPainter {
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final border = isSelected
         ? AppColors.brand
-        : (isDark ? AppColors.darkBorder : AppColors.lightBorder);
+        : (isHovered
+              ? AppColors.brand.withValues(alpha: 0.55)
+              : (isDark ? AppColors.darkBorder : AppColors.lightBorder));
 
     canvas.drawRRect(rrect, Paint()..color = surface);
     canvas.drawRRect(
@@ -371,7 +403,7 @@ class RelationCanvasPainter extends CustomPainter {
       Paint()
         ..color = border
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 2.2 : 1.2,
+        ..strokeWidth = isSelected ? 2.2 : (isHovered ? 1.6 : 1.2),
     );
 
     final stripe = Rect.fromLTWH(rect.left, rect.top, 6.0, rect.height);
@@ -397,6 +429,7 @@ class RelationCanvasPainter extends CustomPainter {
     GraphNodeData node,
     Color accent,
     bool isSelected,
+    bool isHovered,
   ) {
     final rrect = RRect.fromRectAndRadius(
       rect,
@@ -405,7 +438,9 @@ class RelationCanvasPainter extends CustomPainter {
     final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final border = isSelected
         ? AppColors.brand
-        : (isDark ? AppColors.darkBorder : AppColors.lightBorder);
+        : (isHovered
+              ? AppColors.brand.withValues(alpha: 0.55)
+              : (isDark ? AppColors.darkBorder : AppColors.lightBorder));
 
     // Soft card shadow
     final shadowColor = isSelected
@@ -425,7 +460,7 @@ class RelationCanvasPainter extends CustomPainter {
       Paint()
         ..color = border
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 2.2 : 1.1,
+        ..strokeWidth = isSelected ? 2.2 : (isHovered ? 1.6 : 1.1),
     );
 
     // Left circular avatar badge

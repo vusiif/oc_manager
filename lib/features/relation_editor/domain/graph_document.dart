@@ -186,6 +186,11 @@ class GraphDocument {
     );
   }
 
+  /// Characters in the world that are not currently placed on this canvas.
+  List<Character> get unplacedCharacters => allCharacters
+      .where((c) => !nodes.containsKey(c.id))
+      .toList(growable: false);
+
   /// Edges whose both endpoints are currently placed on this canvas.
   List<GraphEdgeData> get placedEdges => allEdges
       .where(
@@ -203,5 +208,30 @@ class GraphDocument {
       acc = acc == null ? node.bounds : acc.expandToInclude(node.bounds);
     }
     return acc;
+  }
+
+  GraphDocument copyWith({
+    String? worldName,
+    bool? isWorldLocked,
+    int? canvasId,
+    String? canvasName,
+    Map<int, GraphNodeData>? nodes,
+    List<Character>? allCharacters,
+    List<GraphEdgeData>? allEdges,
+    ViewportState? initialViewport,
+    int? revision,
+  }) {
+    return GraphDocument(
+      worldId: worldId,
+      worldName: worldName ?? this.worldName,
+      isWorldLocked: isWorldLocked ?? this.isWorldLocked,
+      canvasId: canvasId ?? this.canvasId,
+      canvasName: canvasName ?? this.canvasName,
+      nodes: nodes ?? this.nodes,
+      allCharacters: allCharacters ?? this.allCharacters,
+      allEdges: allEdges ?? this.allEdges,
+      initialViewport: initialViewport ?? this.initialViewport,
+      revision: revision ?? this.revision,
+    );
   }
 }

@@ -305,7 +305,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 > 详细设计、架构契约与验收清单见 [`docs/Relation_Studio_2.0_重构实施计划.md`](docs/Relation_Studio_2.0_%E9%87%8D%E6%9E%84%E5%AE%9E%E6%96%BD%E8%AE%A1%E5%88%92.md)（已对齐 `v2.2.0+6` / Schema v16 / 纯 Dart Canvas 自绘方案）。
 
 -   [x] **RS-P0（RS-001 ~ RS-004）**：基线固化、脱敏测试 fixture、`lib/features/relation_editor/` 隔离模块与 `/world/:worldId/graph-v2` Canvas 原型（已完成：实现 `ViewportState`、`GraphDocument`、`EditorSessionState`/`InteractionTransientState`、`GraphDocumentLoader`、`RelationCanvasPainter`、`RelationCanvasSurface`、`RelationEditorPage` 及 `test/relation_editor/` 脱敏夹具与测试；验证：`dart format` 330 文件 0 变更、`flutter analyze` 0 issues、全量 `flutter test` 323/323 通过）
--   [ ] **RS-P1（RS-010 ~ RS-014）**：`GraphDocument`/`GraphRepository`、`ViewportController`（负坐标/锚点缩放）、统一指针状态机、`CommandEngine`（事务确认 + 失败保栈 + `WorldLockGuard` 只读守卫）与多选批量移动
+-   [x] **RS-P1（RS-010 ~ RS-014）**：`GraphDocument`/`GraphRepository`、`ViewportController`（负坐标/锚点缩放）、统一指针状态机、`CommandEngine`（事务确认 + 失败保栈 + `WorldLockGuard` 只读守卫）与多选批量移动（已完成：实现 `GraphRepository`、`ViewportController`、`GraphCommand`/`CommandEngine`、`InteractionController`、`RelationEditorController` 并接入 `RelationEditorPage` 与框选渲染；验证：`dart format` 339 文件 0 变更、`flutter analyze` 0 issues、`test/relation_editor/` 27/27 及全量 `flutter test` 337/337 通过）
 -   [ ] **RS-P2（RS-020 ~ RS-025）**：统一 `SceneGeometryBuilder`（普通多边 lane、家谱正交干支线、标签避让、真实曲线命中）与连线/编辑命令化
 -   [ ] **RS-P3（RS-030 ~ RS-035）**：新版三栏/移动端布局、可搜索可定位可一键放置的人物资源库、上下文检查器、可折叠小地图与缩放控制
 -   [ ] **RS-P4（RS-040 ~ RS-045）**：多画布/过滤/自动布局/最短路径对等接入、统一几何 PNG/SVG 导出、100/500/1000 节点压测与回归
