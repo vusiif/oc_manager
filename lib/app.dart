@@ -11,6 +11,7 @@ import 'features/tag/tag_management_page.dart';
 import 'features/trash/drafts_page.dart';
 import 'features/trash/trash_page.dart';
 import 'features/relation/relation_graph_page.dart';
+import 'features/relation_editor/presentation/relation_editor_page.dart';
 import 'features/world/chronicle_page.dart';
 import 'features/world/lore_encyclopedia_page.dart';
 import 'features/world/knowledge_network/knowledge_network_page.dart';
@@ -37,6 +38,17 @@ final _router = GoRouter(
         final worldId =
             int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
         return RelationGraphPage(worldId: worldId);
+      },
+    ),
+    GoRoute(
+      path: '/world/:worldId/graph-v2',
+      builder: (context, state) {
+        final worldId =
+            int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
+        final canvasId = int.tryParse(
+          state.uri.queryParameters['canvasId'] ?? '',
+        );
+        return RelationEditorPage(worldId: worldId, canvasId: canvasId);
       },
     ),
     GoRoute(

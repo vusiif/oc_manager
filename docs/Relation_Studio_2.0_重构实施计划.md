@@ -1,9 +1,10 @@
 # OC Manager — Relation Studio 2.0 关系图重构实施计划
 
 > 文档性质：专项技术与产品实施方案（不是 AGENTS.md）。  
-> 建议目标版本：v1.9.0，最终版本号由维护者决定。  
-> 审查基线：用户提供的 `oc_manager-main.zip`，Commit `9edf7c5a004010e2a006f69242dce37eea19cc96`；`pubspec.yaml` 为 `1.8.0+5`，数据库 Schema v15。README 声称 140 项测试通过，本次未运行 Flutter 客户端或测试。  
-> 核心决策：**重写关系图编辑器，而非继续修补旧 Widget；保留现有业务数据、DAO 和已验证的算法。**
+> 修订日期：2026-12-06（已对齐 `v2.2.0+6` 实测基线与工程决议）  
+> 建议目标版本：v2.3.0（最终版本号由维护者决定）。  
+> 审查基线：仓库 `main` 分支 `3dc42d0`（GitHub Release `v2.2.0` 已发布）；`pubspec.yaml` 为 `2.2.0+6`，Flutter `3.47.7` / Dart `3.13.5`，`sqlite3: ^3.0.0`（已移除 EOL `sqlite3_flutter_libs`），数据库 **Schema v16**（含 31 个二级索引与 `graph_layouts` 画布级部分唯一约束），实测 `dart format` 0 变更、`flutter analyze` 0 issues、`flutter test` **310 / 310 全部通过**（60 个测试文件），CI 三项任务全绿。  
+> 核心决策：**纯 Dart + Flutter（不引入 C/C++/Rust FFI）重写关系图编辑器内核，节点与边统一走 Canvas 自绘；保留现有业务数据、Schema v16、DAO 和已验证的算法与组件。**
 
 ## 0. 执行摘要
 
@@ -48,6 +49,8 @@
 | `RelationSidebar`、`RelationToolbar`、相关页面 UI | 重新设计，复用可用的业务表单与主题组件 |
 | `GraphHistoryManager` | 保留命令模式思想和相关测试场景；替换不安全的执行机制 |
 | `GraphAutoLayoutEngine`、`RelationPathFinder`、`RelationFilterState`（`relation_advanced_analysis.dart`） | 保留已验证的算法和业务含义，建立新版数据适配器 |
+| `RelationStyleHelper`、`RelationSelectionHelper`（6 向对齐/分布）、`RelationMultiSelectionBar`、`RelationInspectorPanel`、`RelationNodeAvatar` | 2026-11-24 后已落地并通过测试；直接复用其配色语义、对齐算法与交互文案，避免重复开发 |
+| `WorldLockGuard`（`lib/core/services/world_lock_guard.dart`） | 接入新版编辑器只读模式（`isReadOnly`），锁定世界观时仅允许浏览/缩放/搜索/寻径/导出，拦截写操作并提示一键解锁 |
 | `GraphViewportCulling`、LOD | 保留性能优化目标与适用算法，移除 LOD 中重复交互代码 |
 | `CanvasDao`、`RelationDao`、`relation_provider.dart` | 优先复用；仅在明确需要时增加事务化接口、归属验证等 |
 | PNG / SVG 导出 | 保留能力；替换独立计算连线的路径，改为使用场景快照 |
@@ -146,6 +149,8 @@
 
 交互会话由一个控制器管理；渲染组件只读取状态。PointerCancel、焦点丢失、窗口切换、设备旋转、切换世界观/画布时必须有确定的退出行为。第二根手指加入未提交的节点拖动时，建议取消该拖动再进入缩放，避免意外保存。
 
+**只读世界观锁定契约（`WorldLockGuard`）：** 当 `world.isLocked == true` 时，编辑器进入 `isReadOnly` 模式——允许浏览、平移、缩放、选中查看、搜索定位、筛选、路径分析与 PNG/SVG 导出；所有会修改画布或关系数据的操作（放置/移出/拖动提交节点、新建/修改/删除关系、自动排版提交）均在交互入口与 `CommandEngine` 双层拦截，弹出清晰只读提示并提供一键解锁入口。
+
 ---
 
 ## 4. 技术架构设计
@@ -222,7 +227,7 @@ SceneGeometry: nodes, edges, groups, contentBounds, revision
 - 提供紧凑模式、标准模式、立绘模式；原圆形/方形/菱形保留为家谱视图。第一期无需新增持久化样式字段，可用全局视图模式验证。
 - LOD 只控制信息密度：远景小点/姓名，中景头像姓名，近景补充字段。交互仍由统一命中与指针控制器管理，不重复实现三套拖动逻辑。卡片边界变化必须通知几何引擎。
 - 选中态用清晰边框和锚点；非相关节点可降低透明度；不可仅用颜色传达重要信息。
-- 推荐混合渲染：CustomPainter 负责网格、边、临时预览；可见节点使用轻量 Widget 或 Painter（由原型性能和无障碍验证决定）。使用 RepaintBoundary 与分层监听，单节点拖动不重建整个资源栏和检查器。
+- **已拍板渲染架构（纯 Dart + Canvas 自绘，不引入 C/C++/Rust）**：节点与边、网格、框选框、对齐辅助线、临时连线**统一由 `CustomPainter` / `LeafRenderObjectWidget` 直接绘制到底层 Skia/Impeller Canvas**（配合头像 `ui.Image` LRU 缓存与 `TextPainter` 缓存），画布内不再为每个人物实例化重量级 `StatefulWidget`。高频拖动、平移、缩放通过 `ValueNotifier` + `CustomPainter(repaint: listenable)` 驱动，实现交互期间 **0 次 Widget Tree 重建**；仅工具栏、人物资源库、属性检查器、右键菜单、对话框及按需无障碍语义层使用 Flutter Widget。超大规模自动排版（如 500–1,000 节点力导向）放入 `Isolate.run` 异步计算。
 - 视口裁剪基于实际节点/边 bounds 与缓冲区，不能只因两端不在屏幕内就隐藏横穿视口的边。拖动时只更新受影响的邻接边，复杂避障可在手势结束后重新计算。
 
 ### 4.6 命令系统与保存
@@ -243,15 +248,15 @@ SceneGeometry: nodes, edges, groups, contentBounds, revision
 
 ## 5. 数据兼容、迁移与发布保护
 
-### 5.1 第一版尽量保持 Schema v15
+### 5.1 第一版保持 Schema v16（无需新增数据库迁移）
 
-当前数据结构已经足够支撑基础重构：
+当前 **Schema v16** 数据结构（已含 31 个高频外键二级索引与 `graph_layouts` 画布级部分唯一约束）完全支撑 Relation Studio 2.0 核心重构：
 
 - `GraphCanvases`（`lib/data/database/tables/canvases.dart`）：`id`、`worldId`、名称、默认标志、`viewportX/Y`、`zoomScale`、`filterConfig` 等。
-- `GraphLayouts`（`lib/data/database/tables/trash.dart`）：`worldId`、`characterId`、`x/y`、可空 `canvasId`。
+- `GraphLayouts`（`lib/data/database/tables/trash.dart`）：`worldId`、`characterId`、`x/y`、可空 `canvasId`；**Schema v16 已生效部分唯一索引 `idx_graph_layouts_unique_canvas_char ON graph_layouts (world_id, canvas_id, character_id) WHERE canvas_id IS NOT NULL`**，因此新版 Repository 写入布局必须严格走 upsert（复用 `CanvasDao` 事务逻辑），禁止对已有 `(worldId, canvasId, characterId)` 直接盲目 `insert`。
 - `Relations`（`lib/data/database/tables/relations.dart`）：`fromCharacterId`、`toCharacterId`、`relationType`、`isBidirectional`、`note`、`relationGroupId`。
 
-新版通过 Repository 读取这些数据；布局沿用中心坐标，视口沿用旧矩阵平移和缩放含义。先以兼容适配器处理旧 `canvasId == null` 的布局和重复历史记录（现有 DAO 已有默认画布绑定和按最新记录读取的逻辑），不无条件批量改写数据。保持原人物、关系和画布 ID。
+新版通过 Repository 读取这些数据；布局沿用中心坐标，视口沿用旧矩阵平移和缩放含义。兼容适配器继续支持历史 `canvasId == null` 布局绑定至默认画布，保持原人物、关系和画布 ID 零破坏。
 
 ### 5.2 视图操作与真实数据严格分离
 
@@ -266,9 +271,9 @@ SceneGeometry: nodes, edges, groups, contentBounds, revision
 
 关系编辑遵循现有 `relation_provider.dart` 和 DAO 的校验规则；不得绕开世界观隔离、重复关系验证或锁定状态的约束。
 
-### 5.3 如果后续确实需要 Schema v16+
+### 5.3 如果后续确实需要 Schema v17+
 
-仅为已经确认的功能增加字段或表，例如画布专属节点样式、分组、便签、边折点。不把这些功能一并塞进核心重构。提出设计：ID、归属、唯一约束、索引、删除、恢复、复制、导入导出、旧版读取。注意现有 `GraphLayouts.canvasId` 可空且没有组合唯一约束；若要新增唯一约束，应先检查重复与空值，按确定策略迁移，避免任意删除历史数据。
+仅为已经确认的 Phase 6 扩展功能增加字段或表，例如画布专属节点样式、分组、便签、边折点。不把这些功能一并塞进核心重构。提出设计：ID、归属、唯一约束、索引、删除、恢复、复制、导入导出、旧版读取。
 
 升级前创建一致性备份；用实际旧版本数据库 fixture 验证迁移、回收站、`.ocpkg`、完整备份和数据往返。应用降级不能假设可读取新 Schema；若已迁移，回退应使用升级前备份。第一期不改变格式时，也应检查新版保存的负坐标能否在旧编辑器正常展示，不能把旧页面当作完全可靠的回滚机制。
 
@@ -280,12 +285,12 @@ SceneGeometry: nodes, edges, groups, contentBounds, revision
 
 ### Phase 0 — 基线与实验隔离（P0）
 
-- [ ] **RS-001**：读取项目文档与关系图现有代码；确认 Flutter SDK、测试、构建和 Git 状态。
-- [ ] **RS-002**：记录旧版完整能力清单、交互录像/截图及可重复问题；创建使用真实结构的脱敏 fixture（多重边、家谱、多画布、孤立节点）。
-- [ ] **RS-003**：建立新版模块和开发用入口（可用内部开关或临时 `/world/:worldId/graph-v2`）；原正式 `/world/:worldId/graph` 保持不变。
-- [ ] **RS-004**：确定状态所有权、坐标契约、旧数据适配和运行时渲染方案，完成小原型。
+- [x] **RS-001**：核对当前 `v2.2.0+6` / Schema v16 基线与关系图现有 32 个源文件及 14 个图谱/关系测试文件，确认工作区洁净。
+- [x] **RS-002**：固化旧版能力对等矩阵与可复用模块清单（含 `RelationStyleHelper`、`RelationSelectionHelper`、`WorldLockGuard`），已建立纯代码脱敏测试 fixture（[test/relation_editor/fixtures/relation_editor_fixtures.dart](test/relation_editor/fixtures/relation_editor_fixtures.dart)，覆盖多重边、家谱、多画布、负坐标、孤立节点、跨世界观隔离、只读锁定世界观与压测生成器）。
+- [x] **RS-003**：建立 `lib/features/relation_editor/` 独立模块（`domain/`、`application/`、`rendering/`、`presentation/`）与隔离开发入口 `/world/:worldId/graph-v2`（[lib/app.dart](lib/app.dart)）；原正式 `/world/:worldId/graph` 保持不变。
+- [x] **RS-004**：落地状态所有权模型（`GraphDocument` / `EditorSessionState` / `InteractionTransientState` / `CanvasRenderState`）、纯读 `GraphDocumentLoader`、纯 Canvas `RelationCanvasPainter` 自绘渲染原型、`ViewportState` 坐标契约与 `RelationCanvasSurface` `ValueNotifier` 零重建验证（`test/relation_editor/` 13/13 通过，全量 `flutter test` 323/323、`flutter analyze` 0 issues）。
 
-验收：旧版不受影响；新入口能只读加载旧数据；记录基线测试失败和性能数据，不虚报 140 项测试结果。开发入口只用于测试数据或隔离数据库，避免两个编辑器并发写同一世界观。
+验收：旧版不受影响；新入口能只读加载旧数据并通过纯 Canvas 渲染原型；基准测试 `flutter test`（310+）与 `flutter analyze`（0 issues）全绿。
 
 ### Phase 1 — 编辑器核心（P0）
 
@@ -429,7 +434,7 @@ Windows 构建需要 Windows 工具链；Android 构建需要 Android SDK/JDK �
 |---|---|
 | 新版又形成巨型页面 | 页面只组合 UI；交互/几何/命令可独立测试；按职责而非文件数量评审 |
 | 重写时功能退化 | Phase 0 固化旧功能矩阵；Phase 4 对等；正式切换前验收 |
-| 迁移破坏数据 | 第一期保持 v15；旧数据 fixture 与备份；Schema 变更单独评审 |
+| 迁移破坏数据 | 第一期保持 v16；旧数据 fixture 与备份；Schema 变更单独评审 |
 | 旧版与新版同时写入 | 开发阶段使用隔离数据或单会话；正式版只有一个写入口 |
 | 关系边语义错误 | 业务关系 ID 与几何对象分离；家谱单独路由；多重边和组选择测试 |
 | Android 仍不易用 | Phase 1 就测试真实触屏，不能等 UI 做完后才适配 |
@@ -473,4 +478,4 @@ Windows 构建需要 Windows 工具链；Android 构建需要 Android SDK/JDK �
 | 剧透保护 | 设定字段、关系、事件的展示可见性；必须覆盖导出预览，避免误泄露 | P2 |
 | 角色委托管理 | 约稿状态、画师、参考图和预算；先确认真实使用需求 | P3 |
 
-**当前应执行的第一个任务：RS-001 至 RS-004（基线、隔离与核心原型）。** 不要从更换卡片颜色或直接重写数据库开始。完成核心交互原型后再批准 UI 全面替换；这比在现有关系图上继续加功能更能降低长期维护成本。
+**当前阶段进度：Phase 0（`RS-001` 至 `RS-004`）已完成并验证，下一阶段任务为 Phase 1（`RS-010` 至 `RS-014`：编辑器文档写入/订阅、视口持久化、统一指针状态机、事务化命令引擎与多选批量移动）。**不要从更换卡片颜色或直接重写数据库开始。完成核心交互原型后再批准 UI 全面替换；这比在现有关系图上继续加功能更能降低长期维护成本。

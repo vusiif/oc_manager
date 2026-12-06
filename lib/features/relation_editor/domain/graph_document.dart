@@ -1,0 +1,207 @@
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+
+import '../../../data/database/app_database.dart';
+import 'viewport_state.dart';
+
+/// Immutable node representation on a Relation Studio 2.0 canvas.
+///
+/// [position] is stored in world coordinates using the node's center as anchor,
+/// supporting negative coordinates seamlessly.
+@immutable
+class GraphNodeData {
+  static const Size defaultCardSize = Size(164.0, 62.0);
+
+  final int characterId;
+  final String name;
+  final String gender;
+  final String? avatarPath;
+  final int status;
+  final Offset position;
+  final Size size;
+
+  const GraphNodeData({
+    required this.characterId,
+    required this.name,
+    this.gender = '',
+    this.avatarPath,
+    this.status = 0,
+    required this.position,
+    this.size = defaultCardSize,
+  });
+
+  Rect get bounds =>
+      Rect.fromCenter(center: position, width: size.width, height: size.height);
+
+  String get initials {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return '?';
+    return String.fromCharCode(trimmed.runes.first);
+  }
+
+  GraphNodeData copyWith({
+    int? characterId,
+    String? name,
+    String? gender,
+    String? avatarPath,
+    bool clearAvatarPath = false,
+    int? status,
+    Offset? position,
+    Size? size,
+  }) {
+    return GraphNodeData(
+      characterId: characterId ?? this.characterId,
+      name: name ?? this.name,
+      gender: gender ?? this.gender,
+      avatarPath: clearAvatarPath ? null : (avatarPath ?? this.avatarPath),
+      status: status ?? this.status,
+      position: position ?? this.position,
+      size: size ?? this.size,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is GraphNodeData &&
+        other.characterId == characterId &&
+        other.name == name &&
+        other.gender == gender &&
+        other.avatarPath == avatarPath &&
+        other.status == status &&
+        other.position == position &&
+        other.size == size;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    characterId,
+    name,
+    gender,
+    avatarPath,
+    status,
+    position,
+    size,
+  );
+}
+
+/// Immutable relation edge projected from a world-level [Relation] record.
+@immutable
+class GraphEdgeData {
+  final int relationId;
+  final int fromCharacterId;
+  final int toCharacterId;
+  final String relationType;
+  final bool isBidirectional;
+  final String? note;
+  final String? relationGroupId;
+
+  const GraphEdgeData({
+    required this.relationId,
+    required this.fromCharacterId,
+    required this.toCharacterId,
+    required this.relationType,
+    this.isBidirectional = true,
+    this.note,
+    this.relationGroupId,
+  });
+
+  bool get isFamilyEdge =>
+      relationGroupId != null && relationGroupId!.startsWith('family_');
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is GraphEdgeData &&
+        other.relationId == relationId &&
+        other.fromCharacterId == fromCharacterId &&
+        other.toCharacterId == toCharacterId &&
+        other.relationType == relationType &&
+        other.isBidirectional == isBidirectional &&
+        other.note == note &&
+        other.relationGroupId == relationGroupId;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    relationId,
+    fromCharacterId,
+    toCharacterId,
+    relationType,
+    isBidirectional,
+    note,
+    relationGroupId,
+  );
+}
+
+/// Immutable snapshot of a single `(worldId, canvasId)` relation graph document.
+///
+/// Owns canvas-placed nodes and world-level character/relation projections
+/// without mutating or duplicating the canonical Drift database rows.
+@immutable
+class GraphDocument {
+  final int worldId;
+  final String worldName;
+  final bool isWorldLocked;
+  final int canvasId;
+  final String canvasName;
+  final Map<int, GraphNodeData> nodes;
+  final List<Character> allCharacters;
+  final List<GraphEdgeData> allEdges;
+  final ViewportState initialViewport;
+  final int revision;
+
+  GraphDocument({
+    required this.worldId,
+    required this.worldName,
+    required this.isWorldLocked,
+    required this.canvasId,
+    required this.canvasName,
+    required Map<int, GraphNodeData> nodes,
+    required List<Character> allCharacters,
+    required List<GraphEdgeData> allEdges,
+    this.initialViewport = ViewportState.identity,
+    this.revision = 0,
+  }) : nodes = Map<int, GraphNodeData>.unmodifiable(nodes),
+       allCharacters = List<Character>.unmodifiable(allCharacters),
+       allEdges = List<GraphEdgeData>.unmodifiable(allEdges);
+
+  factory GraphDocument.empty({
+    required int worldId,
+    String worldName = '',
+    bool isWorldLocked = false,
+    int canvasId = 0,
+    String canvasName = '主画布',
+  }) {
+    return GraphDocument(
+      worldId: worldId,
+      worldName: worldName,
+      isWorldLocked: isWorldLocked,
+      canvasId: canvasId,
+      canvasName: canvasName,
+      nodes: const {},
+      allCharacters: const [],
+      allEdges: const [],
+    );
+  }
+
+  /// Edges whose both endpoints are currently placed on this canvas.
+  List<GraphEdgeData> get placedEdges => allEdges
+      .where(
+        (e) =>
+            nodes.containsKey(e.fromCharacterId) &&
+            nodes.containsKey(e.toCharacterId),
+      )
+      .toList(growable: false);
+
+  /// Union bounding box of all placed nodes in world coordinates, or null if empty.
+  Rect? computeContentBounds() {
+    if (nodes.isEmpty) return null;
+    Rect? acc;
+    for (final node in nodes.values) {
+      acc = acc == null ? node.bounds : acc.expandToInclude(node.bounds);
+    }
+    return acc;
+  }
+}
