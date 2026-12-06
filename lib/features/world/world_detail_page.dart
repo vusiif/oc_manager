@@ -357,111 +357,117 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = constraints.maxWidth >= 780 ? 2 : 1;
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (pinned.isNotEmpty)
-                    _buildCharacterSection(
-                      '置顶 (${pinned.length})',
-                      Icons.push_pin_rounded,
-                      pinned,
-                      columns,
-                      iconColor: AppColors.brand,
-                    ),
-                  if (normal.isNotEmpty)
-                    _buildCharacterSection(
-                      pinned.isNotEmpty ? '细化中角色' : null,
-                      null,
-                      normal,
-                      columns,
-                    ),
-                  if (drafts.isNotEmpty)
-                    _buildCharacterSection(
-                      '构思草稿 (${drafts.length})',
-                      Icons.lightbulb_outline_rounded,
-                      drafts,
-                      columns,
-                    ),
-                  if (others.isNotEmpty)
-                    _buildCharacterSection(
-                      '定稿与归档 (${others.length})',
-                      Icons.inventory_2_outlined,
-                      others,
-                      columns,
-                    ),
-                ],
+        final items = <_CardListRow>[];
+        void appendSection(
+          String? title,
+          IconData? icon,
+          List<Character> list, {
+          Color? iconColor,
+        }) {
+          if (list.isEmpty) return;
+          if (title != null) {
+            items.add(
+              _CardListRow.header(title: title, icon: icon, color: iconColor),
+            );
+          }
+          for (var i = 0; i < list.length; i += columns) {
+            items.add(
+              _CardListRow.cards(
+                first: list[i],
+                second: columns == 2 && i + 1 < list.length
+                    ? list[i + 1]
+                    : null,
               ),
-            ),
+            );
+          }
+          items.add(const _CardListRow.spacer());
+        }
+
+        appendSection(
+          '置顶 (${pinned.length})',
+          Icons.push_pin_rounded,
+          pinned,
+          iconColor: AppColors.brand,
+        );
+        appendSection(pinned.isNotEmpty ? '细化中角色' : null, null, normal);
+        appendSection(
+          '构思草稿 (${drafts.length})',
+          Icons.lightbulb_outline_rounded,
+          drafts,
+        );
+        appendSection(
+          '定稿与归档 (${others.length})',
+          Icons.inventory_2_outlined,
+          others,
+        );
+
+        return _buildVirtualizedRowList(items, columns);
+      },
+    );
+  }
+
+  Widget _buildVirtualizedRowList(List<_CardListRow> items, int columns) {
+    return ListView.builder(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final item = items[index];
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: _buildRowItem(item, columns),
           ),
         );
       },
     );
   }
 
-  Widget _buildCharacterSection(
-    String? title,
-    IconData? icon,
-    List<Character> list,
-    int columns, {
-    Color? iconColor,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (title != null) ...[
-            Row(
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 16, color: iconColor ?? Colors.grey),
-                  const SizedBox(width: AppSpacing.xs),
-                ],
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
-          _buildResponsiveCardGrid(list, columns),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildResponsiveCardGrid(List<Character> list, int columns) {
-    if (columns == 1) {
-      return Column(children: list.map(_buildOcCard).toList());
+  Widget _buildRowItem(_CardListRow item, int columns) {
+    if (item.isSpacer) {
+      return const SizedBox(height: AppSpacing.sm);
     }
-    final rows = <Widget>[];
-    for (var i = 0; i < list.length; i += 2) {
-      rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    if (item.headerTitle != null) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        child: Row(
           children: [
-            Expanded(child: _buildOcCard(list[i])),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: i + 1 < list.length
-                  ? _buildOcCard(list[i + 1])
-                  : const SizedBox.shrink(),
+            if (item.headerIcon != null) ...[
+              Icon(
+                item.headerIcon,
+                size: 16,
+                color: item.headerColor ?? Colors.grey,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+            ],
+            Text(
+              item.headerTitle!,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey,
+              ),
             ),
           ],
         ),
       );
     }
-    return Column(children: rows);
+
+    final first = item.first!;
+    if (columns == 1) {
+      return _buildOcCard(first);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: _buildOcCard(first)),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: item.second != null
+              ? _buildOcCard(item.second!)
+              : const SizedBox.shrink(),
+        ),
+      ],
+    );
   }
 
   Widget _buildOcCard(Character c) {
@@ -495,15 +501,16 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
         return LayoutBuilder(
           builder: (context, constraints) {
             final columns = constraints.maxWidth >= 780 ? 2 : 1;
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1120),
-                  child: _buildResponsiveCardGrid(characters, columns),
+            final items = <_CardListRow>[
+              for (var i = 0; i < characters.length; i += columns)
+                _CardListRow.cards(
+                  first: characters[i],
+                  second: columns == 2 && i + 1 < characters.length
+                      ? characters[i + 1]
+                      : null,
                 ),
-              ),
-            );
+            ];
+            return _buildVirtualizedRowList(items, columns);
           },
         );
       },
@@ -518,4 +525,38 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
       builder: (context) => CharacterDialog(worldId: widget.worldId),
     );
   }
+}
+
+class _CardListRow {
+  final String? headerTitle;
+  final IconData? headerIcon;
+  final Color? headerColor;
+  final Character? first;
+  final Character? second;
+  final bool isSpacer;
+
+  const _CardListRow.header({
+    required String title,
+    IconData? icon,
+    Color? color,
+  }) : headerTitle = title,
+       headerIcon = icon,
+       headerColor = color,
+       first = null,
+       second = null,
+       isSpacer = false;
+
+  const _CardListRow.cards({required this.first, this.second})
+    : headerTitle = null,
+      headerIcon = null,
+      headerColor = null,
+      isSpacer = false;
+
+  const _CardListRow.spacer()
+    : headerTitle = null,
+      headerIcon = null,
+      headerColor = null,
+      first = null,
+      second = null,
+      isSpacer = true;
 }

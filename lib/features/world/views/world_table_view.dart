@@ -35,6 +35,9 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
   TableSortColumn _sortColumn = TableSortColumn.updatedAt;
   bool _sortAscending = false;
 
+  static const int _pageSize = 50;
+  int _currentPage = 0;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -260,7 +263,7 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
                         ),
                         const DataColumn(label: Text('操作')),
                       ],
-                      rows: filtered.map((c) {
+                      rows: _pagedSlice(filtered).map((c) {
                         return DataRow(
                           onSelectChanged: (_) =>
                               widget.onCharacterSelected?.call(c.id),
@@ -410,7 +413,61 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
                   ),
                 ),
         ),
+        if (filtered.length > _pageSize) _buildPaginationBar(filtered.length),
       ],
+    );
+  }
+
+  List<Character> _pagedSlice(List<Character> filtered) {
+    if (filtered.length <= _pageSize) return filtered;
+    final totalPages = (filtered.length / _pageSize).ceil();
+    final safePage = _currentPage.clamp(0, totalPages - 1);
+    final start = safePage * _pageSize;
+    final end = (start + _pageSize).clamp(0, filtered.length);
+    return filtered.sublist(start, end);
+  }
+
+  Widget _buildPaginationBar(int totalCount) {
+    final totalPages = (totalCount / _pageSize).ceil();
+    final safePage = _currentPage.clamp(0, totalPages - 1);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: Theme.of(
+              context,
+            ).colorScheme.outlineVariant.withValues(alpha: 0.4),
+          ),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(
+            '第 ${safePage + 1} / $totalPages 页 · 共 $totalCount 条',
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 12),
+          IconButton(
+            icon: const Icon(Icons.chevron_left_rounded),
+            tooltip: '上一页',
+            onPressed: safePage > 0
+                ? () => setState(() => _currentPage = safePage - 1)
+                : null,
+          ),
+          IconButton(
+            icon: const Icon(Icons.chevron_right_rounded),
+            tooltip: '下一页',
+            onPressed: safePage < totalPages - 1
+                ? () => setState(() => _currentPage = safePage + 1)
+                : null,
+          ),
+        ],
+      ),
     );
   }
 
@@ -431,6 +488,7 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
     setState(() {
       _sortColumn = column;
       _sortAscending = ascending;
+      _currentPage = 0;
     });
   }
 }

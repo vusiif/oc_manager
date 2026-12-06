@@ -271,8 +271,8 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     **UX-003：快捷键体系**（已完成，位于 `lib/app.dart`、`lib/features/shell/shortcuts_help_dialog.dart` 与 `lib/features/main_shell.dart`，支持 `Ctrl+K` 命令面板、`Ctrl+F` 搜索、`Ctrl+N` 新建、`Ctrl+G` 关系图、`F1 / Ctrl+/` 快捷键指南及图谱画布全套快捷键，带文本编辑态安全守卫，通过 `test/shortcuts_help_test.dart` 验证）
 -   [x]
     **UX-004：空状态与引导**（已完成，位于 `lib/core/services/sample_world_service.dart`、`lib/features/main_shell.dart` 与 `lib/features/world/world_list_page.dart`，在工作台与世界观列表空状态提供可选的「体验/导入示例世界观」事务级一键播种，包含 4 位带维基双链与雷达属性的角色、4 条关系与排布完备的主关系图画布，不强迫导入，通过 `test/sample_world_service_test.dart` 验证）
--   [ ]
-    **UX-005：大数据量性能**：列表、关系图、画廊、编年史的压力测试；按需分页、懒加载、缓存。
+-   [x]
+    **UX-005：大数据量性能**（已完成：`WorldDetailPage` 经典卡片与分组列表全面改为 `ListView.builder` 懒加载虚拟化；`WorldTableView` 新增每页 50 条分页控制条；新增 `test/large_dataset_performance_test.dart` 覆盖 1,000 角色 + 1,500 关系 + 1,000 编年史事件查询/检索/统计、1,000 卡片虚拟化断言、表格分页及千节点视口裁剪压测 4/4 通过）
 -   [x] **UX-006：Android
     体验复核**（已完成，位于 `lib/features/main_shell.dart` 与 `lib/features/shell/workspace_hub_view.dart`，< 720px 窄屏自动切换为 `Drawer` 抽屉侧栏与单列卡片流，接入 `PopScope` 系统返回键分级回退，标题栏防溢出，已通过 `test/mobile_layout_test.dart` 及 `flutter build apk --release` 构建验证）
 -   [ ]
@@ -310,7 +310,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] SEARCH-001：深度搜索可扩展性与边界加固（已完成）
 -   [x] QA-003：强化 CI 质量门禁与跨平台构建验证（已完成）
 -   [x] DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环（已完成）
--   [ ] UX-005：大数据量性能压测与优化
+-   [x] UX-005：大数据量性能压测与优化（已完成）
 -   [ ] UX-007：无障碍与可读性改造
 -   [x] DOC-001：同步项目文档状态（基础对齐已完成，剩余漂移与去重并入 DOC-003）
 -   [x] QA-001：确认质量门禁与构建流程（基础门禁已建立，CI 扩展并入 QA-003）
