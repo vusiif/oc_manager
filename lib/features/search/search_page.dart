@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/character_status.dart';
+import '../../core/services/global_search_service.dart';
 import '../../data/database/app_database.dart';
-import '../../data/database/daos/character_dao.dart';
 import '../../providers/database_provider.dart';
 
 class SearchPage extends ConsumerStatefulWidget {
@@ -70,18 +70,18 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
     try {
       final db = ref.read(databaseProvider);
-      final rawResults = await db.characterDao.searchCharactersDeep(
+      final rawHits = await GlobalSearchService(db).searchAll(
         keyword,
         worldId: _selectedWorldId,
-        status: _selectedStatusCode,
+        characterStatus: _selectedStatusCode,
       );
 
       final worldMap = {for (final w in _worlds) w.id: w.name};
 
-      final items = rawResults.map((r) {
+      final items = rawHits.map((h) {
         return _SearchResultItem(
-          searchResult: r,
-          worldName: worldMap[r.character.worldId] ?? '未知世界观',
+          hit: h,
+          worldName: worldMap[h.worldId] ?? '未知世界观',
         );
       }).toList();
 
@@ -105,7 +105,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         title: TextField(
           controller: _searchController,
           decoration: const InputDecoration(
-            hintText: '搜索人物、小传、标签、自定义字段、阵营...',
+            hintText: '搜索人物、小传、标签、阵营、百科、编年史与故事场景...',
             border: InputBorder.none,
           ),
           autofocus: true,
@@ -164,10 +164,20 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     itemCount: _results.length,
                     itemBuilder: (context, index) {
                       final item = _results[index];
-                      final char = item.searchResult.character;
-                      final statusConfig = CharacterCreationStatus.find(
-                        char.status,
-                      );
+                      final hit = item.hit;
+                      final char = hit.characterResult?.character;
+                      final statusConfig = char != null
+                          ? CharacterCreationStatus.find(char.status)
+                          : null;
+
+                      final IconData? kindIcon = switch (hit.kind) {
+                        GlobalSearchEntityKind.character => null,
+                        GlobalSearchEntityKind.lore => Icons.menu_book_outlined,
+                        GlobalSearchEntityKind.timeline =>
+                          Icons.timeline_rounded,
+                        GlobalSearchEntityKind.storyScene =>
+                          Icons.movie_creation_outlined,
+                      };
 
                       return Card(
                         elevation: 0,
@@ -189,23 +199,34 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                             backgroundColor: Theme.of(
                               context,
                             ).colorScheme.primaryContainer,
-                            child: Text(
-                              char.name.isNotEmpty ? char.name[0] : '?',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onPrimaryContainer,
-                              ),
-                            ),
+                            child: kindIcon != null
+                                ? Icon(
+                                    kindIcon,
+                                    size: 18,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onPrimaryContainer,
+                                  )
+                                : Text(
+                                    hit.title.isNotEmpty ? hit.title[0] : '?',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimaryContainer,
+                                    ),
+                                  ),
                           ),
                           title: Row(
                             children: [
-                              Text(
-                                char.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
+                              Flexible(
+                                child: Text(
+                                  hit.title,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -247,7 +268,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Text(
-                                    item.searchResult.matchedField,
+                                    hit.matchedField,
                                     style: TextStyle(
                                       fontSize: 11,
                                       fontWeight: FontWeight.w600,
@@ -260,7 +281,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    item.searchResult.matchedSnippet,
+                                    hit.matchedSnippet,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontSize: 12),
@@ -269,32 +290,34 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               ],
                             ),
                           ),
-                          trailing: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: statusConfig.color.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: statusConfig.color.withValues(
-                                  alpha: 0.4,
-                                ),
-                              ),
-                            ),
-                            child: Text(
-                              statusConfig.label,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: statusConfig.color,
-                              ),
-                            ),
-                          ),
-                          onTap: () => context.push(
-                            '/world/${char.worldId}/character/${char.id}',
-                          ),
+                          trailing: statusConfig != null
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusConfig.color.withValues(
+                                      alpha: 0.15,
+                                    ),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: statusConfig.color.withValues(
+                                        alpha: 0.4,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    statusConfig.label,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: statusConfig.color,
+                                    ),
+                                  ),
+                                )
+                              : const Icon(Icons.chevron_right_rounded),
+                          onTap: () => context.push(hit.route),
                         ),
                       );
                     },
@@ -375,8 +398,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 }
 
 class _SearchResultItem {
-  final CharacterSearchResult searchResult;
+  final GlobalSearchHit hit;
   final String worldName;
 
-  _SearchResultItem({required this.searchResult, required this.worldName});
+  _SearchResultItem({required this.hit, required this.worldName});
 }

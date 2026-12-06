@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
+import 'package:oc_manager/core/services/global_search_service.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/search/search_page.dart';
 import 'package:oc_manager/providers/database_provider.dart';
@@ -215,5 +216,103 @@ void main() {
         findsOneWidget,
       );
     });
+
+    test(
+      'SEARCH-001: escapes SQL LIKE wildcards (% and _) literally without false positives',
+      () async {
+        await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion.insert(
+                worldId: 1,
+                name: '折扣50%_特工',
+                description: const drift.Value('拥有 100% 同步率的实验体_01'),
+              ),
+            );
+
+        final pctResults = await db.characterDao.searchCharactersDeep('50%');
+        expect(pctResults.length, equals(1));
+        expect(pctResults.first.character.name, equals('折扣50%_特工'));
+
+        final lonePct = await db.characterDao.searchCharactersDeep('%');
+        expect(lonePct.length, equals(1));
+        expect(lonePct.first.character.name, equals('折扣50%_特工'));
+
+        final loneUnderscore = await db.characterDao.searchCharactersDeep('_');
+        expect(loneUnderscore.length, equals(1));
+        expect(loneUnderscore.first.character.name, equals('折扣50%_特工'));
+      },
+    );
+
+    test(
+      'SEARCH-001: searchCharactersDeep handles 1,200+ characters without bind-variable limit errors',
+      () async {
+        await db.batch((batch) {
+          batch.insertAll(db.characters, [
+            for (var i = 0; i < 1200; i++)
+              CharactersCompanion.insert(
+                worldId: 1,
+                name: i == 1199 ? '千人之后目标角色' : '量产角色_$i',
+                description: drift.Value(i == 1198 ? '隐藏在千人中的关键暗线' : '常规背景描述'),
+              ),
+          ]);
+        });
+
+        final nameHits = await db.characterDao.searchCharactersDeep('千人之后目标');
+        expect(nameHits.length, equals(1));
+        expect(nameHits.first.character.name, equals('千人之后目标角色'));
+
+        final descHits = await db.characterDao.searchCharactersDeep('关键暗线');
+        expect(descHits.length, equals(1));
+        expect(descHits.first.matchedField, equals('人设小传'));
+      },
+    );
+
+    test(
+      'SEARCH-001: GlobalSearchService unifies character, lore, timeline, and story scene search',
+      () async {
+        await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: 1,
+            entityType: 'location',
+            name: '星穹圣殿',
+            summary: const drift.Value('古代星辰观测遗址'),
+          ),
+        );
+        await db
+            .into(db.timelineEvents)
+            .insert(
+              TimelineEventsCompanion.insert(
+                worldId: 1,
+                year: '星历 300 年',
+                title: '星穹圣殿崩塌',
+                description: const drift.Value('一场史诗灾变'),
+              ),
+            );
+        final workId = await db
+            .into(db.storyWorks)
+            .insert(StoryWorksCompanion.insert(worldId: 1, title: '星穹物语'));
+        final chapterId = await db
+            .into(db.storyChapters)
+            .insert(StoryChaptersCompanion.insert(workId: workId, title: '序章'));
+        await db
+            .into(db.storyScenes)
+            .insert(
+              StoryScenesCompanion.insert(
+                chapterId: chapterId,
+                title: '潜入星穹圣殿',
+                summary: const drift.Value('夜探遗址'),
+              ),
+            );
+
+        final hits = await GlobalSearchService(
+          db,
+        ).searchAll('星穹圣殿', worldId: 1);
+        final kinds = hits.map((h) => h.kind).toSet();
+        expect(kinds, contains(GlobalSearchEntityKind.lore));
+        expect(kinds, contains(GlobalSearchEntityKind.timeline));
+        expect(kinds, contains(GlobalSearchEntityKind.storyScene));
+      },
+    );
   });
 }

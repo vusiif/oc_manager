@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import '../../../core/util/sql_like_escape.dart';
 import '../app_database.dart';
 import '../tables/characters.dart';
 
@@ -68,54 +69,80 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
     characterFields,
   )..where((t) => t.characterId.equals(characterId))).go();
 
-  Future<List<Character>> searchCharacters(String keyword) =>
-      (select(characters)..where((t) => t.name.like('%$keyword%'))).get();
+  Future<List<Character>> searchCharacters(String keyword) async {
+    final kw = keyword.trim();
+    if (kw.isEmpty) return [];
+    final pattern = buildContainsLikePattern(kw);
+    final rows = await customSelect(
+      "SELECT * FROM characters WHERE name LIKE ? ESCAPE '\\';",
+      variables: [Variable.withString(pattern)],
+      readsFrom: {characters},
+    ).get();
+    return rows.map((r) => characters.map(r.data)).toList();
+  }
 
-  /// Performs deep multi-field search (name, description, custom fields, tags, groups)
-  /// with optional worldId and status filters.
+  /// Performs scalable deep multi-field search (name, description, custom fields,
+  /// tags, groups) via indexed SQL JOINs with escaped LIKE wildcards.
+  /// Avoids loading the entire table or exceeding SQLite's bind-variable limit.
   Future<List<CharacterSearchResult>> searchCharactersDeep(
     String keyword, {
     int? worldId,
     int? status,
+    int limit = 500,
   }) async {
-    final kw = keyword.trim().toLowerCase();
-    if (kw.isEmpty) return [];
+    final trimmed = keyword.trim();
+    if (trimmed.isEmpty) return [];
+    final kwLower = trimmed.toLowerCase();
+    final pattern = buildContainsLikePattern(trimmed);
 
-    final charQuery = select(characters);
+    final whereClauses = <String>[];
+    final filterVars = <Variable<Object>>[];
     if (worldId != null) {
-      charQuery.where((t) => t.worldId.equals(worldId));
+      whereClauses.add('c.world_id = ?');
+      filterVars.add(Variable.withInt(worldId));
     }
     if (status != null) {
-      charQuery.where((t) => t.status.equals(status));
+      whereClauses.add('c.status = ?');
+      filterVars.add(Variable.withInt(status));
     }
-    final allEligibleChars = await charQuery.get();
-    if (allEligibleChars.isEmpty) return [];
+    final extraFilterSql = whereClauses.isEmpty
+        ? ''
+        : ' AND ${whereClauses.join(' AND ')}';
 
-    final eligibleCharIds = allEligibleChars.map((c) => c.id).toSet();
-    final charMap = {for (final c in allEligibleChars) c.id: c};
     final results = <int, CharacterSearchResult>{};
 
-    // 1. Name match
-    for (final c in allEligibleChars) {
-      if (c.name.toLowerCase().contains(kw)) {
+    // 1. Name & description match directly in SQLite
+    final directRows = await customSelect(
+      '''
+      SELECT c.* FROM characters c
+      WHERE (c.name LIKE ? ESCAPE '\\' OR c.description LIKE ? ESCAPE '\\')
+      $extraFilterSql
+      LIMIT ?
+      ''',
+      variables: [
+        Variable.withString(pattern),
+        Variable.withString(pattern),
+        ...filterVars,
+        Variable.withInt(limit),
+      ],
+      readsFrom: {characters},
+    ).get();
+
+    for (final row in directRows) {
+      final c = characters.map(row.data);
+      if (c.name.toLowerCase().contains(kwLower)) {
         results[c.id] = CharacterSearchResult(
           character: c,
           matchedField: '角色姓名',
           matchedSnippet: c.name,
         );
-      }
-    }
-
-    // 2. Description match
-    for (final c in allEligibleChars) {
-      if (!results.containsKey(c.id) &&
-          c.description.isNotEmpty &&
-          c.description.toLowerCase().contains(kw)) {
+      } else if (c.description.isNotEmpty) {
         final desc = c.description;
-        final matchIdx = desc.toLowerCase().indexOf(kw);
+        final matchIdx = desc.toLowerCase().indexOf(kwLower);
         final start = matchIdx > 15 ? matchIdx - 15 : 0;
-        final end = (matchIdx + kw.length + 20 < desc.length)
-            ? matchIdx + kw.length + 20
+        final end =
+            matchIdx >= 0 && (matchIdx + kwLower.length + 20 < desc.length)
+            ? matchIdx + kwLower.length + 20
             : desc.length;
         final snippet =
             '${start > 0 ? "..." : ""}${desc.substring(start, end)}${end < desc.length ? "..." : ""}';
@@ -127,80 +154,104 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
       }
     }
 
-    // 3. Custom fields match
-    final matchedFields =
-        await (db.select(db.characterFields)..where(
-              (f) =>
-                  f.characterId.isIn(eligibleCharIds) &
-                  (f.fieldName.like('%$kw%') | f.value.like('%$kw%')),
-            ))
-            .get();
-    for (final f in matchedFields) {
-      if (!results.containsKey(f.characterId)) {
-        final c = charMap[f.characterId];
-        if (c != null) {
-          results[f.characterId] = CharacterSearchResult(
-            character: c,
-            matchedField: '自定义字段: ${f.fieldName}',
-            matchedSnippet: f.value ?? f.fieldName,
-          );
-        }
+    if (results.length >= limit) return results.values.take(limit).toList();
+
+    // 2. Custom fields match via SQL JOIN
+    final fieldRows = await customSelect(
+      '''
+      SELECT c.*, cf.field_name AS _matched_field_name, cf.value AS _matched_field_val
+      FROM character_fields cf
+      INNER JOIN characters c ON c.id = cf.character_id
+      WHERE (cf.field_name LIKE ? ESCAPE '\\' OR cf.value LIKE ? ESCAPE '\\')
+      $extraFilterSql
+      LIMIT ?
+      ''',
+      variables: [
+        Variable.withString(pattern),
+        Variable.withString(pattern),
+        ...filterVars,
+        Variable.withInt(limit),
+      ],
+      readsFrom: {characters, characterFields},
+    ).get();
+
+    for (final row in fieldRows) {
+      if (results.length >= limit) break;
+      final c = characters.map(row.data);
+      if (!results.containsKey(c.id)) {
+        final fName = row.read<String>('_matched_field_name');
+        final fVal = row.readNullable<String>('_matched_field_val');
+        results[c.id] = CharacterSearchResult(
+          character: c,
+          matchedField: '自定义字段: $fName',
+          matchedSnippet: fVal ?? fName,
+        );
       }
     }
 
-    // 4. Tags match
-    final matchedTags = await (db.select(
-      db.tags,
-    )..where((t) => t.name.like('%$kw%'))).get();
-    if (matchedTags.isNotEmpty) {
-      final tagIds = matchedTags.map((t) => t.id).toSet();
-      final tagMap = {for (final t in matchedTags) t.id: t.name};
-      final charTags =
-          await (db.select(db.characterTags)..where(
-                (ct) =>
-                    ct.tagId.isIn(tagIds) &
-                    ct.characterId.isIn(eligibleCharIds),
-              ))
-              .get();
-      for (final ct in charTags) {
-        if (!results.containsKey(ct.characterId)) {
-          final c = charMap[ct.characterId];
-          if (c != null) {
-            results[ct.characterId] = CharacterSearchResult(
-              character: c,
-              matchedField: '所属标签',
-              matchedSnippet: tagMap[ct.tagId] ?? '',
-            );
-          }
-        }
+    if (results.length >= limit) return results.values.take(limit).toList();
+
+    // 3. Tags match via SQL JOIN
+    final tagRows = await customSelect(
+      '''
+      SELECT c.*, t.name AS _matched_tag_name
+      FROM character_tags ct
+      INNER JOIN tags t ON t.id = ct.tag_id
+      INNER JOIN characters c ON c.id = ct.character_id
+      WHERE t.name LIKE ? ESCAPE '\\'
+      $extraFilterSql
+      LIMIT ?
+      ''',
+      variables: [
+        Variable.withString(pattern),
+        ...filterVars,
+        Variable.withInt(limit),
+      ],
+      readsFrom: {characters, db.tags, db.characterTags},
+    ).get();
+
+    for (final row in tagRows) {
+      if (results.length >= limit) break;
+      final c = characters.map(row.data);
+      if (!results.containsKey(c.id)) {
+        results[c.id] = CharacterSearchResult(
+          character: c,
+          matchedField: '所属标签',
+          matchedSnippet: row.read<String>('_matched_tag_name'),
+        );
       }
     }
 
-    // 5. Groups match
-    final matchedGroups = await (db.select(
-      db.groups,
-    )..where((g) => g.name.like('%$kw%'))).get();
-    if (matchedGroups.isNotEmpty) {
-      final groupIds = matchedGroups.map((g) => g.id).toSet();
-      final groupMap = {for (final g in matchedGroups) g.id: g.name};
-      final charGroups =
-          await (db.select(db.characterGroups)..where(
-                (cg) =>
-                    cg.groupId.isIn(groupIds) &
-                    cg.characterId.isIn(eligibleCharIds),
-              ))
-              .get();
-      for (final cg in charGroups) {
-        if (!results.containsKey(cg.characterId)) {
-          final c = charMap[cg.characterId];
-          if (c != null) {
-            results[cg.characterId] = CharacterSearchResult(
-              character: c,
-              matchedField: '组织阵营',
-              matchedSnippet: groupMap[cg.groupId] ?? '',
-            );
-          }
-        }
+    if (results.length >= limit) return results.values.take(limit).toList();
+
+    // 4. Groups match via SQL JOIN
+    final groupRows = await customSelect(
+      '''
+      SELECT c.*, g.name AS _matched_group_name
+      FROM character_groups cg
+      INNER JOIN groups g ON g.id = cg.group_id
+      INNER JOIN characters c ON c.id = cg.character_id
+      WHERE g.name LIKE ? ESCAPE '\\'
+      $extraFilterSql
+      LIMIT ?
+      ''',
+      variables: [
+        Variable.withString(pattern),
+        ...filterVars,
+        Variable.withInt(limit),
+      ],
+      readsFrom: {characters, db.groups, db.characterGroups},
+    ).get();
+
+    for (final row in groupRows) {
+      if (results.length >= limit) break;
+      final c = characters.map(row.data);
+      if (!results.containsKey(c.id)) {
+        results[c.id] = CharacterSearchResult(
+          character: c,
+          matchedField: '组织阵营',
+          matchedSnippet: row.read<String>('_matched_group_name'),
+        );
       }
     }
 

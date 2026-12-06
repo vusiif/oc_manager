@@ -291,14 +291,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 ## P1（性能、依赖与工程治理）
 
 -   [x] **PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移**（已完成：`lib/data/database/app_database.dart` 升至 Schema v16，为全部高频外键列补充 31 个二级索引，新增 `graph_layouts` 画布级部分唯一约束 `idx_graph_layouts_unique_canvas_char` 并在 v15→v16 迁移前自动去重，已重新生成 Drift 代码并通过 `test/database_migration_test.dart` 与 `EXPLAIN QUERY PLAN` 索引命中验证）
--   [ ] **SEARCH-001：深度搜索可扩展性与边界加固**
-    -   目的：提升大数据量搜索稳定性，修复 `LIKE` 通配符边界并扩展检索范围。
-    -   当前状态：`lib/data/database/daos/character_dao.dart` 的 `searchCharactersDeep()` 全量加载 `characters` 后以 `isIn(eligibleCharIds)` 拼参数，且未转义 `%`/`_`，未覆盖百科/编年史/故事场景。
-    -   依赖：PERF-002（可选）。
-    -   实施范围：改用 SQL `JOIN` / 分页或受控分块查询替代全量 `isIn`；转义 `LIKE` 特殊字符；评估并接入百科、事件与故事场景统一检索。
-    -   不包含：未经基准测试不强行全量引入 FTS5。
-    -   验收标准：1,000+ 角色数据集下检索无 SQLite 参数上限错误，含 `%`/`_` 关键词匹配准确。
-    -   测试：扩展 `test/search_page_test.dart` 边界与大数据集测试。
+-   [x] **SEARCH-001：深度搜索可扩展性与边界加固**（已完成：新增 `lib/core/util/sql_like_escape.dart` 严格转义 `LIKE` 通配符 `%`/`_`/`\`；重构 `CharacterDao.searchCharactersDeep` 改为索引化 SQL `JOIN` 消除全表拉取与 SQLite 参数上限，并更新 `LoreDao.searchEntities`；新增 `lib/core/services/global_search_service.dart` 接入 `SearchPage` 统一检索人物、世界百科、编年史与故事场景；通过 `test/search_page_test.dart` 含 1,200+ 角色与通配符边界测试全绿验证）
 -   [ ] **DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环**
     -   目的：消除 `sqlite3_flutter_libs` EOL 长期风险，明确 `Worlds.isLocked` 的实际保护语义。
     -   当前状态：`pubspec.yaml` 中 `sqlite3_flutter_libs` 已标记 `0.6.0+eol`；`local_auth` 被注释后 `isLocked` 仅作 UI 标记无解锁守卫。
@@ -328,7 +321,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体（已完成）
 -   [x] DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重（已完成）
 -   [x] PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移（已完成）
--   [ ] SEARCH-001：深度搜索可扩展性与边界加固
+-   [x] SEARCH-001：深度搜索可扩展性与边界加固（已完成）
 -   [ ] QA-003：强化 CI 质量门禁与跨平台构建验证
 -   [ ] DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环
 -   [ ] UX-005：大数据量性能压测与优化

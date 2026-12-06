@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import '../../../core/util/sql_like_escape.dart';
 import '../app_database.dart';
 import '../tables/characters.dart';
 import '../tables/lore.dart';
@@ -72,17 +73,32 @@ class LoreDao extends DatabaseAccessor<AppDatabase> with _$LoreDaoMixin {
         loreEntities,
       )..where((t) => t.worldId.equals(worldId) & t.name.equals(name))).get();
 
-  Future<List<LoreEntity>> searchEntities(int worldId, String query) {
-    final pattern = '%$query%';
-    return (select(loreEntities)..where(
-          (t) =>
-              t.worldId.equals(worldId) &
-              (t.name.like(pattern) |
-                  t.summary.like(pattern) |
-                  t.content.like(pattern) |
-                  t.tags.like(pattern)),
-        ))
-        .get();
+  Future<List<LoreEntity>> searchEntities(int worldId, String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return [];
+    final pattern = buildContainsLikePattern(trimmed);
+    final rows = await customSelect(
+      '''
+      SELECT * FROM lore_entities
+      WHERE world_id = ?
+        AND (
+          name LIKE ? ESCAPE '\\'
+          OR summary LIKE ? ESCAPE '\\'
+          OR content LIKE ? ESCAPE '\\'
+          OR tags LIKE ? ESCAPE '\\'
+        )
+      ORDER BY name ASC
+      ''',
+      variables: [
+        Variable.withInt(worldId),
+        Variable.withString(pattern),
+        Variable.withString(pattern),
+        Variable.withString(pattern),
+        Variable.withString(pattern),
+      ],
+      readsFrom: {loreEntities},
+    ).get();
+    return rows.map((r) => loreEntities.map(r.data)).toList();
   }
 
   Future<int> createEntity(LoreEntitiesCompanion entry) =>
