@@ -314,14 +314,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   不包含：不擅自引入重型平台插件破坏 Windows 构建。
     -   验收标准：给出依赖迁移可行性验证结果与 `isLocked` 完整交互闭环。
     -   测试：Windows & Android 构建验证与锁定交互单测。
--   [ ] **DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重**
-    -   目的：彻底消除多份项目文档间的版本、测试数、Schema 与重复章节冲突。
-    -   当前状态：`vusiif/project-docs` 的 `PROGRESS.md` 与 `ROADMAP.md` 新于本地；`pubspec.yaml` (`1.8.0+5`)、`installer.iss` (`1.5.0`)、`README.md` (`v2.2.0` 且含重复章节与旧数字)、`STATUS.md` (`210 项测试`)、`CLAUDE.md` (Schema v4) 存在漂移。
-    -   依赖：无（修改版本号前须先获用户确认）。
-    -   实施范围：同步 `project-docs` 新版 `PROGRESS.md` / `ROADMAP.md` 至本地；清理 `README.md` 重复的 `### 11.` 及尾部重复 `6/7/8` 节与过期数字；刷新 `STATUS.md` / `CLAUDE.md`；经确认后统一版本声明。
-    -   不包含：未经用户明确要求不发布 Tag/Release。
-    -   验收标准：所有文档的版本号、Schema 版本、测试数和已完成项彼此一致，无重复章节。
-    -   测试：人工审校与文档引用路径核验。
+-   [x] **DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重**（已完成：统一版本号至 `v2.2.0+6` 覆盖 `pubspec.yaml`、`installer.iss`、`README.md`、`STATUS.md`、`CLAUDE.md`；已从 `vusiif/project-docs` 同步新版 `PROGRESS.md` 与 `ROADMAP.md`；清理 `README.md` 重复章节与过期旧数字）
 -   [ ] **QA-003：强化 CI 质量门禁与跨平台构建验证**
     -   目的：防止格式回归、环境依赖型测试跳过和平台构建破坏合入主干。
     -   当前状态：`.github/workflows/ci.yml` 仅在 Ubuntu 跑 `analyze` + `test`；`test/database_migration_test.dart` 第二条用例依赖本机 `USERPROFILE` 路径。
@@ -340,7 +333,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] REL-001：清理源码仓库中的 `.apk` / `.exe` 二进制产物并规范 Release 发布（已完成，`.git` pack 从 `71.85 MiB` 降至 `1.10 MiB`）
 -   [x] DATA-001：补全世界观回收站的百科层级与关联快照（已完成）
 -   [x] DATA-002：升级 `.ocpkg` 分享包与设定集导出覆盖 Schema v10–v15 实体（已完成）
--   [ ] DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重
+-   [x] DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重（已完成）
 -   [ ] PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移
 -   [ ] SEARCH-001：深度搜索可扩展性与边界加固
 -   [ ] QA-003：强化 CI 质量门禁与跨平台构建验证

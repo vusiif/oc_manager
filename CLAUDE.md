@@ -1,82 +1,21 @@
-# OC Manager — 项目状态
+# OC Manager — Claude Code 项目约定与真实状态
 
-## 技术栈
-- Flutter + Riverpod + drift (SQLite ORM) + go_router
-- 平台：Windows + Android
+> 详细协作规则以 [AGENTS.md](AGENTS.md) 为准，实时待办以 [TODO.md](TODO.md) 为准，最新会话进度以 [STATUS.md](STATUS.md) 为准。若本文档与源码冲突，一律以真实代码和测试为准。
 
-## 已完成功能
+## 当前基准
+- **版本**：`v2.2.0+6`（`pubspec.yaml` / `installer.iss` / `README.md` 已对齐）
+- **技术栈**：Flutter 3.47+ / Dart 3.13+、Riverpod 2.6+、Drift + SQLite（**Schema v15**，26 张表 / 13 个 DAO）、go_router 14.8+
+- **目标平台**：Windows + Android（本地优先、私有沙盒存储）
+- **代码仓库**：`https://github.com/vusiif/oc_manager`
 
-### 基础架构
-- [x] 项目初始化：Riverpod + drift + go_router
-- [x] 数据库 schema v4（自动迁移）
+## 核心模块速览
+- **核心架构**：`lib/core/`（设计系统 `design/`、数据分析 `analytics/`、一致性规则引擎 `consistency/`、出版设定集与 `.ocpkg` v2.0 导出 `export/`、版本快照与 Diff `history/`、图片沙盒 `storage/`、最近访问与模板分享 `services/`）
+- **数据层**：`lib/data/database/`（`app_database.dart`、`tables/`、`daos/`）
+- **状态层**：`lib/providers/`（Riverpod Providers 与事务动作，含 `trash/` 级联回收站处理器）
+- **业务页面**：`lib/features/`（`main_shell.dart`、`world/`、`character/`、`relation/`、`knowledge_network/`、`story/`、`command_palette/`、`template/`、`tag/`、`trash/`、`settings/`）
 
-### 世界观管理
-- [x] CRUD、锁定
-- [x] 世界观详情页（人物列表）
-
-### 人物管理
-- [x] CRUD、收藏、置顶、状态（正式/草稿）
-- [x] 性别字段（男/女/自定义）
-- [x] 详细描述字段（大文本，失焦自动保存）
-- [x] 自定义字段（附加信息）
-- [x] 角色对话框：创建/编辑，含性别选择
-- [x] 角色详情页三段式：基本信息 + 附加字段 + 详细描述 + 标签 + 关系
-
-### 标签系统
-- [x] 创建、选择、删除标签
-- [x] 标签管理页面
-- [x] 人物标签选择器
-
-### 搜索
-- [x] 按名称搜索人物
-
-### 草稿箱
-- [x] 显示草稿状态人物，可转正式/删除
-
-### 回收站
-- [x] 软删除（人物/世界观删除时存入回收站）
-- [x] 恢复、永久删除、清空
-- [x] 删除时间和自动清理倒计时
-
-### 关系图谱
-- [x] 侧栏拖放式画布（从侧栏拖出，在画布上移动）
-- [x] 网格背景
-- [x] 普通关系：直线/弧线，单向单箭头/双向双箭头
-- [x] 同对多关系自动走弧线
-- [x] 自定义关系类型（chip 选择 + 文本输入）
-- [x] 多人关系（groupId 分组）
-- [x] 家谱图（遗传图风格：父母连线→中点分叉到子女）
-- [x] 按性别显示不同形状（男=方形，女=圆形，其他=菱形）
-- [x] 右键/长按菜单：编辑人物、管理关系、移回侧栏
-- [x] 管理关系对话框：实时删除更新
-
-## 未完成功能
-
-### 模板管理（数据表已建好，无 UI）
-- 字段模板保存/套用
-
-### 备份功能（数据表已建好，无 UI）
-- 导出/导入数据库文件
-
-### 设置页面（空目录）
-- 主题切换
-- 配置基本信息包含哪些字段
-- 清理缓存
-
-### 导出图片
-- 关系图导出为图片
-
-## 数据库 Schema 历史
-- v1: 初始表
-- v2: Relations 加 relationGroupId
-- v3: Characters 加 gender
-- v4: Characters 加 description
-
-## Git 仓库
-- GitHub: https://github.com/vusiif/oc_manager
-- 最新提交: 19c8ec4
-
-## 注意事项
-- drift 有个已知 warning：`relationsRefs` 字段重复排序/过滤（不影响功能）
-- 角色详情页编辑后需 invalidate provider 才能刷新
-- 关系图中 InteractiveViewer 会吃掉内部的拖拽手势，所以画布节点用右键/长按菜单而非拖回侧栏
+## 关键工程约定
+1. **单文件瘦身**：保持高内聚低耦合，避免重新堆砌巨型单体 Widget/Service。
+2. **数据安全**：写操作走事务；删除与恢复必须同步维护外键拓扑与关联表；禁止向 Git 提交 `Output/`、`.apk`、`.exe` 或本地 `.db`。
+3. **跨平台体验**：桌面端右键/悬停/快捷键在 Android 窄屏（`< 720px`）必须具备长按或菜单替代入口。
+4. **验证基线**：修改代码后执行 `dart format`、`flutter analyze`（要求 0 issues）和 `flutter test`；修改表结构后执行 `dart run build_runner build --delete-conflicting-outputs` 并补齐迁移测试。

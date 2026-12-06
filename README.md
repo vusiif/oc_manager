@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white&style=flat-square" alt="Dart" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-4CAF50?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v15-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Tests-293%2F293%20Passed-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-297%2F297%20Passed-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(Atomic%20%26%20Isolation)-orange?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
 </p>
@@ -134,81 +134,25 @@
   - 支持创作者一键“忽略”或“标记已解决”，已处理条目不扣减健康分，零源数据污染；
   - 弹窗内置规则启停配置（`_showRuleConfigDialog`），实时勾选/停用 5 大内置规则并动态响应。
 
-### 11. 关系图多命名画布、撤销重做、小地图与矢量导出 (Graph Advanced Canvas · GRAPH-001 ~ GRAPH-005)
-- **多命名画布管理 (Multiple Named Canvases · Schema v12)**：同一世界观支持家谱树、势力图、主角团等多套命名画布，独立保存节点布局排版、缩放比例、视口平移与高级过滤配置；
-- **全命令模式撤销与重做 (`GraphHistoryManager` · Undo/Redo)**：支持节点单移/批量智能排版/增删节点/关系增删改全生命周期原子级回退与恢复，支持 `Ctrl+Z` / `Ctrl+Y` 快捷键，切换画布/世界观自动清理历史；
-- **悬浮全局导览小地图 (`GraphMinimap`)**：等比缩放微缩拓扑、动态计算主视口范围框（Viewport Box）、支持点击/拖拽主视口居中漫游导航、支持小屏折叠展开；
-- **纯 Dart W3C 标准 SVG 矢量图谱导出 (`GraphSvgExporter`)**：零平台依赖生成标准矢量文件，计算包围盒与内边距，多重二次贝塞尔弧线、单向/双向箭头、性别图形、深浅双色背景支持与 XML 防注入转义；AppBar 提供 PNG/SVG 双模式一键导出。
-  - 单项条目直观呈现“触发依据数据”与“官方修复建议”，支持一键路由跳转定位对应实体。
+### 11. 关系图 2.0：多命名画布、撤销重做、智能布局、小地图与矢量导出 (Graph Advanced Canvas · GRAPH-001 ~ GRAPH-005)
+- **多命名画布管理 (Multiple Named Canvases · Schema v12)**：同一世界观支持家谱树、势力图、主角团等多套命名画布，独立保存节点布局排版、缩放比例、视口平移与高级过滤配置，角色与关系实体全局共享；支持克隆画布、重命名与默认画布自动递补；
+- **全命令模式撤销与重做 (`GraphHistoryManager` · Undo/Redo)**：覆盖单节点拖拽、框选多节点批量移动/对齐分布、智能自动排版、增删节点与关系增删改全生命周期原子回退与恢复，支持 `Ctrl+Z` / `Ctrl+Y` 快捷键，切换画布/世界观自动清理历史栈；
+- **BFS 最短路径与智能自动排版 (`RelationPathFinder` & `GraphAutoLayoutEngine`)**：支持任意两角色间最短人脉路径寻径与画布发光高亮，内置环形聚类 / 分层层级 / 紧凑矩阵网格三大排版算法与排版前快照撤销保护；
+- **悬浮全局导览小地图 (`GraphMinimap`)**：等比缩放微缩拓扑、动态投影主视口范围框，支持点击/拖拽居中导航与小屏折叠；
+- **纯 Dart W3C 标准 SVG 矢量图谱导出 (`GraphSvgExporter`)**：零平台依赖生成规范矢量图，支持多重二次贝塞尔弧线、单/双向箭头、性别图形、深浅色主题与 XML 防注入转义，顶栏支持 PNG / SVG 双模式导出。
 
-### 11. 设定版本历史、全字段差异对比与安全恢复 (Revision History & Diff Workbench · HISTORY-001 ~ HISTORY-003)
-- **全量结构化人设快照 (`CharacterSnapshot` · HISTORY-001)**：
-  - 突破单一小传限制，记录基本信息（姓名、性别、年龄、立绘路径）、小传描述、自定义扩展属性键值对（`customFields`）与标签体系（`tags`）；
-  - 采用安全 JSON 序列化，向下兼容旧版纯小传记录；
-  - 支持手动快照、自动保存与回滚前归档来源标识，支持**重要里程碑标记 (⭐)**；
-  - 智能保留策略：历史记录超出上限时，里程碑快照受永久保护防修剪淘汰。
-- **全维度字段与长文本逐行 Diff 引擎 (`CharacterRevisionDiffEngine` & `TextDiffUtil` · HISTORY-002)**：
-  - 基本信息变动：姓名、性别、年龄、立绘新旧值对照；
-  - 扩展属性变动：键值对新增（绿）、删除（红）、修改（橙）；
-  - 标签变动：新增与删除标签 Chips 标注；
-  - 小传文本行级 Diff：基于纯 Dart 最长公共子序列（LCS）实现逐行红绿高亮与代码风格行号显示。
-- **选择性安全恢复与回滚前自动归档 (HISTORY-003 · `RevisionHistoryDialog`)**：
-  - 恢复弹窗支持创作者自由勾选恢复维度（小传/基本信息/自定义字段/标签）；
-  - 恢复前系统自动强制生成当前状态全量安全备份快照，零数据丢失隐患；
-  - 严格限定恢复边界：人物既有的社交关联、亲友关系与画廊相册绝对不被触碰破坏；
-  - 在角色详情页顶栏与小传区域均可一键呼出历史工作台。
+### 12. 设定版本历史、全字段差异对比与安全恢复 (Revision History & Diff Workbench · HISTORY-001 ~ HISTORY-004)
+- **全量结构化快照 (`CharacterSnapshot` / `LoreSnapshot` / `EventSnapshot`)**：
+  - 覆盖角色基本信息、小传、自定义扩展字段、标签，以及世界观百科词条与编年史大事件；
+  - 采用安全 JSON 序列化向下兼容旧版纯文本记录，支持手动/自动/回滚备份来源标识与**重要里程碑标记 (⭐)** 防修剪保护；
+- **全维度字段与长文本逐行 Diff 引擎 (`CharacterRevisionDiffEngine` & `TextDiffUtil`)**：
+  - 清晰标注基本字段、扩展属性键值对与标签增删改，长文本基于 LCS 算法实现逐行红绿高亮；
+- **选择性安全恢复与回滚前自动归档 (`RevisionHistoryDialog`)**：
+  - 自由勾选恢复维度，恢复前强制自动归档当前全量状态，严格保护社交关系与画廊边界不被破坏。
 
-### 12. 关系图高级分析与智能布局 (Advanced Graph Analytics & Layouts)
-- **BFS 最短人脉路径寻径 (`RelationPathFinder`)**：
-  - 基于广度优先搜索 (BFS) 构建图邻接拓扑，严格区分单向与双向关系；
-  - 精确计算任意两角色间的最短人脉穿透跃迁步数并输出完整路径；
-- **三大智能自动排版引擎 (`GraphAutoLayoutEngine`)**：
-  - **环形聚类布局 (Circular)**：度数最高核心人物居中，外围角色自适应辐射环绕；
-  - **分层层级布局 (Hierarchical)**：分析入度拓扑自顶向下分层，适用于派系统领与亲缘家谱；
-  - **紧凑矩阵网格 (Grid)**：自适应矩阵整齐排布，高密度整理大画幅；
-- **坐标快照与一键撤销恢复**：排版前自动创建坐标快照，提供无损撤销与批量持久化；
-- **画布视觉高亮与光晕联动**：
-  - 最短路径连线加粗（3.5px）与品牌色发光光晕渲染，非路径关系边及标签自动降透明度；
-  - 路径角色节点外圈渲染发光光晕，非关联角色以 25% 透明度淡出；
-  - 画布右上角悬浮胶囊状态条实时展示跃迁步数，支持一键点击清除高亮。
-
-### 13. 关系图多命名画布管理 (Multiple Named Canvases · GRAPH-001)
-- **世界观多画布隔离**：同一世界观支持无限创建命名画布（主关系网、核心势力图、亲缘家谱、暗线羁绊等）；
-- **视口与坐标独立持久化**：
-  - 各画布独立保存节点坐标（`x, y`）、视口平移缩放（`viewportX, viewportY, zoomScale`）与过滤状态；
-  - 角色与关系实体全局共享，严禁冗余复制或意外破坏；
-- **全生命周期管理**：
-  - 胶囊下拉选择器一键切换画布，切换时自动平滑持久化旧画布视口与加载目标视口；
-  - 支持创建新画布、重命名、复制当前画布（完整继承节点坐标与视口配置）、设为默认画布；
-  - 级联防灾删除保护：删除画布仅清理该画布内排版坐标，严格保护角色与关系实体安全；默认画布自动推举递补；
-  - 回收站级联保护：世界观软删除与还原完整纳入多画布及其所属节点坐标。
-
-### 14. 关系图命令模式撤销与重做 (Undo & Redo · GRAPH-002)
-- **命令模式全操作覆盖 (`GraphHistoryManager`)**：
-  - **节点拖拽移动**：拖动角色节点放下后自动捕获起始坐标与终点坐标，微小抖动智能过滤；
-  - **智能排版算法**：环形、分层、网格自动排布前自动拍摄全量节点坐标快照，一键撤销恢复手工布局，并支持重做恢复排版；
-  - **画布增删节点**：从侧栏向画布拖入角色、或从画布移回侧栏，撤销/重做无损联动数据库与视图；
-  - **关系创建/编辑/删除**：包括单条关系添加、家谱亲子关系批量创建、关系双向/单向切换、反转方向、修改类型与备注、删除关系，撤销时保留原稳定主键 ID 原子还原；
-- **历史栈安全隔离**：
-  - 切换世界观或切换当前命名画布时，严格自动清空 Undo/Redo 历史栈，彻底杜绝跨画布或跨世界观污染；
-- **双端快捷交互**：
-  - 顶部导航栏提供动态响应式“撤销 / 重做”图标按钮，实时呈现当前可撤销动作名称气泡（Tooltip）与置灰禁用态；
-  - 桌面端全键盘无缝支持：`Ctrl+Z` / `Cmd+Z` 撤销，`Ctrl+Y` / `Ctrl+Shift+Z` / `Cmd+Shift+Z` 重做，智能规避文本输入框焦点冲突。
-
-### 15. 关系图全局导览小地图与 SVG 矢量导出 (Mini-map & SVG Export · GRAPH-005)
-- **悬浮全局导览小地图 (`GraphMinimap`)**：
-  - **微缩全景投影**：实时按主图所有节点的凸包边界（Bounding Box）进行等比缩放渲染，呈现所有角色节点与关系骨架；
-  - **视口范围指示框 (Viewport Box)**：基于主画布逆矩阵动态投影出当前可见屏幕区域，支持深浅色模式与主题色微光渲染；
-  - **双向平滑导航**：支持直接在小地图上单击或拖曳，主画布视口瞬间以目标世界坐标为中心平滑对齐；
-  - **灵活折叠与展开**：支持一键将小地图收折为精致圆角浮动按钮，彻底释放紧凑屏幕或移动端的操作空间；
-- **W3C 标准 SVG 矢量图谱导出 (`GraphSvgExporter`)**：
-  - **纯 Dart 零依赖**：基于数学几何与标准 XML 字符串生成规范标准的矢量文件，零原生平台依赖；
-  - **多重弧线与箭头 Marker**：多条关系连线自适应对称贝塞尔曲线（Q 曲线），有向单向连线绘制精确箭头 marker，双向关系连线平滑展示；
-  - **丰富语义图形**：按性别区分方形（男）、圆形（女）、菱形（其他/未知），已故角色灰色渲染；
-  - **关系药丸气泡**：关系类型自动居中并绘制圆角胶囊背景；
-  - **安全与防护**：内置 XML 实体防注入转义（XSS 防护），全面适配深浅色背景；
-- **双模式导出切换**：
-  - 顶部导航栏提供集成式导出菜单，支持自由选择“导出为高清图片 (PNG)”与“导出为矢量图谱 (SVG)”。
+### 13. 故事创作工坊、效率交互与模板生态 (STORY-001 ~ 005, TPL-001 ~ 002, UX-001 ~ 006)
+- **故事工坊 (`StoryWorkbenchPage` · Schema v15)**：支持按世界观隔离的多作品/分卷/分镜场景管理、POV 视点与登场角色演职统计（Cast Index）、故事线时间一致性检查，以及 HTML / 单文件 Markdown / 分卷分章 Markdown ZIP 剧本导出；
+- **效率与模板体系**：`Ctrl+K` 全局命令面板、`F1` / `Ctrl+/` 全应用快捷键指南、最近访问与固定收藏、纯字段模板 JSON 分享与 5 套官方预设模板、空状态一键体验示例世界观，以及移动端自适应 `Drawer` 抽屉与系统返回键分级回退。
 
 ---
 
@@ -218,7 +162,7 @@
 | :--- | :--- | :--- |
 | **UI 框架** | Flutter 3.x (Stable) | 深度适配 Windows 桌面端，兼顾 Android |
 | **状态管理** | Flutter Riverpod 2.6+ | 声明式响应流与全局依赖解耦 |
-| **数据持久化** | Drift 2.22+ & SQLite3 | 强类型 ORM，支持异步事务、DAO 模块化与安全迁移 (Schema v12) |
+| **数据持久化** | Drift 2.22+ & SQLite3 | 强类型 ORM，支持异步事务、DAO 模块化与安全迁移 (Schema v15) |
 | **路由导航** | GoRouter 14.8+ | 声明式路由（支持深链直达人物详情、编年史等） |
 | **文件归档与互通** | Archive 4.5+ | 纯 Dart 实现的无损 ZIP 压缩与解压引擎（零 C++ 依赖风险） |
 | **系统交互** | FilePicker & ImagePicker | 跨平台文件导出、数据库备份与立绘安全沙盒存储 |
@@ -243,7 +187,7 @@ lib/
 │   ├── storage/                 # 本地资产沙盒与防越界管理 (ImageStorageService)
 │   ├── theme/                   # 全局浅色/深色主题与字体链配置 (AppTheme)
 │   └── util/                    # 调色盘提取器 (PaletteExtractor)、维基链接解析 (WikiLinkParser)
-├── data/database/               # 数据持久层 (Drift Schema v9)
+├── data/database/               # 数据持久层 (Drift Schema v15)
 │   ├── app_database.dart        # Drift SQLite 核心实例与迁移逻辑
 │   ├── daos/                    # 业务数据访问对象 (Character, World, Group, Relation, Timeline, etc.)
 │   └── tables/                  # 数据库表结构定义
@@ -286,7 +230,7 @@ dart run build_runner build --delete-conflicting-outputs
 # 4. 运行静态代码检查（保证 0 issues）
 flutter analyze
 
-# 5. 运行完整自动化测试套件（全量 59 项全部通过）
+# 5. 运行完整自动化测试套件（全量 297 项全部通过）
 flutter test
 
 # 6. 本地 Windows 桌面端调试运行
@@ -306,7 +250,7 @@ flutter build windows --release
 ```powershell
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
 ```
-安装包将生成于 `Output/OCManager_Setup_v1.5.0.exe`（单文件安装包，内含完整依赖与图标配置）。
+安装包将生成于 `Output/OCManager_Setup_v2.2.0.exe`（单文件安装包，内含完整依赖与图标配置；构建产物已加入 `.gitignore`，统一通过 GitHub Releases 分发）。
 
 #### 3. Android Release APK
 ```bash
@@ -316,41 +260,7 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 
 ---
 
-### 6. 世界观百科实体库与全景知识网 (World Lore Encyclopedia & Entities)
-- **通用实体模型架构**：突破单纯“人物卡”局限，将世界观扩展为囊括 **地点 (Location) / 组织阵营 (Faction) / 种族物种 (Race) / 物品道具 (Item) / 魔法能力 (Ability) / 核心概念 (Other)** 六大维度的多态实体库；
-- **结构化专有属性**：采用轻量灵活的 JSON 键值对扩展存储各类专有属性（如：地点气候坐标、组织首领、物品品级、能力消耗等）；
-- **全景百科大厅 (`LoreEncyclopediaPage`)**：
-  - 支持按分类芯片过滤、搜索框全字段即时检索；
-  - 呈现卡片流式网格，支持悬停光晕动效与沙盒封面图自适应渲染；
-  - 提供实体详情全屏弹窗，展示分类徽标、摘要、专有属性、标签与富文本正文；
-- **全网状维基双链打通 (`WikiLinkParser`)**：
-  - 在人物小传及各百科正文中键入 `[[词条名]]`，智能识别并呈现具有分类专属色调与图标的微标胶囊；
-  - 点击即可直达词条详情弹窗穿梭预览，实现真正的网状世界观知识网络。
-
----
-
-### 7. 设定一致性检查器与逻辑体检 (`ConsistencyCheckerEngine`)
-- **纯本地规则引擎**：不依赖外部在线 AI，毫秒级快速扫描整个世界观的核心数据；
-- **五维诊断体系**：
-  1. **时间轴矛盾**：检测出生年份晚于逝世年份、事件发生时间超出角色生卒年区间；
-  2. **关系网矛盾**：检测自我指向自环连线、同一对角色同时标记矛盾关系（如恋人 vs 宿敌）；
-  3. **双向链接断裂**：扫描人设小传与百科正文中引用的 `[[失效对象]]` 并标红；
-  4. **多媒体文件完整性**：检测头像、相册画廊与百科封面在沙盒磁盘上的丢失状态；
-  5. **设定完整度建议**：智能识别无描述无关系的孤岛角色与空词条；
-- **健康指数大盘 (`ConsistencyCheckerDialog`)**：
-  - 动态计算健康指数得分（0~100）并划分自洽级别；
-  - 提供严重度过滤 Chip 条（严重矛盾 / 逻辑警告 / 完善建议）、具体证据切片与一键路由跳转定位。
-
----
-
-### 8. 故事创作工坊、效率交互与模板生态
-- **故事工坊 (`StoryWorkbenchPage`)**：支持按世界观隔离的多作品/分卷/分镜场景管理、POV 视点与登场角色统计、故事线时间一致性检查，以及 HTML/Markdown/ZIP 剧本导出；
-- **关系图谱 2.0 进阶交互**：支持空白处框选（`Shift+拖拽` 或框选模式）、多节点同步平移、6 种对齐/等距分布、关系线发光选中与左下角轻量属性检查面板；
-- **效率与模板体系**：`Ctrl+K` 全局命令面板、`F1` 全应用快捷键指南、最近访问与固定收藏、纯字段模板 JSON 分享与 5 套官方预设模板、以及空状态一键体验示例世界观。
-
----
-
-## 🧪 自动化测试验证 (293 项全绿)
+## 🧪 自动化测试验证 (297 项全绿)
 
 项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据：
 

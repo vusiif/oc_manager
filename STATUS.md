@@ -9,15 +9,21 @@
 
 | 维度 | 当前指标 / 状态 | 说明 |
 | :--- | :--- | :--- |
-| **应用版本** | `v1.8.0+5` | 最新稳定语义版本 |
-| **底层数据库** | Drift SQLite **Schema v15** | 包含地点层级外键 `LoreEntities.parentId`、人物稳定关联 `LoreRelations`、实体相互关系 `LoreEntityRelations`、以及故事作品 `StoryWorks`、分卷章节 `StoryChapters`、场景分镜 `StoryScenes` |
-| **测试套件状态** | **210 / 210 项全部通过 (100%)** | 覆盖百科词条与编年史大事件多维结构化快照、长文本逐行差异对比、选择性字段恢复与自动归档备份、故事分镜与大纲时序倒错智能诊断、回忆/倒叙/闪回自动豁免、角色生卒年死后与出生前出场矛盾检测、亡魂/托梦/前世自动豁免、分镜时间与编年史大事件记录冲突校验、定稿章节空白分镜排查、故事作品与故事线管理、分卷章节大纲与字数统计、场景分镜POV视点/地点/氛围/出场角色群关联与流式工作台、人物出场时序记录与演职榜单统计、人物设定版本快照与里程碑保护策略、多维度与行级差异比对、选择性安全恢复、种族与能力体系、知识网络拓扑、Canvas LOD绘制与视口裁剪、物品装备管理、组织势力外交等 |
+| **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
+| **底层数据库** | Drift SQLite **Schema v15** | 26 张表、13 个 DAO，涵盖世界观、人物/属性/画廊、关系/多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
+| **测试套件状态** | **297 / 297 项全部通过 (100%)** | 57 个测试文件覆盖回收站级联与百科关系恢复、`.ocpkg` v2.0 往返、设定集百科导出、关系图 2.0、一致性规则引擎、知识网络、版本历史、故事工坊与移动布局 |
 | **代码静态分析** | **0 Issues Found** | `flutter analyze` 零错误、零警告 |
-| **系统架构** | Flutter 3.x + Riverpod 2.6 + Drift | 本地优先（Local-First）、沙盒隔离 |
+| **系统架构** | Flutter 3.47+ / Dart 3.13+ + Riverpod 2.6 + Drift | 本地优先（Local-First）、沙盒隔离 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2026-12-06] 阶段 AT：仓库瘦身、数据完整度加固与文档统一 (REL-001, DATA-001, DATA-002, DOC-003)
+- **REL-001**：重写 Git 历史移除 `Output/` 下 5 个历史 `.apk`/`.exe` 二进制产物，`.git` pack 体积由 `71.85 MiB` 缩减至 `1.10 MiB`；`.gitignore` 新增构建产物拦截规则。
+- **DATA-001**：新增 `lib/providers/trash/world_lore_trash_helper.dart`，修复世界观与单人物回收站恢复时丢失 `LoreEntities.parentId` 层级、`LoreRelations` 与 `LoreEntityRelations` 的隐患。
+- **DATA-002**：升级 `.ocpkg` 至 manifest v2.0（新增 `oc_package_v2_importer.dart`），完整支持百科实体与层级/关系、多命名画布与布局、故事工坊作品/章节/分镜导出导入与 ID 重映射；设定集 HTML/Markdown 导出新增可选“世界观百科图鉴”章节。
+- **DOC-003**：从 `vusiif/project-docs` 同步新版 `PROGRESS.md` 与 `ROADMAP.md`，统一全仓库版本号至 `v2.2.0+6`，清理 `README.md` 重复章节与过期数字，刷新 `STATUS.md` 与 `CLAUDE.md`。
 
 ### [2026-11-20] 阶段 AS：全库巨型单体源文件瘦身与高内聚组件化重构 (Codebase Slimming & Modularization)
 - **重构原则与架构安全**：
