@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart';
+import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import 'database_provider.dart';
 import 'trash_provider.dart';
@@ -48,6 +49,7 @@ class CharacterActions {
     String gender = '',
     String? avatarPath,
   }) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
     return _ref
         .read(characterDaoProvider)
         .createCharacter(
@@ -62,6 +64,10 @@ class CharacterActions {
   }
 
   Future<bool> update(Character character) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      character.worldId,
+    );
     return _ref
         .read(characterDaoProvider)
         .updateCharacter(
@@ -85,10 +91,18 @@ class CharacterActions {
     final character = await _ref
         .read(characterDaoProvider)
         .getCharacterById(id);
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      character.worldId,
+    );
     await _ref.read(trashActionsProvider).deleteCharacter(character);
   }
 
   Future<void> toggleFavorite(Character character) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      character.worldId,
+    );
     await _ref
         .read(characterDaoProvider)
         .updatePartial(
@@ -101,6 +115,10 @@ class CharacterActions {
   }
 
   Future<void> togglePin(Character character) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      character.worldId,
+    );
     await _ref
         .read(characterDaoProvider)
         .updatePartial(
@@ -113,6 +131,13 @@ class CharacterActions {
   }
 
   Future<void> updateStatus(int characterId, int newStatus) async {
+    final character = await _ref
+        .read(characterDaoProvider)
+        .getCharacterById(characterId);
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      character.worldId,
+    );
     await _ref
         .read(characterDaoProvider)
         .updatePartial(

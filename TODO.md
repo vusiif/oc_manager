@@ -292,14 +292,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 
 -   [x] **PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移**（已完成：`lib/data/database/app_database.dart` 升至 Schema v16，为全部高频外键列补充 31 个二级索引，新增 `graph_layouts` 画布级部分唯一约束 `idx_graph_layouts_unique_canvas_char` 并在 v15→v16 迁移前自动去重，已重新生成 Drift 代码并通过 `test/database_migration_test.dart` 与 `EXPLAIN QUERY PLAN` 索引命中验证）
 -   [x] **SEARCH-001：深度搜索可扩展性与边界加固**（已完成：新增 `lib/core/util/sql_like_escape.dart` 严格转义 `LIKE` 通配符 `%`/`_`/`\`；重构 `CharacterDao.searchCharactersDeep` 改为索引化 SQL `JOIN` 消除全表拉取与 SQLite 参数上限，并更新 `LoreDao.searchEntities`；新增 `lib/core/services/global_search_service.dart` 接入 `SearchPage` 统一检索人物、世界百科、编年史与故事场景；通过 `test/search_page_test.dart` 含 1,200+ 角色与通配符边界测试全绿验证）
--   [ ] **DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环**
-    -   目的：消除 `sqlite3_flutter_libs` EOL 长期风险，明确 `Worlds.isLocked` 的实际保护语义。
-    -   当前状态：`pubspec.yaml` 中 `sqlite3_flutter_libs` 已标记 `0.6.0+eol`；`local_auth` 被注释后 `isLocked` 仅作 UI 标记无解锁守卫。
-    -   依赖：无。
-    -   实施范围：调研并验证 `drift_flutter` / 官方新版 SQLite 原生资产替代方案在 Windows & Android 的兼容性；明确 `isLocked` 为本地密码/PIN 守卫或只读防误改锁并补齐交互闭环。
-    -   不包含：不擅自引入重型平台插件破坏 Windows 构建。
-    -   验收标准：给出依赖迁移可行性验证结果与 `isLocked` 完整交互闭环。
-    -   测试：Windows & Android 构建验证与锁定交互单测。
+-   [x] **DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环**（已完成：移除已标记 EOL 的 `sqlite3_flutter_libs` 依赖，直连 `sqlite3: ^3.0.0` 通过 Dart Native Assets 打包并通过本地测试验证；新增 `lib/core/services/world_lock_guard.dart` 落实 `Worlds.isLocked` 只读防误改保护锁，覆盖 `WorldActions`、`CharacterActions` 与 `WorldDetailPage` 顶部锁定提示条及一键解锁，通过 `test/world_lock_guard_test.dart` 2/2 验证）
 -   [x] **DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重**（已完成：统一版本号至 `v2.2.0+6` 覆盖 `pubspec.yaml`、`installer.iss`、`README.md`、`STATUS.md`、`CLAUDE.md`；已从 `vusiif/project-docs` 同步新版 `PROGRESS.md` 与 `ROADMAP.md`；清理 `README.md` 重复章节与过期旧数字）
 -   [x] **QA-003：强化 CI 质量门禁与跨平台构建验证**（已完成：`.github/workflows/ci.yml` 新增 `dart format --output=none --set-exit-if-changed lib test` 门禁以及 `build_windows` / `build_android` 发布构建 job；`test/database_migration_test.dart` 已消除 `USERPROFILE` 宿主路径依赖，替换为确定性 v1→v16 全路径夹具迁移测试并通过 3/3 验证）
 
@@ -316,7 +309,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移（已完成）
 -   [x] SEARCH-001：深度搜索可扩展性与边界加固（已完成）
 -   [x] QA-003：强化 CI 质量门禁与跨平台构建验证（已完成）
--   [ ] DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环
+-   [x] DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环（已完成）
 -   [ ] UX-005：大数据量性能压测与优化
 -   [ ] UX-007：无障碍与可读性改造
 -   [x] DOC-001：同步项目文档状态（基础对齐已完成，剩余漂移与去重并入 DOC-003）

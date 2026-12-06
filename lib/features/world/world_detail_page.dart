@@ -118,20 +118,45 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: widget.selectedGroupId != null
-          ? _buildGroupCharacters(context, filteredCharactersAsync)
-          : _buildAllCharactersWithViewMode(
-              context,
-              charactersAsync,
-              allCharacters,
-              allGroups,
-            ),
+      body: Column(
+        children: [
+          if (worldAsync.valueOrNull?.isLocked == true)
+            _buildLockedBanner(context, worldAsync.valueOrNull!),
+          Expanded(
+            child: widget.selectedGroupId != null
+                ? _buildGroupCharacters(context, filteredCharactersAsync)
+                : _buildAllCharactersWithViewMode(
+                    context,
+                    charactersAsync,
+                    allCharacters,
+                    allGroups,
+                  ),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.brand,
-        foregroundColor: Colors.white,
-        onPressed: () => _showCreateDialog(context),
-        icon: const Icon(Icons.add),
-        label: const Text('新建人物'),
+        backgroundColor: worldAsync.valueOrNull?.isLocked == true
+            ? Theme.of(context).colorScheme.surfaceContainerHighest
+            : AppColors.brand,
+        foregroundColor: worldAsync.valueOrNull?.isLocked == true
+            ? Theme.of(context).colorScheme.onSurfaceVariant
+            : Colors.white,
+        onPressed: () {
+          final currentWorld = worldAsync.valueOrNull;
+          if (currentWorld != null && currentWorld.isLocked) {
+            _showLockedHint(context, currentWorld);
+            return;
+          }
+          _showCreateDialog(context);
+        },
+        icon: Icon(
+          worldAsync.valueOrNull?.isLocked == true
+              ? Icons.lock_outline_rounded
+              : Icons.add,
+        ),
+        label: Text(
+          worldAsync.valueOrNull?.isLocked == true ? '已只读锁定' : '新建人物',
+        ),
       ),
     );
   }
@@ -151,6 +176,14 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
         ],
         _menuItem('analytics', Icons.insights_rounded, '全景数据大盘'),
         _menuItem('consistency', Icons.fact_check_outlined, '设定一致性检查器'),
+        const PopupMenuDivider(),
+        _menuItem(
+          'toggle_lock',
+          world?.isLocked == true
+              ? Icons.lock_open_rounded
+              : Icons.lock_outline_rounded,
+          world?.isLocked == true ? '解锁世界观（恢复编辑）' : '锁定世界观（只读防误改）',
+        ),
         const PopupMenuDivider(),
         _menuItem('booklet', Icons.menu_book_rounded, '生成世界设定集 (Booklet)'),
         _menuItem('export_ocpkg', Icons.archive_outlined, '导出数据分享包 (.ocpkg)'),
@@ -198,6 +231,10 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
           worldId: widget.worldId,
           worldName: world?.name ?? '世界观',
         );
+      case 'toggle_lock':
+        if (world != null) {
+          _toggleWorldLock(context, world);
+        }
       case 'booklet':
         if (world != null) BookletExportDialog.show(context, world);
       case 'export_ocpkg':
@@ -207,6 +244,63 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
           OcPackageImportDialog.show(context, targetWorldId: world.id);
         }
     }
+  }
+
+  Widget _buildLockedBanner(BuildContext context, World world) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.amber.withValues(alpha: 0.14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            Icon(
+              Icons.lock_outline_rounded,
+              size: 18,
+              color: Colors.amber.shade800,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '当前世界观已开启只读防误改锁定，编辑与删除操作已被保护拦截。',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => _toggleWorldLock(context, world),
+              icon: const Icon(Icons.lock_open_rounded, size: 16),
+              label: const Text('一键解锁'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showLockedHint(BuildContext context, World world) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('世界观「${world.name}」已开启只读锁定，请先解锁后再编辑。'),
+        action: SnackBarAction(
+          label: '立即解锁',
+          onPressed: () => _toggleWorldLock(context, world),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleWorldLock(BuildContext context, World world) async {
+    final nextLocked = await ref
+        .read(worldActionsProvider)
+        .toggleLock(world.id);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(nextLocked ? '已开启只读防误改锁定' : '已解除只读锁定，恢复正常编辑')),
+    );
   }
 
   Widget _buildAllCharactersWithViewMode(
