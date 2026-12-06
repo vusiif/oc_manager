@@ -10,20 +10,25 @@
 | 维度 | 当前指标 / 状态 | 说明 |
 | :--- | :--- | :--- |
 | **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
-| **底层数据库** | Drift SQLite **Schema v15** | 26 张表、13 个 DAO，涵盖世界观、人物/属性/画廊、关系/多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **297 / 297 项全部通过 (100%)** | 57 个测试文件覆盖回收站级联与百科关系恢复、`.ocpkg` v2.0 往返、设定集百科导出、关系图 2.0、一致性规则引擎、知识网络、版本历史、故事工坊与移动布局 |
-| **代码静态分析** | **0 Issues Found** | `flutter analyze` 零错误、零警告 |
-| **系统架构** | Flutter 3.47+ / Dart 3.13+ + Riverpod 2.6 + Drift | 本地优先（Local-First）、沙盒隔离 |
+| **底层数据库** | Drift SQLite **Schema v16** | 26 张表、13 个 DAO、31 个高频外键索引与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
+| **测试套件状态** | **310 / 310 项全部通过 (100%)** | 60 个测试文件覆盖回收站级联与百科关系恢复、`.ocpkg` v2.0 往返、设定集百科导出、Schema v1/v6/v15→v16 确定性迁移、SQL JOIN 深度与统一检索、只读世界观锁、千级数据压测虚拟化与无障碍语义 |
+| **代码静态分析** | **0 Issues Found** | `dart format`（319 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **系统架构** | Flutter 3.47+ / Dart 3.13+ + Riverpod 2.6 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
 
-### [2026-12-06] 阶段 AT：仓库瘦身、数据完整度加固与文档统一 (REL-001, DATA-001, DATA-002, DOC-003)
+### [2026-12-06] 阶段 AT：全量架构加固与 TODO Next 阶段全面闭环 (REL-001, DATA-001~002, DOC-003, PERF-002, SEARCH-001, QA-003, DEP-001, UX-005, UX-007)
 - **REL-001**：重写 Git 历史移除 `Output/` 下 5 个历史 `.apk`/`.exe` 二进制产物，`.git` pack 体积由 `71.85 MiB` 缩减至 `1.10 MiB`；`.gitignore` 新增构建产物拦截规则。
 - **DATA-001**：新增 `lib/providers/trash/world_lore_trash_helper.dart`，修复世界观与单人物回收站恢复时丢失 `LoreEntities.parentId` 层级、`LoreRelations` 与 `LoreEntityRelations` 的隐患。
 - **DATA-002**：升级 `.ocpkg` 至 manifest v2.0（新增 `oc_package_v2_importer.dart`），完整支持百科实体与层级/关系、多命名画布与布局、故事工坊作品/章节/分镜导出导入与 ID 重映射；设定集 HTML/Markdown 导出新增可选“世界观百科图鉴”章节。
 - **DOC-003**：从 `vusiif/project-docs` 同步新版 `PROGRESS.md` 与 `ROADMAP.md`，统一全仓库版本号至 `v2.2.0+6`，清理 `README.md` 重复章节与过期数字，刷新 `STATUS.md` 与 `CLAUDE.md`。
+- **PERF-002**：数据库升至 Schema v16，补充 31 个高频外键二级索引及 `graph_layouts` 画布级部分唯一约束，v15→v16 自动去重并通过 `EXPLAIN QUERY PLAN` 验证。
+- **SEARCH-001**：重构 `CharacterDao.searchCharactersDeep` 为索引化 SQL `JOIN` 消除全表拉取与参数上限，`LIKE` 通配符严格转义，新增 `GlobalSearchService` 接入 `SearchPage` 统一检索人物/百科/编年史/故事场景。
+- **QA-003**：`.github/workflows/ci.yml` 新增 `dart format` 门禁及 Windows/Android 发布构建 job，迁移测试消除宿主 `USERPROFILE` 依赖改为确定性 v1→v16 夹具测试。
+- **DEP-001**：移除已 EOL 的 `sqlite3_flutter_libs` 直连 `sqlite3: ^3.0.0`；新增 `WorldLockGuard` 与 `WorldDetailPage` 只读锁定提示条及一键解锁闭环。
+- **UX-005 & UX-007**：`WorldDetailPage` 卡片流虚拟化、`WorldTableView` 50 条分页、千级数据压测基准（`test/large_dataset_performance_test.dart`）；核心组件与搜索页补充 `Semantics`、焦点轮廓与 2.0x 大字号防溢出（`test/accessibility_test.dart`）。
 
 ### [2026-11-20] 阶段 AS：全库巨型单体源文件瘦身与高内聚组件化重构 (Codebase Slimming & Modularization)
 - **重构原则与架构安全**：

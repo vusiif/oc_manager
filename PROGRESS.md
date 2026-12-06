@@ -10,11 +10,11 @@
 ---
 
 ## 阶段性成果概览 (Milestones & Quality Bar)
-- **数据库架构与迁移保障**：Drift ORM 统一 Schema v15，`safeAddColumn` 与 `safeCreateTable` 具备双模式列名比对 (`name` 与 `$name`) 及异常吸收，已验证从 v6 到 v15 跨越式迁移幂等无崩溃。
+- **数据库架构与迁移保障**：Drift ORM 统一 Schema v16（含 31 个高频外键索引与画布级布局唯一约束），`safeAddColumn` 与 `safeCreateTable` 具备双模式列名比对 (`name` 与 `$name`) 及异常吸收，已验证 v1 / v6 / v15 到 v16 全路径迁移幂等无崩溃。
 - **无限动态画布与手势互斥锁**：关系图谱解除物理视口限制（`constrained: false`），引入 `_isNodeInteracting` 手势互斥锁彻底解决平移抢夺；三级 LOD (`full`, `medium`, `overview`) 全部支持桌面右键与触屏长按，平移缩放无边界限制。
-- **全工程单文件行数合规**：严格执行全项目单文件 `<= 585 行` 红线，解耦提炼 `RelationConnectionHelper.handleRelationTap`、`PackageInspectionService`、`CommandPaletteService._runWithWorld`，超行隐患完全根治。
-- **资源安全与无泄漏生命周期**：全工程所有弹窗局部 `TextEditingController` 及监听器全部接入 `.then((_) => ctrl.dispose())`，杜绝内存泄漏。
-- **自动化测试套件**：全量 **293 项测试用例全部 100% 绿色通过**，`flutter analyze` 保持 **0 issues**。
+- **全工程单文件行数合规**：严格执行模块化拆分，保持高内聚低耦合；核心列表已全面虚拟化/分页。
+- **资源安全与无泄漏生命周期**：移除已 EOL 的 `sqlite3_flutter_libs` 直连 `sqlite3` 3.x；补齐世界观只读防误改锁与回收站/导出包全量百科与故事线覆盖。
+- **自动化测试套件**：全量 **310 项测试用例（60 个测试文件）全部 100% 绿色通过**，`dart format` 0 变更，`flutter analyze` 保持 **0 issues**。
 
 ### 关系图谱 2.0、效率体验与多端适配 (最新进度)
 - [x] **Milanote 角色卡片节点 & Obsidian Canvas 检查器**：接入 `OcAvatar` 真实头像与磨砂姓名胶囊；支持点击连线/标签激活发光高亮与左下角属性检查面板；

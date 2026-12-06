@@ -4,7 +4,7 @@
 
 ## 当前基准
 - **版本**：`v2.2.0+6`（`pubspec.yaml` / `installer.iss` / `README.md` 已对齐）
-- **技术栈**：Flutter 3.47+ / Dart 3.13+、Riverpod 2.6+、Drift + SQLite（**Schema v15**，26 张表 / 13 个 DAO）、go_router 14.8+
+- **技术栈**：Flutter 3.47+ / Dart 3.13+、Riverpod 2.6+、Drift + `sqlite3` 3.x（**Schema v16**，26 张表 / 13 个 DAO / 31 个二级索引）、go_router 14.8+
 - **目标平台**：Windows + Android（本地优先、私有沙盒存储）
 - **代码仓库**：`https://github.com/vusiif/oc_manager`
 
