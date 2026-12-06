@@ -4,6 +4,17 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 
+class _SimulatedV1User extends QueryExecutorUser {
+  @override
+  final int schemaVersion = 1;
+
+  @override
+  Future<void> beforeOpen(
+    QueryExecutor executor,
+    OpeningDetails details,
+  ) async {}
+}
+
 class _SimulatedV6User extends QueryExecutorUser {
   @override
   final int schemaVersion = 6;
@@ -92,40 +103,71 @@ void main() {
   });
 
   test(
-    'Migration succeeds on real user database copy without errors',
+    'QA-003: Deterministic full-path migration from v1 fixture to v16 preserves legacy world, character, and relation rows',
     () async {
-      final userProfile = Platform.environment['USERPROFILE'];
-      if (userProfile == null) return;
-      final userDbFile = File('$userProfile/Documents/oc_manager.db');
-      if (!await userDbFile.exists()) return;
-
       final tempDir = await Directory.systemTemp.createTemp(
-        'user_db_migration_',
+        'v1_to_v16_migration_',
       );
-      final copyFile = File('${tempDir.path}/test_copy.db');
-      await userDbFile.copy(copyFile.path);
+      final dbFile = File('${tempDir.path}/legacy_v1.db');
 
-      final appDb = AppDatabase.forTesting(NativeDatabase(copyFile));
+      // Construct a self-contained v1 SQLite database fixture (zero host env dependency)
+      final rawDb = NativeDatabase(dbFile);
+      await rawDb.ensureOpen(_SimulatedV1User());
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+      await rawDb.runCustom(
+        'CREATE TABLE worlds (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT, is_locked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);',
+      );
+      await rawDb.runCustom(
+        'CREATE TABLE characters (id INTEGER PRIMARY KEY AUTOINCREMENT, world_id INTEGER NOT NULL, name TEXT NOT NULL, avatar_path TEXT, status INTEGER NOT NULL DEFAULT 0, is_favorite INTEGER NOT NULL DEFAULT 0, is_pinned INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);',
+      );
+      await rawDb.runCustom(
+        'CREATE TABLE relations (id INTEGER PRIMARY KEY AUTOINCREMENT, from_character_id INTEGER NOT NULL, to_character_id INTEGER NOT NULL, relation_type TEXT NOT NULL, is_bidirectional INTEGER NOT NULL DEFAULT 1, note TEXT);',
+      );
+      await rawDb.runCustom(
+        'CREATE TABLE graph_layouts (id INTEGER PRIMARY KEY AUTOINCREMENT, world_id INTEGER NOT NULL, character_id INTEGER NOT NULL, x REAL NOT NULL DEFAULT 0, y REAL NOT NULL DEFAULT 0);',
+      );
+
+      await rawDb.runInsert(
+        'INSERT INTO worlds (id, name, description, is_locked, created_at, updated_at) VALUES (1, ?, ?, 0, ?, ?);',
+        ['远古v1世界', '历史迁移夹具', nowSec, nowSec],
+      );
+      await rawDb.runInsert(
+        'INSERT INTO characters (id, world_id, name, status, is_favorite, is_pinned, created_at, updated_at) VALUES (1, 1, ?, 0, 1, 0, ?, ?);',
+        ['初代主角', nowSec, nowSec],
+      );
+      await rawDb.runInsert(
+        'INSERT INTO characters (id, world_id, name, status, is_favorite, is_pinned, created_at, updated_at) VALUES (2, 1, ?, 0, 0, 0, ?, ?);',
+        ['初代宿敌', nowSec, nowSec],
+      );
+      await rawDb.runInsert(
+        'INSERT INTO relations (from_character_id, to_character_id, relation_type, is_bidirectional, note) VALUES (1, 2, ?, 1, ?);',
+        ['宿敌', 'v1遗留羁绊'],
+      );
+      await rawDb.close();
+
+      // Open with current AppDatabase (v16) and verify full v1 -> v16 migration
+      final appDb = AppDatabase.forTesting(NativeDatabase(dbFile));
       final versionResult = await appDb
           .customSelect('PRAGMA user_version;')
           .getSingle();
-      final newVersion = versionResult.data.values.first;
+      expect(versionResult.data.values.first, 16);
 
-      expect(newVersion, 16);
+      final worlds = await appDb.worldDao.getAllWorlds();
+      expect(worlds.length, 1);
+      expect(worlds.first.name, '远古v1世界');
 
-      // Verify all tables exist
-      final tablesResult = await appDb
-          .customSelect("SELECT name FROM sqlite_master WHERE type='table';")
-          .get();
-      final tableNames = tablesResult
-          .map((r) => r.data['name'] as String)
-          .toSet();
-      expect(tableNames.contains('worlds'), isTrue);
-      expect(tableNames.contains('characters'), isTrue);
-      expect(tableNames.contains('lore_entities'), isTrue);
-      expect(tableNames.contains('story_works'), isTrue);
-      expect(tableNames.contains('story_chapters'), isTrue);
-      expect(tableNames.contains('story_scenes'), isTrue);
+      final chars = await appDb.characterDao.getCharactersByWorld(1);
+      expect(chars.length, 2);
+      expect(chars.first.gender, '');
+      expect(chars.first.description, '');
+
+      final rels = await appDb.relationDao.getRelationsByWorld(1);
+      expect(rels.length, 1);
+      expect(rels.first.relationType, '宿敌');
+      expect(rels.first.relationGroupId, isNull);
+
+      expect(await appDb.checkIntegrity(), isTrue);
 
       await appDb.close();
       if (await tempDir.exists()) {

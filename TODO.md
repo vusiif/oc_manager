@@ -301,14 +301,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   验收标准：给出依赖迁移可行性验证结果与 `isLocked` 完整交互闭环。
     -   测试：Windows & Android 构建验证与锁定交互单测。
 -   [x] **DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重**（已完成：统一版本号至 `v2.2.0+6` 覆盖 `pubspec.yaml`、`installer.iss`、`README.md`、`STATUS.md`、`CLAUDE.md`；已从 `vusiif/project-docs` 同步新版 `PROGRESS.md` 与 `ROADMAP.md`；清理 `README.md` 重复章节与过期旧数字）
--   [ ] **QA-003：强化 CI 质量门禁与跨平台构建验证**
-    -   目的：防止格式回归、环境依赖型测试跳过和平台构建破坏合入主干。
-    -   当前状态：`.github/workflows/ci.yml` 仅在 Ubuntu 跑 `analyze` + `test`；`test/database_migration_test.dart` 第二条用例依赖本机 `USERPROFILE` 路径。
-    -   依赖：REL-001。
-    -   实施范围：CI 增加 `dart format --output=none --set-exit-if-changed .`；将迁移测试中的样例旧库改为仓库内脱敏夹具或代码生成，不依赖宿主用户目录；评估新增 Windows/Android 构建 workflow（或 tag 触发发布 workflow）。
-    -   不包含：不在 CI 中提交真实用户数据库。
-    -   验收标准：CI 在干净环境全绿且所有迁移测试真实执行不静默跳过。
-    -   测试：本地验证 `dart format`、`flutter analyze`、`flutter test` 与 workflow 语法核查。
+-   [x] **QA-003：强化 CI 质量门禁与跨平台构建验证**（已完成：`.github/workflows/ci.yml` 新增 `dart format --output=none --set-exit-if-changed lib test` 门禁以及 `build_windows` / `build_android` 发布构建 job；`test/database_migration_test.dart` 已消除 `USERPROFILE` 宿主路径依赖，替换为确定性 v1→v16 全路径夹具迁移测试并通过 3/3 验证）
 
 ------------------------------------------------------------------------
 
@@ -322,7 +315,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] DOC-003：全仓库版本号对齐、`project-docs` 同步与文档去重（已完成）
 -   [x] PERF-002：数据库二级索引、唯一约束与 Schema v16 迁移（已完成）
 -   [x] SEARCH-001：深度搜索可扩展性与边界加固（已完成）
--   [ ] QA-003：强化 CI 质量门禁与跨平台构建验证
+-   [x] QA-003：强化 CI 质量门禁与跨平台构建验证（已完成）
 -   [ ] DEP-001：EOL 依赖迁移评估与世界观锁定能力闭环
 -   [ ] UX-005：大数据量性能压测与优化
 -   [ ] UX-007：无障碍与可读性改造
