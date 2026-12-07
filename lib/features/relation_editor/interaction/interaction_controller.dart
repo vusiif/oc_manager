@@ -59,6 +59,7 @@ class InteractionController {
   bool _isSpacePressed = false;
   bool _isShiftPressed = false;
 
+  SceneGeometry? _cachedBaseGeometry;
   SceneGeometry? _cachedGeometry;
   GraphDocument? _cachedDoc;
   Map<int, Offset>? _cachedOverrides;
@@ -79,7 +80,8 @@ class InteractionController {
   bool get isInteracting =>
       renderNotifier.value.transient.kind != EditorInteractionKind.idle;
 
-  /// Returns cached [SceneGeometry] matching current document & overrides.
+  /// Returns cached [SceneGeometry] matching current document & overrides,
+  /// using incremental node updates during active drags.
   SceneGeometry getSceneGeometry() {
     final state = renderNotifier.value;
     if (_cachedGeometry != null &&
@@ -89,12 +91,27 @@ class InteractionController {
         _cachedViewMode == state.session.nodeViewMode) {
       return _cachedGeometry!;
     }
-    final built = SceneGeometryBuilder.build(
-      document: state.document,
-      positionOverrides: state.transient.nodePositionOverrides,
-      selectedNodeIds: state.session.selectedNodeIds,
-      nodeViewMode: state.session.nodeViewMode,
-    );
+
+    if (_cachedBaseGeometry == null ||
+        !identical(_cachedDoc, state.document) ||
+        !setEquals(_cachedSelectedNodes, state.session.selectedNodeIds) ||
+        _cachedViewMode != state.session.nodeViewMode) {
+      _cachedBaseGeometry = SceneGeometryBuilder.build(
+        document: state.document,
+        selectedNodeIds: state.session.selectedNodeIds,
+        nodeViewMode: state.session.nodeViewMode,
+      );
+    }
+
+    final built = state.transient.nodePositionOverrides.isEmpty
+        ? _cachedBaseGeometry!
+        : SceneGeometryBuilder.updateMovedNodes(
+            base: _cachedBaseGeometry!,
+            document: state.document,
+            positionOverrides: state.transient.nodePositionOverrides,
+            selectedNodeIds: state.session.selectedNodeIds,
+            nodeViewMode: state.session.nodeViewMode,
+          );
     _cachedGeometry = built;
     _cachedDoc = state.document;
     _cachedOverrides = state.transient.nodePositionOverrides;

@@ -26,6 +26,14 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onOpenFamilyDialog;
   final VoidCallback onFitAll;
   final VoidCallback onFitSelection;
+  final VoidCallback onCreateCanvas;
+  final VoidCallback onDuplicateCanvas;
+  final VoidCallback onRenameCanvas;
+  final VoidCallback onSetDefaultCanvas;
+  final ValueChanged<int> onDeleteCanvas;
+  final VoidCallback onOpenAutoLayout;
+  final VoidCallback onOpenPathFinder;
+  final VoidCallback onOpenExport;
 
   const EditorTopBar({
     super.key,
@@ -47,6 +55,14 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onOpenFamilyDialog,
     required this.onFitAll,
     required this.onFitSelection,
+    required this.onCreateCanvas,
+    required this.onDuplicateCanvas,
+    required this.onRenameCanvas,
+    required this.onSetDefaultCanvas,
+    required this.onDeleteCanvas,
+    required this.onOpenAutoLayout,
+    required this.onOpenPathFinder,
+    required this.onOpenExport,
   });
 
   @override
@@ -92,9 +108,15 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
               ],
               _CanvasSwitcherChip(
                 canvasesNotifier: canvasesNotifier,
-                activeCanvasId: activeCanvasId,
+                activeCanvasId: doc.canvasId,
                 fallbackCanvasName: doc.canvasName,
+                isReadOnly: doc.isWorldLocked,
                 onSwitchCanvas: onSwitchCanvas,
+                onCreateCanvas: onCreateCanvas,
+                onDuplicateCanvas: onDuplicateCanvas,
+                onRenameCanvas: onRenameCanvas,
+                onSetDefaultCanvas: onSetDefaultCanvas,
+                onDeleteCanvas: onDeleteCanvas,
               ),
               if (doc.isWorldLocked) ...[
                 const SizedBox(width: AppSpacing.xs),
@@ -200,6 +222,12 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
                 switch (action) {
                   case 'family':
                     onOpenFamilyDialog();
+                  case 'auto_layout':
+                    onOpenAutoLayout();
+                  case 'path_finder':
+                    onOpenPathFinder();
+                  case 'export':
+                    onOpenExport();
                   case 'fit_all':
                     onFitAll();
                   case 'fit_sel':
@@ -225,6 +253,39 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
                       title: Text('添加家谱关系'),
                     ),
                   ),
+                if (!doc.isWorldLocked && doc.nodes.length >= 2)
+                  const PopupMenuItem<String>(
+                    value: 'auto_layout',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.auto_awesome_mosaic_outlined,
+                        size: 18,
+                      ),
+                      title: Text('自动布局预览'),
+                    ),
+                  ),
+                if (doc.allCharacters.length >= 2)
+                  const PopupMenuItem<String>(
+                    value: 'path_finder',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.route_outlined, size: 18),
+                      title: Text('人脉寻径分析'),
+                    ),
+                  ),
+                const PopupMenuItem<String>(
+                  value: 'export',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.download_outlined, size: 18),
+                    title: Text('导出 PNG / SVG'),
+                  ),
+                ),
+                const PopupMenuDivider(),
                 const PopupMenuItem<String>(
                   value: 'fit_all',
                   child: ListTile(
@@ -288,13 +349,25 @@ class _CanvasSwitcherChip extends StatelessWidget {
   final ValueNotifier<List<GraphCanvas>> canvasesNotifier;
   final int activeCanvasId;
   final String fallbackCanvasName;
+  final bool isReadOnly;
   final ValueChanged<int> onSwitchCanvas;
+  final VoidCallback onCreateCanvas;
+  final VoidCallback onDuplicateCanvas;
+  final VoidCallback onRenameCanvas;
+  final VoidCallback onSetDefaultCanvas;
+  final ValueChanged<int> onDeleteCanvas;
 
   const _CanvasSwitcherChip({
     required this.canvasesNotifier,
     required this.activeCanvasId,
     required this.fallbackCanvasName,
+    required this.isReadOnly,
     required this.onSwitchCanvas,
+    required this.onCreateCanvas,
+    required this.onDuplicateCanvas,
+    required this.onRenameCanvas,
+    required this.onSetDefaultCanvas,
+    required this.onDeleteCanvas,
   });
 
   @override
@@ -303,18 +376,38 @@ class _CanvasSwitcherChip extends StatelessWidget {
     return ValueListenableBuilder<List<GraphCanvas>>(
       valueListenable: canvasesNotifier,
       builder: (context, canvases, _) {
-        final activeName =
-            canvases.where((c) => c.id == activeCanvasId).firstOrNull?.name ??
-            fallbackCanvasName;
+        final activeCanvas = canvases
+            .where((c) => c.id == activeCanvasId)
+            .firstOrNull;
+        final activeName = activeCanvas?.name ?? fallbackCanvasName;
 
-        return PopupMenuButton<int>(
-          tooltip: '切换画布',
-          enabled: canvases.length > 1,
-          onSelected: onSwitchCanvas,
+        return PopupMenuButton<String>(
+          tooltip: '画布管理与切换',
+          onSelected: (value) {
+            if (value.startsWith('switch:')) {
+              final id = int.tryParse(value.substring('switch:'.length));
+              if (id != null) onSwitchCanvas(id);
+              return;
+            }
+            switch (value) {
+              case 'create':
+                onCreateCanvas();
+              case 'duplicate':
+                onDuplicateCanvas();
+              case 'rename':
+                onRenameCanvas();
+              case 'set_default':
+                onSetDefaultCanvas();
+              case 'delete':
+                if (activeCanvas != null) {
+                  onDeleteCanvas(activeCanvas.id);
+                }
+            }
+          },
           itemBuilder: (context) => [
             for (final canvas in canvases)
-              PopupMenuItem<int>(
-                value: canvas.id,
+              PopupMenuItem<String>(
+                value: 'switch:${canvas.id}',
                 child: Row(
                   children: [
                     Icon(
@@ -330,9 +423,75 @@ class _CanvasSwitcherChip extends StatelessWidget {
                     Expanded(
                       child: Text(canvas.name, overflow: TextOverflow.ellipsis),
                     ),
+                    if (canvas.isDefault)
+                      Text(
+                        '默认',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: AppColors.brand,
+                        ),
+                      ),
                   ],
                 ),
               ),
+            if (!isReadOnly) ...[
+              if (canvases.isNotEmpty) const PopupMenuDivider(),
+              const PopupMenuItem<String>(
+                value: 'create',
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.add_box_outlined, size: 18),
+                  title: Text('新建画布'),
+                ),
+              ),
+              if (activeCanvas != null) ...[
+                const PopupMenuItem<String>(
+                  value: 'duplicate',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.copy_outlined, size: 18),
+                    title: Text('复制当前画布'),
+                  ),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'rename',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.edit_outlined, size: 18),
+                    title: Text('重命名当前画布'),
+                  ),
+                ),
+                if (!activeCanvas.isDefault)
+                  const PopupMenuItem<String>(
+                    value: 'set_default',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.star_outline, size: 18),
+                      title: Text('设为默认画布'),
+                    ),
+                  ),
+                if (canvases.length > 1)
+                  const PopupMenuItem<String>(
+                    value: 'delete',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: AppColors.danger,
+                      ),
+                      title: Text(
+                        '删除当前画布',
+                        style: TextStyle(color: AppColors.danger),
+                      ),
+                    ),
+                  ),
+              ],
+            ],
           ],
           child: Container(
             constraints: const BoxConstraints(maxWidth: 160),
@@ -361,10 +520,8 @@ class _CanvasSwitcherChip extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (canvases.length > 1) ...[
-                  const SizedBox(width: 2),
-                  const Icon(Icons.arrow_drop_down, size: 16),
-                ],
+                const SizedBox(width: 2),
+                const Icon(Icons.arrow_drop_down, size: 16),
               ],
             ),
           ),

@@ -142,6 +142,62 @@ class _FaultyGraphRepository implements GraphRepository {
     relationType: relationType,
     note: note,
   );
+
+  @override
+  Future<GraphCanvas> createCanvas({
+    required int worldId,
+    required String name,
+    String? description,
+  }) => inner.createCanvas(
+    worldId: worldId,
+    name: name,
+    description: description,
+  );
+
+  @override
+  Future<GraphCanvas> duplicateCanvas({
+    required int worldId,
+    required int sourceCanvasId,
+    required String newName,
+  }) => inner.duplicateCanvas(
+    worldId: worldId,
+    sourceCanvasId: sourceCanvasId,
+    newName: newName,
+  );
+
+  @override
+  Future<void> renameCanvas({
+    required int worldId,
+    required int canvasId,
+    required String newName,
+    String? description,
+  }) => inner.renameCanvas(
+    worldId: worldId,
+    canvasId: canvasId,
+    newName: newName,
+    description: description,
+  );
+
+  @override
+  Future<void> setDefaultCanvas({
+    required int worldId,
+    required int canvasId,
+  }) => inner.setDefaultCanvas(worldId: worldId, canvasId: canvasId);
+
+  @override
+  Future<void> deleteCanvas({required int worldId, required int canvasId}) =>
+      inner.deleteCanvas(worldId: worldId, canvasId: canvasId);
+
+  @override
+  Future<void> saveFilterConfig({
+    required int worldId,
+    required int canvasId,
+    required String? filterConfigJson,
+  }) => inner.saveFilterConfig(
+    worldId: worldId,
+    canvasId: canvasId,
+    filterConfigJson: filterConfigJson,
+  );
 }
 
 void main() {

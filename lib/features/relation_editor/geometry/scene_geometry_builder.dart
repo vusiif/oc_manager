@@ -29,45 +29,25 @@ class SceneGeometryBuilder {
 
     final nodeGeometries = <int, NodeGeometry>{};
     final orderedNodes = <NodeGeometry>[];
-    final occupiedLabelRects = <Rect>[];
+    final occupiedGrid = _RectSpatialGrid();
     Rect? contentBounds;
 
+    final cardSize = nodeViewMode.cardSize;
     for (int i = 0; i < sortedNodes.length; i++) {
       final node = sortedNodes[i];
       final center = positionOverrides[node.characterId] ?? node.position;
-      final size = nodeViewMode.cardSize;
-      final bounds = Rect.fromCenter(
-        center: center,
-        width: size.width,
-        height: size.height,
-      );
-      final ports = <PortSide, NodePort>{
-        PortSide.top: NodePort(side: PortSide.top, position: bounds.topCenter),
-        PortSide.right: NodePort(
-          side: PortSide.right,
-          position: bounds.centerRight,
-        ),
-        PortSide.bottom: NodePort(
-          side: PortSide.bottom,
-          position: bounds.bottomCenter,
-        ),
-        PortSide.left: NodePort(
-          side: PortSide.left,
-          position: bounds.centerLeft,
-        ),
-      };
-      final geo = NodeGeometry(
+      final geo = _buildNodeGeometry(
         characterId: node.characterId,
-        bounds: bounds,
-        ports: ports,
+        center: center,
+        size: cardSize,
         zOrder: i,
       );
       nodeGeometries[node.characterId] = geo;
       orderedNodes.add(geo);
-      occupiedLabelRects.add(bounds.inflate(6.0));
+      occupiedGrid.insert(geo.bounds.inflate(6.0));
       contentBounds = contentBounds == null
-          ? bounds
-          : contentBounds.expandToInclude(bounds);
+          ? geo.bounds
+          : contentBounds.expandToInclude(geo.bounds);
     }
 
     // Partition placed edges into family pedigree groups and normal pairs.
@@ -96,7 +76,7 @@ class SceneGeometryBuilder {
         groupKey: key,
         groupEdges: groupEdges,
         nodes: nodeGeometries,
-        occupiedRects: occupiedLabelRects,
+        occupiedGrid: occupiedGrid,
       );
       if (built == null) {
         fallbackNormal.addAll(groupEdges);
@@ -134,7 +114,7 @@ class SceneGeometryBuilder {
         lowId: pair.low,
         highId: pair.high,
         nodes: nodeGeometries,
-        occupiedRects: occupiedLabelRects,
+        occupiedGrid: occupiedGrid,
       );
       for (final edgeGeo in builtPair) {
         edges.add(edgeGeo);
@@ -159,12 +139,240 @@ class SceneGeometryBuilder {
     );
   }
 
+  /// Incrementally updates only [positionOverrides] nodes and their incident
+  /// edge pairs / family groups on top of [base], reusing untouched geometries
+  /// directly to minimize drag latency on 500–1000+ node graphs.
+  static SceneGeometry updateMovedNodes({
+    required SceneGeometry base,
+    required GraphDocument document,
+    required Map<int, Offset> positionOverrides,
+    Set<int> selectedNodeIds = const {},
+    EditorNodeViewMode nodeViewMode = EditorNodeViewMode.standard,
+  }) {
+    if (positionOverrides.isEmpty) return base;
+
+    final movedIds = <int>{
+      for (final id in positionOverrides.keys)
+        if (document.nodes.containsKey(id)) id,
+    };
+    if (movedIds.isEmpty) return base;
+
+    final cardSize = nodeViewMode.cardSize;
+    final sampleBaseNode = base.orderedNodes.firstOrNull;
+    if (base.revision != document.revision ||
+        base.nodes.length != document.nodes.length ||
+        movedIds.length > (document.nodes.length * 0.5).ceil() ||
+        (sampleBaseNode != null && sampleBaseNode.bounds.size != cardSize)) {
+      return build(
+        document: document,
+        positionOverrides: positionOverrides,
+        selectedNodeIds: selectedNodeIds,
+        nodeViewMode: nodeViewMode,
+      );
+    }
+
+    final updatedNodes = Map<int, NodeGeometry>.from(base.nodes);
+    for (final id in movedIds) {
+      final baseGeo = base.nodes[id];
+      final docNode = document.nodes[id];
+      if (baseGeo == null || docNode == null) {
+        return build(
+          document: document,
+          positionOverrides: positionOverrides,
+          selectedNodeIds: selectedNodeIds,
+          nodeViewMode: nodeViewMode,
+        );
+      }
+      final newCenter = positionOverrides[id] ?? docNode.position;
+      updatedNodes[id] = _buildNodeGeometry(
+        characterId: id,
+        center: newCenter,
+        size: cardSize,
+        zOrder: baseGeo.zOrder,
+      );
+    }
+
+    final updatedOrderedNodes = <NodeGeometry>[
+      for (final geo in base.orderedNodes) updatedNodes[geo.characterId] ?? geo,
+    ];
+
+    // Seed spatial grid with all current node bounds & untouched edge/family labels.
+    final occupiedGrid = _RectSpatialGrid();
+    for (final node in updatedOrderedNodes) {
+      occupiedGrid.insert(node.bounds.inflate(6.0));
+    }
+
+    final affectedGroupKeys = <String>{};
+    for (final group in base.familyGroups) {
+      final touchesMoved =
+          group.parentIds.any(movedIds.contains) ||
+          group.childIds.any(movedIds.contains);
+      if (touchesMoved) {
+        affectedGroupKeys.add(group.groupKey);
+      } else {
+        occupiedGrid.insert(group.labelBounds.inflate(3.0));
+      }
+    }
+
+    final affectedPairKeys = <({int low, int high})>{};
+    for (final edge in base.edges) {
+      final touchesMoved =
+          movedIds.contains(edge.fromCharacterId) ||
+          movedIds.contains(edge.toCharacterId);
+      if (touchesMoved) {
+        final low = math.min(edge.fromCharacterId, edge.toCharacterId);
+        final high = math.max(edge.fromCharacterId, edge.toCharacterId);
+        affectedPairKeys.add((low: low, high: high));
+      } else {
+        occupiedGrid.insert(edge.labelBounds.inflate(3.0));
+      }
+    }
+
+    // Also include any family edge that fell back to normal previously if moved.
+    final familyGrouped = <String, List<GraphEdgeData>>{};
+    final normalByPair = <({int low, int high}), List<GraphEdgeData>>{};
+    for (final edge in document.placedEdges) {
+      if (edge.isFamilyEdge &&
+          edge.relationGroupId != null &&
+          edge.fromCharacterId != edge.toCharacterId &&
+          affectedGroupKeys.contains(edge.relationGroupId)) {
+        familyGrouped.putIfAbsent(edge.relationGroupId!, () => []).add(edge);
+      } else if (!edge.isFamilyEdge || edge.relationGroupId == null) {
+        final low = math.min(edge.fromCharacterId, edge.toCharacterId);
+        final high = math.max(edge.fromCharacterId, edge.toCharacterId);
+        final pair = (low: low, high: high);
+        if (affectedPairKeys.contains(pair)) {
+          normalByPair.putIfAbsent(pair, () => []).add(edge);
+        }
+      }
+    }
+
+    final updatedFamilyGroupsByKey = Map<String, FamilyGroupGeometry>.from(
+      base.familyGroupsByKey,
+    );
+    final updatedEdgesById = Map<int, EdgeGeometry>.from(base.edgesById);
+    final extraNormalEdges = <EdgeGeometry>[];
+
+    for (final key in affectedGroupKeys) {
+      final groupEdges = (familyGrouped[key] ?? const <GraphEdgeData>[])
+        ..sort((a, b) => a.relationId.compareTo(b.relationId));
+      final rebuilt = _buildFamilyGroup(
+        groupKey: key,
+        groupEdges: groupEdges,
+        nodes: updatedNodes,
+        occupiedGrid: occupiedGrid,
+      );
+      if (rebuilt != null) {
+        updatedFamilyGroupsByKey[key] = rebuilt;
+      } else {
+        updatedFamilyGroupsByKey.remove(key);
+        for (final e in groupEdges) {
+          final low = math.min(e.fromCharacterId, e.toCharacterId);
+          final high = math.max(e.fromCharacterId, e.toCharacterId);
+          normalByPair.putIfAbsent((low: low, high: high), () => []).add(e);
+        }
+      }
+    }
+
+    for (final entry in normalByPair.entries) {
+      final pairEdges = entry.value
+        ..sort((a, b) => a.relationId.compareTo(b.relationId));
+      final builtPair = _buildNormalPairEdges(
+        pairEdges: pairEdges,
+        lowId: entry.key.low,
+        highId: entry.key.high,
+        nodes: updatedNodes,
+        occupiedGrid: occupiedGrid,
+      );
+      for (final edgeGeo in builtPair) {
+        if (updatedEdgesById.containsKey(edgeGeo.relationId)) {
+          updatedEdgesById[edgeGeo.relationId] = edgeGeo;
+        } else {
+          updatedEdgesById[edgeGeo.relationId] = edgeGeo;
+          extraNormalEdges.add(edgeGeo);
+        }
+      }
+    }
+
+    final updatedFamilyGroups = <FamilyGroupGeometry>[
+      for (final group in base.familyGroups)
+        if (updatedFamilyGroupsByKey[group.groupKey] != null)
+          updatedFamilyGroupsByKey[group.groupKey]!,
+    ];
+
+    final updatedEdges = <EdgeGeometry>[
+      for (final edge in base.edges) updatedEdgesById[edge.relationId] ?? edge,
+      ...extraNormalEdges,
+    ];
+
+    Rect? contentBounds;
+    for (final node in updatedOrderedNodes) {
+      contentBounds = contentBounds == null
+          ? node.bounds
+          : contentBounds.expandToInclude(node.bounds);
+    }
+    for (final group in updatedFamilyGroups) {
+      contentBounds = contentBounds == null
+          ? group.bounds
+          : contentBounds.expandToInclude(group.bounds);
+    }
+    for (final edge in updatedEdges) {
+      contentBounds = contentBounds == null
+          ? edge.pathBounds
+          : contentBounds.expandToInclude(edge.pathBounds);
+    }
+
+    return SceneGeometry(
+      nodes: Map<int, NodeGeometry>.unmodifiable(updatedNodes),
+      orderedNodes: List<NodeGeometry>.unmodifiable(updatedOrderedNodes),
+      edgesById: Map<int, EdgeGeometry>.unmodifiable(updatedEdgesById),
+      edges: List<EdgeGeometry>.unmodifiable(updatedEdges),
+      familyGroupsByKey: Map<String, FamilyGroupGeometry>.unmodifiable(
+        updatedFamilyGroupsByKey,
+      ),
+      familyGroups: List<FamilyGroupGeometry>.unmodifiable(updatedFamilyGroups),
+      contentBounds: contentBounds,
+      revision: document.revision,
+    );
+  }
+
+  static NodeGeometry _buildNodeGeometry({
+    required int characterId,
+    required Offset center,
+    required Size size,
+    required int zOrder,
+  }) {
+    final bounds = Rect.fromCenter(
+      center: center,
+      width: size.width,
+      height: size.height,
+    );
+    final ports = <PortSide, NodePort>{
+      PortSide.top: NodePort(side: PortSide.top, position: bounds.topCenter),
+      PortSide.right: NodePort(
+        side: PortSide.right,
+        position: bounds.centerRight,
+      ),
+      PortSide.bottom: NodePort(
+        side: PortSide.bottom,
+        position: bounds.bottomCenter,
+      ),
+      PortSide.left: NodePort(side: PortSide.left, position: bounds.centerLeft),
+    };
+    return NodeGeometry(
+      characterId: characterId,
+      bounds: bounds,
+      ports: ports,
+      zOrder: zOrder,
+    );
+  }
+
   static List<EdgeGeometry> _buildNormalPairEdges({
     required List<GraphEdgeData> pairEdges,
     required int lowId,
     required int highId,
     required Map<int, NodeGeometry> nodes,
-    required List<Rect> occupiedRects,
+    required _RectSpatialGrid occupiedGrid,
   }) {
     final lowNode = nodes[lowId];
     final highNode = nodes[highId];
@@ -240,9 +448,9 @@ class SceneGeometryBuilder {
         controlPoint: controlPoint,
         end: end,
         labelSize: labelSize,
-        occupiedRects: occupiedRects,
+        occupiedGrid: occupiedGrid,
       );
-      occupiedRects.add(labelPlacement.bounds.inflate(3.0));
+      occupiedGrid.insert(labelPlacement.bounds.inflate(3.0));
 
       Rect bounds = Rect.fromPoints(start, end);
       for (final pt in samples) {
@@ -283,7 +491,7 @@ class SceneGeometryBuilder {
     required String groupKey,
     required List<GraphEdgeData> groupEdges,
     required Map<int, NodeGeometry> nodes,
-    required List<Rect> occupiedRects,
+    required _RectSpatialGrid occupiedGrid,
   }) {
     final parentIds = <int>{};
     final childIds = <int>{};
@@ -418,9 +626,9 @@ class SceneGeometryBuilder {
     final labelBounds = _placeRectAvoiding(
       anchor: rawLabelCenter,
       size: labelSize,
-      occupiedRects: occupiedRects,
+      occupiedGrid: occupiedGrid,
     );
-    occupiedRects.add(labelBounds.inflate(3.0));
+    occupiedGrid.insert(labelBounds.inflate(3.0));
 
     Rect groupBounds = labelBounds;
     for (final poly in parentConnectors) {
@@ -468,7 +676,7 @@ class SceneGeometryBuilder {
     required Offset controlPoint,
     required Offset end,
     required Size labelSize,
-    required List<Rect> occupiedRects,
+    required _RectSpatialGrid occupiedGrid,
   }) {
     const tCandidates = [0.5, 0.42, 0.58, 0.34, 0.66];
     const nudgeCandidates = [0.0, 18.0, -18.0, 32.0, -32.0];
@@ -494,7 +702,7 @@ class SceneGeometryBuilder {
           width: labelSize.width,
           height: labelSize.height,
         );
-        final overlap = _totalOverlapArea(candidateRect, occupiedRects);
+        final overlap = occupiedGrid.totalOverlapArea(candidateRect);
         if (overlap == 0.0) {
           return (
             center: candidateCenter,
@@ -525,7 +733,7 @@ class SceneGeometryBuilder {
   static Rect _placeRectAvoiding({
     required Offset anchor,
     required Size size,
-    required List<Rect> occupiedRects,
+    required _RectSpatialGrid occupiedGrid,
   }) {
     const offsets = [
       Offset.zero,
@@ -543,7 +751,7 @@ class SceneGeometryBuilder {
         width: size.width,
         height: size.height,
       );
-      final overlap = _totalOverlapArea(rect, occupiedRects);
+      final overlap = occupiedGrid.totalOverlapArea(rect);
       if (overlap == 0.0) return rect;
       if (overlap < bestOverlap) {
         bestOverlap = overlap;
@@ -552,18 +760,6 @@ class SceneGeometryBuilder {
     }
     return best ??
         Rect.fromCenter(center: anchor, width: size.width, height: size.height);
-  }
-
-  static double _totalOverlapArea(Rect candidate, List<Rect> occupied) {
-    double total = 0.0;
-    for (final other in occupied) {
-      if (!candidate.overlaps(other)) continue;
-      final intersection = candidate.intersect(other);
-      total +=
-          math.max(0.0, intersection.width) *
-          math.max(0.0, intersection.height);
-    }
-    return total;
   }
 
   static Size _estimateLabelSize(String text) {
@@ -623,5 +819,60 @@ class SceneGeometryBuilder {
     final ty = dy.abs() > 1e-4 ? halfH / dy.abs() : double.infinity;
     final t = math.min(tx, ty);
     return Offset(center.dx + dx * t, center.dy + dy * t);
+  }
+}
+
+/// Uniform grid spatial index accelerating rect-overlap queries from O(N) to
+/// amortized O(1) for 500–1000+ node label de-overlapping.
+class _RectSpatialGrid {
+  static const double _cellSize = 128.0;
+
+  final List<Rect> _rects = [];
+  final List<int> _seenStamp = [];
+  final Map<(int, int), List<int>> _buckets = {};
+  int _queryToken = 0;
+
+  void insert(Rect rect) {
+    final id = _rects.length;
+    _rects.add(rect);
+    _seenStamp.add(0);
+
+    final minX = (rect.left / _cellSize).floor();
+    final maxX = (rect.right / _cellSize).floor();
+    final minY = (rect.top / _cellSize).floor();
+    final maxY = (rect.bottom / _cellSize).floor();
+
+    for (int gx = minX; gx <= maxX; gx++) {
+      for (int gy = minY; gy <= maxY; gy++) {
+        _buckets.putIfAbsent((gx, gy), () => []).add(id);
+      }
+    }
+  }
+
+  double totalOverlapArea(Rect candidate) {
+    _queryToken++;
+    final minX = (candidate.left / _cellSize).floor();
+    final maxX = (candidate.right / _cellSize).floor();
+    final minY = (candidate.top / _cellSize).floor();
+    final maxY = (candidate.bottom / _cellSize).floor();
+
+    double total = 0.0;
+    for (int gx = minX; gx <= maxX; gx++) {
+      for (int gy = minY; gy <= maxY; gy++) {
+        final ids = _buckets[(gx, gy)];
+        if (ids == null) continue;
+        for (final id in ids) {
+          if (_seenStamp[id] == _queryToken) continue;
+          _seenStamp[id] = _queryToken;
+          final other = _rects[id];
+          if (!candidate.overlaps(other)) continue;
+          final intersection = candidate.intersect(other);
+          total +=
+              math.max(0.0, intersection.width) *
+              math.max(0.0, intersection.height);
+        }
+      }
+    }
+    return total;
   }
 }

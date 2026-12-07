@@ -30,6 +30,11 @@ class ContextInspectorPanel extends StatelessWidget {
   onUpdateRelation;
   final ValueChanged<GraphEdgeData> onOpenEditRelationDialog;
   final VoidCallback onDeleteSelectedEdges;
+  final ValueChanged<EditorFilterState> onUpdateFilter;
+  final VoidCallback onClearFilter;
+  final VoidCallback onOpenAutoLayout;
+  final VoidCallback onOpenPathFinder;
+  final VoidCallback onOpenExport;
 
   const ContextInspectorPanel({
     super.key,
@@ -49,6 +54,11 @@ class ContextInspectorPanel extends StatelessWidget {
     required this.onUpdateRelation,
     required this.onOpenEditRelationDialog,
     required this.onDeleteSelectedEdges,
+    required this.onUpdateFilter,
+    required this.onClearFilter,
+    required this.onOpenAutoLayout,
+    required this.onOpenPathFinder,
+    required this.onOpenExport,
   });
 
   @override
@@ -215,6 +225,147 @@ class ContextInspectorPanel extends StatelessWidget {
             label: const Text('添加家谱亲子关系'),
           ),
         ],
+        const SizedBox(height: AppSpacing.lg),
+        _buildFilterSection(context, doc, session),
+        const SizedBox(height: AppSpacing.lg),
+        Text(
+          '智能排布与导出',
+          style: Theme.of(
+            context,
+          ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          children: [
+            if (!doc.isWorldLocked && doc.nodes.length >= 2)
+              OutlinedButton.icon(
+                onPressed: onOpenAutoLayout,
+                icon: const Icon(Icons.auto_awesome_mosaic_outlined, size: 16),
+                label: const Text('自动布局'),
+              ),
+            if (doc.allCharacters.length >= 2)
+              OutlinedButton.icon(
+                onPressed: onOpenPathFinder,
+                icon: const Icon(Icons.route_outlined, size: 16),
+                label: const Text('人脉寻径'),
+              ),
+            OutlinedButton.icon(
+              onPressed: onOpenExport,
+              icon: const Icon(Icons.download_outlined, size: 16),
+              label: const Text('导出图像'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFilterSection(
+    BuildContext context,
+    GraphDocument doc,
+    EditorSessionState session,
+  ) {
+    final filter = session.filter;
+    final relationTypes =
+        doc.allEdges.map((e) => e.relationType).toSet().toList()..sort();
+    final selectedGroupId = doc.worldGroups.any((g) => g.id == filter.groupId)
+        ? filter.groupId
+        : null;
+    final selectedRelationType = relationTypes.contains(filter.relationType)
+        ? filter.relationType
+        : null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '视图筛选',
+                style: Theme.of(
+                  context,
+                ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (filter.hasActiveFilter)
+              TextButton(onPressed: onClearFilter, child: const Text('重置')),
+          ],
+        ),
+        if (doc.worldGroups.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xs),
+          DropdownButtonFormField<int?>(
+            key: ValueKey('group_$selectedGroupId'),
+            initialValue: selectedGroupId,
+            isDense: true,
+            decoration: const InputDecoration(
+              labelText: '按分组筛选',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem<int?>(value: null, child: Text('全部分组')),
+              for (final group in doc.worldGroups)
+                DropdownMenuItem<int?>(
+                  value: group.id,
+                  child: Text(group.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (gid) => onUpdateFilter(
+              filter.copyWith(groupId: gid, clearGroupId: gid == null),
+            ),
+          ),
+        ],
+        if (relationTypes.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.sm),
+          DropdownButtonFormField<String?>(
+            key: ValueKey('rel_$selectedRelationType'),
+            initialValue: selectedRelationType,
+            isDense: true,
+            decoration: const InputDecoration(
+              labelText: '按关系类型筛选',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem<String?>(value: null, child: Text('全部关系')),
+              for (final type in relationTypes)
+                DropdownMenuItem<String?>(
+                  value: type,
+                  child: Text(type, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: (type) => onUpdateFilter(
+              filter.copyWith(
+                relationType: type,
+                clearRelationType: type == null,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          children: [
+            ChoiceChip(
+              label: const Text('全部状态', style: TextStyle(fontSize: 12)),
+              selected: filter.status == null,
+              onSelected: (_) =>
+                  onUpdateFilter(filter.copyWith(clearStatus: true)),
+            ),
+            ChoiceChip(
+              label: const Text('正式', style: TextStyle(fontSize: 12)),
+              selected: filter.status == 0,
+              onSelected: (_) => onUpdateFilter(filter.copyWith(status: 0)),
+            ),
+            ChoiceChip(
+              label: const Text('草稿', style: TextStyle(fontSize: 12)),
+              selected: filter.status == 1,
+              onSelected: (_) => onUpdateFilter(filter.copyWith(status: 1)),
+            ),
+          ],
+        ),
       ],
     );
   }

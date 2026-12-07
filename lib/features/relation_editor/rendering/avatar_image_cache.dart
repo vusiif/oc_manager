@@ -79,6 +79,27 @@ class AvatarImageCache extends ChangeNotifier {
     }
   }
 
+  @visibleForTesting
+  int get cachedCount => _cache.length;
+
+  @visibleForTesting
+  bool get isDisposed => _isDisposed;
+
+  @visibleForTesting
+  void debugPutImage(String key, ui.Image image) {
+    if (_isDisposed) {
+      image.dispose();
+      return;
+    }
+    _cache.remove(key)?.dispose();
+    _cache[key] = image;
+    while (_cache.length > maxEntries) {
+      final oldestKey = _cache.keys.first;
+      _cache.remove(oldestKey)?.dispose();
+    }
+    notifyListeners();
+  }
+
   void clearFailedCache() {
     _failedPaths.clear();
   }

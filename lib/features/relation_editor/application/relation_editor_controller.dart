@@ -5,6 +5,8 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../../../data/database/app_database.dart';
+import '../../relation/relation_advanced_analysis.dart'
+    show AutoLayoutMode, GraphAutoLayoutEngine, ShortestPathResult;
 import '../../relation/widgets/relation_selection_helper.dart'
     show NodeAlignMode;
 import '../domain/editor_state.dart';
@@ -143,6 +145,9 @@ class RelationEditorController {
           toolMode: doc.isWorldLocked
               ? EditorToolMode.pan
               : EditorToolMode.select,
+          filter: EditorFilterState.fromFilterConfigJson(
+            doc.initialFilterConfigJson,
+          ),
           isReadOnly: doc.isWorldLocked,
         ),
       );
@@ -197,6 +202,10 @@ class RelationEditorController {
           toolMode: doc.isWorldLocked
               ? EditorToolMode.pan
               : renderNotifier.value.session.toolMode,
+          nodeViewMode: renderNotifier.value.session.nodeViewMode,
+          filter: EditorFilterState.fromFilterConfigJson(
+            doc.initialFilterConfigJson,
+          ),
           isReadOnly: doc.isWorldLocked,
         ),
       );
@@ -204,6 +213,355 @@ class RelationEditorController {
       if (_isDisposed || gen != _sessionGeneration) return;
       onFeedback?.call('切换画布失败：$e', isError: true);
     }
+  }
+
+  bool _ensureWritableCanvas() {
+    final current = renderNotifier.value;
+    if (current.document.isWorldLocked || current.session.isReadOnly) {
+      onFeedback?.call('世界观已开启只读锁定，请先解锁后再执行此操作', isError: false);
+      return false;
+    }
+    return true;
+  }
+
+  Future<GraphCanvas?> createCanvas({
+    required String name,
+    String? description,
+  }) async {
+    if (_isDisposed || !_ensureWritableCanvas()) return null;
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return null;
+
+    interactionController.cancelActiveInteraction();
+    await viewportController.flushPendingSave();
+    await commandEngine.waitForIdle();
+    if (_isDisposed) return null;
+
+    _internalWriteDepth++;
+    try {
+      final created = await repository.createCanvas(
+        worldId: _worldId,
+        name: trimmed,
+        description: description,
+      );
+      if (!_isDisposed) {
+        await switchCanvas(created.id);
+      }
+      return created;
+    } catch (e) {
+      onFeedback?.call('创建画布失败：$e', isError: true);
+      return null;
+    } finally {
+      _internalWriteDepth--;
+    }
+  }
+
+  Future<GraphCanvas?> duplicateCurrentCanvas(String newName) async {
+    if (_isDisposed || !_ensureWritableCanvas() || _canvasId <= 0) {
+      return null;
+    }
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return null;
+
+    interactionController.cancelActiveInteraction();
+    await viewportController.flushPendingSave();
+    await commandEngine.waitForIdle();
+    if (_isDisposed) return null;
+
+    _internalWriteDepth++;
+    try {
+      final copy = await repository.duplicateCanvas(
+        worldId: _worldId,
+        sourceCanvasId: _canvasId,
+        newName: trimmed,
+      );
+      if (!_isDisposed) {
+        await switchCanvas(copy.id);
+      }
+      return copy;
+    } catch (e) {
+      onFeedback?.call('复制画布失败：$e', isError: true);
+      return null;
+    } finally {
+      _internalWriteDepth--;
+    }
+  }
+
+  Future<bool> renameCurrentCanvas(
+    String newName, {
+    String? description,
+  }) async {
+    if (_isDisposed || !_ensureWritableCanvas() || _canvasId <= 0) {
+      return false;
+    }
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return false;
+
+    _internalWriteDepth++;
+    try {
+      await repository.renameCanvas(
+        worldId: _worldId,
+        canvasId: _canvasId,
+        newName: trimmed,
+        description: description,
+      );
+      if (!_isDisposed) {
+        final canvases = await repository.listCanvases(_worldId);
+        canvasesNotifier.value = List<GraphCanvas>.unmodifiable(canvases);
+        final current = renderNotifier.value;
+        renderNotifier.value = current.copyWith(
+          document: current.document.copyWith(
+            canvasName: trimmed,
+            revision: current.document.revision + 1,
+          ),
+        );
+      }
+      return true;
+    } catch (e) {
+      onFeedback?.call('重命名画布失败：$e', isError: true);
+      return false;
+    } finally {
+      _internalWriteDepth--;
+    }
+  }
+
+  Future<bool> setCurrentCanvasAsDefault() async {
+    if (_isDisposed || !_ensureWritableCanvas() || _canvasId <= 0) {
+      return false;
+    }
+
+    _internalWriteDepth++;
+    try {
+      await repository.setDefaultCanvas(worldId: _worldId, canvasId: _canvasId);
+      if (!_isDisposed) {
+        final canvases = await repository.listCanvases(_worldId);
+        canvasesNotifier.value = List<GraphCanvas>.unmodifiable(canvases);
+      }
+      return true;
+    } catch (e) {
+      onFeedback?.call('设置默认画布失败：$e', isError: true);
+      return false;
+    } finally {
+      _internalWriteDepth--;
+    }
+  }
+
+  Future<bool> deleteCanvas(int targetCanvasId) async {
+    if (_isDisposed || !_ensureWritableCanvas()) return false;
+    if (canvasesNotifier.value.length <= 1) {
+      onFeedback?.call('不能删除唯一的画布', isError: true);
+      return false;
+    }
+
+    interactionController.cancelActiveInteraction();
+    await viewportController.flushPendingSave();
+    await commandEngine.waitForIdle();
+    if (_isDisposed) return false;
+
+    _internalWriteDepth++;
+    try {
+      await repository.deleteCanvas(
+        worldId: _worldId,
+        canvasId: targetCanvasId,
+      );
+      if (_isDisposed) return false;
+
+      final remaining = await repository.listCanvases(_worldId);
+      canvasesNotifier.value = List<GraphCanvas>.unmodifiable(remaining);
+      if (targetCanvasId == _canvasId && remaining.isNotEmpty) {
+        final fallback =
+            remaining.where((c) => c.isDefault).firstOrNull ?? remaining.first;
+        await switchCanvas(fallback.id);
+      }
+      return true;
+    } catch (e) {
+      onFeedback?.call('删除画布失败：$e', isError: true);
+      return false;
+    } finally {
+      _internalWriteDepth--;
+    }
+  }
+
+  Future<void> updateFilter(EditorFilterState nextFilter) async {
+    if (_isDisposed) return;
+    final current = renderNotifier.value;
+    renderNotifier.value = current.copyWith(
+      session: current.session.copyWith(filter: nextFilter),
+    );
+    if (_canvasId <= 0 ||
+        current.document.isWorldLocked ||
+        current.session.isReadOnly) {
+      return;
+    }
+    _internalWriteDepth++;
+    try {
+      await repository.saveFilterConfig(
+        worldId: _worldId,
+        canvasId: _canvasId,
+        filterConfigJson: nextFilter.toFilterConfigJson(),
+      );
+    } catch (e) {
+      onFeedback?.call('保存画布筛选状态失败：$e', isError: true);
+    } finally {
+      _internalWriteDepth--;
+    }
+  }
+
+  Future<void> clearFilter({bool clearPath = false}) {
+    final current = renderNotifier.value.session.filter;
+    final cleared = current.copyWith(
+      clearGroupId: true,
+      clearRelationType: true,
+      clearStatus: true,
+      clearHighlightedPath: clearPath,
+    );
+    return updateFilter(cleared);
+  }
+
+  List<Relation> toLegacyRelations({bool placedOnly = false}) {
+    final doc = renderNotifier.value.document;
+    final source = placedOnly ? doc.placedEdges : doc.allEdges;
+    return [
+      for (final edge in source)
+        Relation(
+          id: edge.relationId,
+          fromCharacterId: edge.fromCharacterId,
+          toCharacterId: edge.toCharacterId,
+          relationType: edge.relationType,
+          isBidirectional: edge.isBidirectional,
+          note: edge.note,
+          relationGroupId: edge.relationGroupId,
+        ),
+    ];
+  }
+
+  Map<int, Offset> computeAutoLayout(AutoLayoutMode mode) {
+    final doc = renderNotifier.value.document;
+    if (doc.nodes.isEmpty) return const {};
+    final charMap = {for (final c in doc.allCharacters) c.id: c};
+    final placedChars = <Character>[
+      for (final id in doc.nodes.keys)
+        if (charMap[id] != null) charMap[id]!,
+    ];
+    if (placedChars.isEmpty) return const {};
+
+    final center = doc.computeContentBounds()?.center ?? Offset.zero;
+    return GraphAutoLayoutEngine.computeLayout(
+      mode: mode,
+      characters: placedChars,
+      relations: toLegacyRelations(placedOnly: true),
+      center: center,
+    );
+  }
+
+  void previewAutoLayout(AutoLayoutMode mode) {
+    if (_isDisposed) return;
+    final computed = computeAutoLayout(mode);
+    if (computed.isEmpty) return;
+    interactionController.cancelActiveInteraction();
+    final current = renderNotifier.value;
+    renderNotifier.value = current.copyWith(
+      transient: InteractionTransientState(
+        kind: EditorInteractionKind.idle,
+        nodePositionOverrides: computed,
+      ),
+    );
+  }
+
+  void cancelAutoLayoutPreview() {
+    _clearNodePositionOverrides();
+  }
+
+  Future<CommandResult> applyAutoLayout(
+    AutoLayoutMode mode, {
+    Map<int, Offset>? precomputedPositions,
+  }) async {
+    if (_isDisposed || !_ensureWritableCanvas()) {
+      _clearNodePositionOverrides();
+      return const CommandResult.noOp();
+    }
+
+    final current = renderNotifier.value;
+    final doc = current.document;
+    final rawNext = precomputedPositions ?? computeAutoLayout(mode);
+    final next = <int, Offset>{};
+    final previous = <int, Offset>{};
+    for (final entry in rawNext.entries) {
+      final existing = doc.nodes[entry.key];
+      if (existing != null) {
+        previous[entry.key] = existing.position;
+        next[entry.key] = entry.value;
+      }
+    }
+
+    _clearNodePositionOverrides();
+    if (next.isEmpty) return const CommandResult.noOp();
+
+    return _dispatchCommand(
+      MoveNodesCommand(
+        worldId: _worldId,
+        canvasId: _canvasId,
+        previousPositions: previous,
+        nextPositions: next,
+        label: '自动布局：${mode.label}',
+      ),
+    );
+  }
+
+  void highlightShortestPath(ShortestPathResult result, {Size? viewportSize}) {
+    if (_isDisposed || !result.found) return;
+    final current = renderNotifier.value;
+    final doc = current.document;
+    final charMap = {for (final c in doc.allCharacters) c.id: c.name};
+
+    final edgeIds = <int>{};
+    for (final hop in result.edgePath) {
+      for (final edge in doc.placedEdges) {
+        final directMatch =
+            edge.fromCharacterId == hop.fromCharacterId &&
+            edge.toCharacterId == hop.toCharacterId;
+        final reverseMatch =
+            edge.isBidirectional &&
+            edge.fromCharacterId == hop.toCharacterId &&
+            edge.toCharacterId == hop.fromCharacterId;
+        if ((directMatch || reverseMatch) &&
+            edge.relationType == hop.relationType) {
+          edgeIds.add(edge.relationId);
+        }
+      }
+    }
+
+    final nodeIds = result.nodePath.where(doc.nodes.containsKey).toSet();
+    final pathNames = [for (final id in result.nodePath) charMap[id] ?? '#$id'];
+    final summary = '${pathNames.join(' → ')}（${result.hopCount} 步）';
+
+    renderNotifier.value = current.copyWith(
+      session: current.session.copyWith(
+        filter: current.session.filter.copyWith(
+          highlightedPathNodeIds: nodeIds,
+          highlightedPathEdgeIds: edgeIds,
+          highlightedPathSummary: summary,
+        ),
+      ),
+    );
+
+    if (viewportSize != null && !viewportSize.isEmpty && nodeIds.isNotEmpty) {
+      viewportController.fitSelection(
+        viewportSize: viewportSize,
+        selectedNodeIds: nodeIds,
+      );
+    }
+  }
+
+  void clearHighlightedPath() {
+    if (_isDisposed) return;
+    final current = renderNotifier.value;
+    if (!current.session.filter.hasHighlightedPath) return;
+    renderNotifier.value = current.copyWith(
+      session: current.session.copyWith(
+        filter: current.session.filter.copyWith(clearHighlightedPath: true),
+      ),
+    );
   }
 
   Future<CommandResult> moveNodes({

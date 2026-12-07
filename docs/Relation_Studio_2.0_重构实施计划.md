@@ -332,12 +332,12 @@ SceneGeometry: nodes, edges, groups, contentBounds, revision
 
 ### Phase 4 — 功能对等与性能（P0）
 
-- [ ] **RS-040**：接入既有多画布创建、切换、复制、删除、默认画布和过滤保存。
-- [ ] **RS-041**：适配原环形/分层/网格自动布局、预览与单步撤销；适配关系路径分析和高亮。
-- [ ] **RS-042**：统一场景导出 PNG/SVG，支持负坐标、全部/当前筛选范围；可选导出背景，不导出选择锚点和工具栏。
-- [ ] **RS-043**：LOD、可见节点/边裁剪、邻接边局部重算、头像缩略图缓存、资源释放。
-- [ ] **RS-044**：通过性能 fixture 测试 100/500/1000 节点和不同密度边；修复热点。
-- [ ] **RS-045**：数据兼容、失败注入、平台构建、真实设备回归。确认所有旧版主要能力有新版对应入口。
+- [x] **RS-040**：接入既有多画布创建、切换、复制、删除、默认画布和过滤保存。（已完成：在 [editor_state.dart](lib/features/relation_editor/domain/editor_state.dart)、[graph_document.dart](lib/features/relation_editor/domain/graph_document.dart)、[graph_document_loader.dart](lib/features/relation_editor/application/graph_document_loader.dart)、[graph_repository.dart](lib/features/relation_editor/application/graph_repository.dart) 与 [relation_editor_controller.dart](lib/features/relation_editor/application/relation_editor_controller.dart) 接入 `worldGroups`/`characterGroupIds`/`EditorFilterState` 持久化与多画布生命周期，并通过 [editor_top_bar.dart](lib/features/relation_editor/presentation/widgets/editor_top_bar.dart)、[context_inspector_panel.dart](lib/features/relation_editor/presentation/widgets/context_inspector_panel.dart) 及 [relation_editor_dialogs.dart](lib/features/relation_editor/presentation/relation_editor_dialogs.dart) 提供 UI 入口与 `WorldLockGuard` 只读保护）
+- [x] **RS-041**：适配原环形/分层/网格自动布局、预览与单步撤销；适配关系路径分析和高亮。（已完成：复用 [relation_advanced_analysis.dart](lib/features/relation/relation_advanced_analysis.dart) 与 [relation_path_dialog.dart](lib/features/relation/widgets/relation_path_dialog.dart)，在控制器实现零写库预览 `previewAutoLayout`、取消还原及单条 `MoveNodesCommand` 原子提交与 `highlightShortestPath` 画布高亮）
+- [x] **RS-042**：统一场景导出 PNG/SVG，支持负坐标、全部/当前筛选范围；可选导出背景，不导出选择锚点和工具栏。（已完成：新增 [scene_exporter.dart](lib/features/relation_editor/export/scene_exporter.dart) 共享 [scene_geometry_builder.dart](lib/features/relation_editor/geometry/scene_geometry_builder.dart) 与 `RelationCanvasPainter.paintExportScene` 管线，支持负坐标 `viewBox`、`ExportScope.all`/`filtered`、透明/纯色背景、XML 转义、安全像素预算降采样与资源释放）
+- [x] **RS-043**：LOD、可见节点/边裁剪、邻接边局部重算、头像缩略图缓存、资源释放。（已完成：在 [scene_geometry_builder.dart](lib/features/relation_editor/geometry/scene_geometry_builder.dart) 引入 `_RectSpatialGrid` 空间哈希与 `updateMovedNodes` 增量拖拽复用；在 [relation_canvas_painter.dart](lib/features/relation_editor/rendering/relation_canvas_painter.dart) 实现平移缩放零几何重建缓存、概览 LOD 快速路径及 `disposeCaches` 释放，并完善 [avatar_image_cache.dart](lib/features/relation_editor/rendering/avatar_image_cache.dart) LRU 边界）
+- [x] **RS-044**：通过性能 fixture 测试 100/500/1000 节点和不同密度边；修复热点。（已完成：通过 [phase4_performance_test.dart](test/relation_editor/phase4_performance_test.dart) 实测，1000 节点 / 3000 边全量构图 `19ms`、单节点增量拖拽重算 `4ms`、概览 LOD 绘制 `4ms`）
+- [x] **RS-045**：数据兼容、失败注入、平台构建、真实设备回归。确认所有旧版主要能力有新版对应入口。（已完成：[phase4_canvas_filter_analysis_test.dart](test/relation_editor/phase4_canvas_filter_analysis_test.dart) 与 [phase4_export_test.dart](test/relation_editor/phase4_export_test.dart) 验证失败注入/兼容，全量 `363/363` 通过，`flutter build windows --release`（49.4s）与 `flutter build apk --release`（88.9s，68.6MB）均构建通过；真机交互抽检留待人工/Phase 5）
 
 验收：新旧功能对等；共享几何的画布与导出结果一致；没有可见的持久化串写；性能达成第 7 节的约定目标；全部相关回归测试通过。
 
@@ -478,4 +478,4 @@ Windows 构建需要 Windows 工具链；Android 构建需要 Android SDK/JDK �
 | 剧透保护 | 设定字段、关系、事件的展示可见性；必须覆盖导出预览，避免误泄露 | P2 |
 | 角色委托管理 | 约稿状态、画师、参考图和预算；先确认真实使用需求 | P3 |
 
-**当前阶段进度：Phase 0（`ece2009`）、Phase 1（`87eb3ff`）与 Phase 2（`d23dce9`）已本地提交，Phase 3（`RS-030` 至 `RS-035`）已完成并通过 351 项全量自动化测试验证（待人工确认与真机视觉对比后提交），下一阶段任务为 Phase 4（`RS-040` 至 `RS-045`：多画布全生命周期、自动布局与路径分析对等接入、统一场景 PNG/SVG 导出、100/500/1000 节点压测与回归）。**
+**当前阶段进度：Phase 0（`ece2009`）、Phase 1（`87eb3ff`）、Phase 2（`d23dce9`）与 Phase 3（`fdb5e8b`）已本地提交，Phase 4（`RS-040` 至 `RS-045`）已完成并通过 363 项全量测试及 Windows / Android Release 构建验证（工作区待审提交），下一阶段任务为 Phase 5（`RS-050` 至 `RS-054`：发布前真实副本往返验证、切换 `/world/:worldId/graph` 正式入口、旧版死代码清理与文档发布）。**

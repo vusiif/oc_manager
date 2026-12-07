@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -5,6 +6,172 @@ import 'package:flutter/foundation.dart';
 import '../geometry/scene_geometry.dart';
 import 'graph_document.dart';
 import 'viewport_state.dart';
+
+/// Filter & shortest-path highlight state for a Relation Studio 2.0 session.
+@immutable
+class EditorFilterState {
+  final int? groupId;
+  final String? relationType;
+  final int? status;
+  final Set<int> highlightedPathNodeIds;
+  final Set<int> highlightedPathEdgeIds;
+  final String? highlightedPathSummary;
+
+  EditorFilterState({
+    this.groupId,
+    this.relationType,
+    this.status,
+    Set<int> highlightedPathNodeIds = const {},
+    Set<int> highlightedPathEdgeIds = const {},
+    this.highlightedPathSummary,
+  }) : highlightedPathNodeIds = Set<int>.unmodifiable(highlightedPathNodeIds),
+       highlightedPathEdgeIds = Set<int>.unmodifiable(highlightedPathEdgeIds);
+
+  const EditorFilterState.empty()
+    : groupId = null,
+      relationType = null,
+      status = null,
+      highlightedPathNodeIds = const {},
+      highlightedPathEdgeIds = const {},
+      highlightedPathSummary = null;
+
+  bool get hasActiveFilter =>
+      groupId != null || relationType != null || status != null;
+
+  bool get hasHighlightedPath => highlightedPathNodeIds.isNotEmpty;
+
+  bool get isEmpty => !hasActiveFilter && !hasHighlightedPath;
+
+  EditorFilterState copyWith({
+    int? groupId,
+    bool clearGroupId = false,
+    String? relationType,
+    bool clearRelationType = false,
+    int? status,
+    bool clearStatus = false,
+    Set<int>? highlightedPathNodeIds,
+    Set<int>? highlightedPathEdgeIds,
+    String? highlightedPathSummary,
+    bool clearHighlightedPath = false,
+  }) {
+    return EditorFilterState(
+      groupId: clearGroupId ? null : (groupId ?? this.groupId),
+      relationType: clearRelationType
+          ? null
+          : (relationType ?? this.relationType),
+      status: clearStatus ? null : (status ?? this.status),
+      highlightedPathNodeIds: clearHighlightedPath
+          ? const {}
+          : (highlightedPathNodeIds ?? this.highlightedPathNodeIds),
+      highlightedPathEdgeIds: clearHighlightedPath
+          ? const {}
+          : (highlightedPathEdgeIds ?? this.highlightedPathEdgeIds),
+      highlightedPathSummary: clearHighlightedPath
+          ? null
+          : (highlightedPathSummary ?? this.highlightedPathSummary),
+    );
+  }
+
+  /// Encodes persistent filter criteria compatible with `GraphCanvases.filterConfig`.
+  String? toFilterConfigJson() {
+    if (!hasActiveFilter) return null;
+    return jsonEncode({
+      'selectedGroupId': groupId,
+      'selectedRelationType': relationType,
+      'selectedStatus': status,
+    });
+  }
+
+  factory EditorFilterState.fromFilterConfigJson(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return const EditorFilterState.empty();
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return const EditorFilterState.empty();
+      }
+      final rawType = decoded['selectedRelationType'] as String?;
+      return EditorFilterState(
+        groupId: decoded['selectedGroupId'] as int?,
+        relationType: (rawType == null || rawType.isEmpty) ? null : rawType,
+        status: decoded['selectedStatus'] as int?,
+      );
+    } catch (_) {
+      return const EditorFilterState.empty();
+    }
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is EditorFilterState &&
+        other.groupId == groupId &&
+        other.relationType == relationType &&
+        other.status == status &&
+        setEquals(other.highlightedPathNodeIds, highlightedPathNodeIds) &&
+        setEquals(other.highlightedPathEdgeIds, highlightedPathEdgeIds) &&
+        other.highlightedPathSummary == highlightedPathSummary;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    groupId,
+    relationType,
+    status,
+    Object.hashAllUnordered(highlightedPathNodeIds),
+    Object.hashAllUnordered(highlightedPathEdgeIds),
+    highlightedPathSummary,
+  );
+}
+
+/// Evaluates active [filter] criteria against [doc] for rendering & scoped export.
+({Set<int> matchingNodeIds, Set<int> matchingEdgeIds}) evaluateGraphFilter(
+  GraphDocument doc,
+  EditorFilterState filter,
+) {
+  if (!filter.hasActiveFilter) {
+    return (
+      matchingNodeIds: doc.nodes.keys.toSet(),
+      matchingEdgeIds: {for (final e in doc.placedEdges) e.relationId},
+    );
+  }
+
+  final nodeMatches = <int>{};
+  for (final entry in doc.nodes.entries) {
+    final id = entry.key;
+    final node = entry.value;
+    if (filter.groupId != null) {
+      final groups = doc.characterGroupIds[id];
+      if (groups == null || !groups.contains(filter.groupId)) continue;
+    }
+    if (filter.status != null && node.status != filter.status) {
+      continue;
+    }
+    nodeMatches.add(id);
+  }
+
+  final edgeMatches = <int>{};
+  final relationEndpointMatches = <int>{};
+  for (final edge in doc.placedEdges) {
+    if (!nodeMatches.contains(edge.fromCharacterId) ||
+        !nodeMatches.contains(edge.toCharacterId)) {
+      continue;
+    }
+    if (filter.relationType != null &&
+        edge.relationType != filter.relationType) {
+      continue;
+    }
+    edgeMatches.add(edge.relationId);
+    relationEndpointMatches.add(edge.fromCharacterId);
+    relationEndpointMatches.add(edge.toCharacterId);
+  }
+
+  final effectiveNodes = filter.relationType != null
+      ? relationEndpointMatches
+      : nodeMatches;
+  return (matchingNodeIds: effectiveNodes, matchingEdgeIds: edgeMatches);
+}
 
 /// Active interaction tool mode for the editor canvas.
 enum EditorToolMode { select, pan, connect }
@@ -41,6 +208,7 @@ class EditorSessionState {
   final int? pendingConnectSourceNodeId;
   final EditorToolMode toolMode;
   final EditorNodeViewMode nodeViewMode;
+  final EditorFilterState filter;
   final bool isReadOnly;
 
   EditorSessionState({
@@ -51,6 +219,7 @@ class EditorSessionState {
     this.pendingConnectSourceNodeId,
     this.toolMode = EditorToolMode.select,
     this.nodeViewMode = EditorNodeViewMode.standard,
+    this.filter = const EditorFilterState.empty(),
     this.isReadOnly = false,
   }) : selectedNodeIds = Set<int>.unmodifiable(selectedNodeIds),
        selectedEdgeIds = Set<int>.unmodifiable(selectedEdgeIds);
@@ -66,6 +235,7 @@ class EditorSessionState {
     bool clearPendingConnectSource = false,
     EditorToolMode? toolMode,
     EditorNodeViewMode? nodeViewMode,
+    EditorFilterState? filter,
     bool? isReadOnly,
   }) {
     return EditorSessionState(
@@ -82,6 +252,7 @@ class EditorSessionState {
           : (pendingConnectSourceNodeId ?? this.pendingConnectSourceNodeId),
       toolMode: toolMode ?? this.toolMode,
       nodeViewMode: nodeViewMode ?? this.nodeViewMode,
+      filter: filter ?? this.filter,
       isReadOnly: isReadOnly ?? this.isReadOnly,
     );
   }
@@ -97,6 +268,7 @@ class EditorSessionState {
         other.pendingConnectSourceNodeId == pendingConnectSourceNodeId &&
         other.toolMode == toolMode &&
         other.nodeViewMode == nodeViewMode &&
+        other.filter == filter &&
         other.isReadOnly == isReadOnly;
   }
 
@@ -109,6 +281,7 @@ class EditorSessionState {
     pendingConnectSourceNodeId,
     toolMode,
     nodeViewMode,
+    filter,
     isReadOnly,
   );
 }

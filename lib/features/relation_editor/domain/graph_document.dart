@@ -175,6 +175,9 @@ class GraphDocument {
   final Map<int, GraphNodeData> nodes;
   final List<Character> allCharacters;
   final List<GraphEdgeData> allEdges;
+  final List<Group> worldGroups;
+  final Map<int, Set<int>> characterGroupIds;
+  final String? initialFilterConfigJson;
   final ViewportState initialViewport;
   final int revision;
 
@@ -187,11 +190,19 @@ class GraphDocument {
     required Map<int, GraphNodeData> nodes,
     required List<Character> allCharacters,
     required List<GraphEdgeData> allEdges,
+    List<Group> worldGroups = const [],
+    Map<int, Set<int>> characterGroupIds = const {},
+    this.initialFilterConfigJson,
     this.initialViewport = ViewportState.identity,
     this.revision = 0,
   }) : nodes = Map<int, GraphNodeData>.unmodifiable(nodes),
        allCharacters = List<Character>.unmodifiable(allCharacters),
-       allEdges = List<GraphEdgeData>.unmodifiable(allEdges);
+       allEdges = List<GraphEdgeData>.unmodifiable(allEdges),
+       worldGroups = List<Group>.unmodifiable(worldGroups),
+       characterGroupIds = Map<int, Set<int>>.unmodifiable({
+         for (final e in characterGroupIds.entries)
+           e.key: Set<int>.unmodifiable(e.value),
+       });
 
   factory GraphDocument.empty({
     required int worldId,
@@ -244,6 +255,10 @@ class GraphDocument {
     Map<int, GraphNodeData>? nodes,
     List<Character>? allCharacters,
     List<GraphEdgeData>? allEdges,
+    List<Group>? worldGroups,
+    Map<int, Set<int>>? characterGroupIds,
+    String? initialFilterConfigJson,
+    bool clearInitialFilterConfigJson = false,
     ViewportState? initialViewport,
     int? revision,
   }) {
@@ -256,6 +271,11 @@ class GraphDocument {
       nodes: nodes ?? this.nodes,
       allCharacters: allCharacters ?? this.allCharacters,
       allEdges: allEdges ?? this.allEdges,
+      worldGroups: worldGroups ?? this.worldGroups,
+      characterGroupIds: characterGroupIds ?? this.characterGroupIds,
+      initialFilterConfigJson: clearInitialFilterConfigJson
+          ? null
+          : (initialFilterConfigJson ?? this.initialFilterConfigJson),
       initialViewport: initialViewport ?? this.initialViewport,
       revision: revision ?? this.revision,
     );

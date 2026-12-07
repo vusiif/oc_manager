@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,10 +9,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/design/design_tokens.dart';
 import '../../../data/database/app_database.dart';
+import '../../relation/widgets/relation_path_dialog.dart';
 import '../application/graph_repository.dart';
 import '../application/relation_editor_controller.dart';
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
+import '../export/scene_exporter.dart';
 import '../geometry/scene_hit_tester.dart';
 import '../rendering/avatar_image_cache.dart';
 import 'relation_canvas_surface.dart';
@@ -373,6 +377,209 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
     await _controller.deleteRelations(edges, label: isFamily ? '删除家谱组' : null);
   }
 
+  Future<void> _openCreateCanvasDialog() async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再创建画布');
+      return;
+    }
+    final input = await showCreateCanvasDialog(context: context);
+    if (!mounted || input == null) return;
+    final created = await _controller.createCanvas(
+      name: input.name,
+      description: input.description,
+    );
+    if (mounted && created != null) {
+      _showFeedback('已创建并切换至画布「${created.name}」');
+    }
+  }
+
+  Future<void> _openDuplicateCanvasDialog() async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再复制画布');
+      return;
+    }
+    final newName = await showDuplicateCanvasDialog(
+      context: context,
+      currentName: doc.canvasName,
+    );
+    if (!mounted || newName == null) return;
+    final copy = await _controller.duplicateCurrentCanvas(newName);
+    if (mounted && copy != null) {
+      _showFeedback('已复制画布「${copy.name}」');
+    }
+  }
+
+  Future<void> _openRenameCanvasDialog() async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再重命名画布');
+      return;
+    }
+    final activeCanvas = _controller.canvasesNotifier.value
+        .where((c) => c.id == doc.canvasId)
+        .firstOrNull;
+    final input = await showRenameCanvasDialog(
+      context: context,
+      initialName: activeCanvas?.name ?? doc.canvasName,
+      initialDescription: activeCanvas?.description,
+    );
+    if (!mounted || input == null) return;
+    final ok = await _controller.renameCurrentCanvas(
+      input.name,
+      description: input.description,
+    );
+    if (mounted && ok) {
+      _showFeedback('画布已重命名为「${input.name}」');
+    }
+  }
+
+  Future<void> _setCurrentCanvasAsDefault() async {
+    final ok = await _controller.setCurrentCanvasAsDefault();
+    if (mounted && ok) {
+      _showFeedback('已将「${_controller.document.canvasName}」设为默认画布');
+    }
+  }
+
+  Future<void> _confirmAndDeleteCanvas(int canvasId) async {
+    final canvases = _controller.canvasesNotifier.value;
+    if (canvases.length <= 1) {
+      _showFeedback('不能删除唯一的画布', isError: true);
+      return;
+    }
+    final target = canvases.where((c) => c.id == canvasId).firstOrNull;
+    if (target == null) return;
+    final confirmed = await showConfirmDeleteCanvasDialog(
+      context: context,
+      canvasName: target.name,
+    );
+    if (!mounted || !confirmed) return;
+    final ok = await _controller.deleteCanvas(canvasId);
+    if (mounted && ok) {
+      _showFeedback('已删除画布「${target.name}」');
+    }
+  }
+
+  Future<void> _openAutoLayoutDialog() async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再排布');
+      return;
+    }
+    if (doc.nodes.length < 2) {
+      _showFeedback('画布上至少需要 2 个已放置角色');
+      return;
+    }
+    final mode = await showAutoLayoutDialog(
+      context: context,
+      onPreview: _controller.previewAutoLayout,
+      onCancelPreview: _controller.cancelAutoLayoutPreview,
+    );
+    if (!mounted || mode == null) return;
+    final res = await _controller.applyAutoLayout(mode);
+    if (mounted && res.succeeded) {
+      _fitToContent();
+      _showFeedback('已应用${mode.label}（可 Ctrl+Z 撤销）');
+    }
+  }
+
+  Future<void> _openPathFinderDialog() async {
+    final doc = _controller.document;
+    if (doc.allCharacters.length < 2) {
+      _showFeedback('至少需要 2 名人物才能分析关系路径');
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => RelationPathDialog(
+        characters: doc.allCharacters,
+        relations: _controller.toLegacyRelations(),
+        onHighlightPath: (res) => _controller.highlightShortestPath(
+          res,
+          viewportSize: _canvasViewportSize,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openExportDialog() async {
+    final state = _controller.renderNotifier.value;
+    if (state.document.nodes.isEmpty) {
+      _showFeedback('画布上暂无人物，无法导出');
+      return;
+    }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final choice = await showExportOptionsDialog(
+      context: context,
+      document: state.document,
+      filter: state.session.filter,
+      isDark: isDark,
+    );
+    if (!mounted || choice == null) return;
+
+    final now = DateTime.now();
+    final ts =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
+
+    final options = SceneExportOptions(
+      scope: choice.scope,
+      includeBackground: choice.includeBackground,
+      isDark: isDark,
+      nodeViewMode: state.session.nodeViewMode,
+    );
+
+    try {
+      if (choice.format == ExportFormat.svg) {
+        final svg = SceneExporter.exportSvgString(
+          document: state.document,
+          filter: state.session.filter,
+          options: options,
+        );
+        final path = await FilePicker.platform.saveFile(
+          dialogTitle: '选择导出矢量图保存位置',
+          fileName: 'relation_graph_$ts.svg',
+          type: FileType.custom,
+          allowedExtensions: const ['svg'],
+        );
+        if (path == null) return;
+        final savePath = path.toLowerCase().endsWith('.svg')
+            ? path
+            : '$path.svg';
+        await File(savePath).writeAsString(svg);
+        if (mounted) {
+          _showFeedback('SVG 矢量图已导出至：$savePath');
+        }
+      } else {
+        final result = await SceneExporter.renderPngBytes(
+          document: state.document,
+          filter: state.session.filter,
+          options: options,
+          avatarCache: _avatarCache,
+        );
+        final path = await FilePicker.platform.saveFile(
+          dialogTitle: '选择导出图片保存位置',
+          fileName: 'relation_graph_$ts.png',
+          type: FileType.custom,
+          allowedExtensions: const ['png'],
+        );
+        if (path == null) return;
+        final savePath = path.toLowerCase().endsWith('.png')
+            ? path
+            : '$path.png';
+        await File(savePath).writeAsBytes(result.bytes);
+        if (mounted) {
+          final scaleNote = result.wasDownscaled ? '（已按安全像素预算自动等比降采样）' : '';
+          _showFeedback('PNG 图片已导出至：$savePath$scaleNote');
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        _showFeedback('导出失败：$e', isError: true);
+      }
+    }
+  }
+
   bool _isEditingText() {
     final widget = FocusManager.instance.primaryFocus?.context?.widget;
     return widget is EditableText;
@@ -584,6 +791,11 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
           unawaited(_controller.updateRelation(previous: prev, next: next)),
       onOpenEditRelationDialog: (edge) => unawaited(_openEditEdgeDialog(edge)),
       onDeleteSelectedEdges: () => unawaited(_confirmAndDeleteSelectedEdges()),
+      onUpdateFilter: (next) => unawaited(_controller.updateFilter(next)),
+      onClearFilter: () => unawaited(_controller.clearFilter(clearPath: true)),
+      onOpenAutoLayout: () => unawaited(_openAutoLayoutDialog()),
+      onOpenPathFinder: () => unawaited(_openPathFinderDialog()),
+      onOpenExport: () => unawaited(_openExportDialog()),
     );
   }
 
@@ -722,6 +934,22 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                                   unawaited(_openCreateFamilyDialog()),
                               onFitAll: _fitToContent,
                               onFitSelection: _fitToSelection,
+                              onCreateCanvas: () =>
+                                  unawaited(_openCreateCanvasDialog()),
+                              onDuplicateCanvas: () =>
+                                  unawaited(_openDuplicateCanvasDialog()),
+                              onRenameCanvas: () =>
+                                  unawaited(_openRenameCanvasDialog()),
+                              onSetDefaultCanvas: () =>
+                                  unawaited(_setCurrentCanvasAsDefault()),
+                              onDeleteCanvas: (id) =>
+                                  unawaited(_confirmAndDeleteCanvas(id)),
+                              onOpenAutoLayout: () =>
+                                  unawaited(_openAutoLayoutDialog()),
+                              onOpenPathFinder: () =>
+                                  unawaited(_openPathFinderDialog()),
+                              onOpenExport: () =>
+                                  unawaited(_openExportDialog()),
                             ),
                       body: Row(
                         children: [
@@ -848,6 +1076,105 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                                             ),
                                           ],
                                         ],
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: AppSpacing.xxl + AppSpacing.md,
+                                      left: AppSpacing.md,
+                                      right: AppSpacing.md,
+                                      child: ValueListenableBuilder<CanvasRenderState>(
+                                        valueListenable:
+                                            _controller.renderNotifier,
+                                        builder: (context, state, _) {
+                                          final filter = state.session.filter;
+                                          if (filter.isEmpty) {
+                                            return const SizedBox.shrink();
+                                          }
+                                          final parts = <String>[
+                                            if (filter.hasActiveFilter)
+                                              '已启用视图筛选',
+                                            if (filter.highlightedPathSummary !=
+                                                null)
+                                              filter.highlightedPathSummary!,
+                                          ];
+                                          return Align(
+                                            alignment: Alignment.topCenter,
+                                            child: Material(
+                                              elevation: 2,
+                                              borderRadius:
+                                                  AppRadius.radiusFull,
+                                              color:
+                                                  (isDark
+                                                          ? AppColors
+                                                                .darkSurface
+                                                          : AppColors
+                                                                .lightSurface)
+                                                      .withValues(alpha: 0.94),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: AppSpacing.sm,
+                                                      vertical: 4,
+                                                    ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.filter_alt_outlined,
+                                                      size: 15,
+                                                      color: AppColors.brand,
+                                                    ),
+                                                    const SizedBox(
+                                                      width: AppSpacing.xs,
+                                                    ),
+                                                    Flexible(
+                                                      child: Text(
+                                                        parts.join(' · '),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: Theme.of(
+                                                          context,
+                                                        ).textTheme.labelSmall,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(
+                                                      width: AppSpacing.xs,
+                                                    ),
+                                                    TextButton(
+                                                      style: TextButton.styleFrom(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 8,
+                                                              vertical: 0,
+                                                            ),
+                                                        minimumSize: Size.zero,
+                                                        tapTargetSize:
+                                                            MaterialTapTargetSize
+                                                                .shrinkWrap,
+                                                      ),
+                                                      onPressed: () =>
+                                                          unawaited(
+                                                            _controller
+                                                                .clearFilter(
+                                                                  clearPath:
+                                                                      true,
+                                                                ),
+                                                          ),
+                                                      child: const Text(
+                                                        '清除',
+                                                        style: TextStyle(
+                                                          fontSize: 12,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
                                       ),
                                     ),
                                     if (isCompact)

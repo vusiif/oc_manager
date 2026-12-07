@@ -106,6 +106,33 @@ class GraphDocumentLoader {
         )
         .toList(growable: false);
 
+    final worldGroups =
+        await (_db.select(_db.groups)
+              ..where((g) => g.worldId.equals(worldId))
+              ..orderBy([(g) => OrderingTerm.asc(g.sortOrder)]))
+            .get();
+
+    final characterGroupIds = <int, Set<int>>{};
+    if (worldGroups.isNotEmpty && characterById.isNotEmpty) {
+      final groupIds = worldGroups.map((g) => g.id).toList();
+      for (int i = 0; i < groupIds.length; i += 400) {
+        final chunk = groupIds.sublist(
+          i,
+          i + 400 > groupIds.length ? groupIds.length : i + 400,
+        );
+        final links = await (_db.select(
+          _db.characterGroups,
+        )..where((cg) => cg.groupId.isIn(chunk))).get();
+        for (final link in links) {
+          if (characterById.containsKey(link.characterId)) {
+            characterGroupIds
+                .putIfAbsent(link.characterId, () => <int>{})
+                .add(link.groupId);
+          }
+        }
+      }
+    }
+
     final initialViewport = activeCanvas != null
         ? ViewportState.fromPersisted(
             x: activeCanvas.viewportX,
@@ -123,6 +150,9 @@ class GraphDocumentLoader {
       nodes: nodes,
       allCharacters: worldCharacters,
       allEdges: edgeModels,
+      worldGroups: worldGroups,
+      characterGroupIds: characterGroupIds,
+      initialFilterConfigJson: activeCanvas?.filterConfig,
       initialViewport: initialViewport,
     );
   }

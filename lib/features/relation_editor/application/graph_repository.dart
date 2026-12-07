@@ -73,6 +73,35 @@ abstract class GraphRepository {
     required List<int> relationIds,
   });
 
+  Future<GraphCanvas> createCanvas({
+    required int worldId,
+    required String name,
+    String? description,
+  });
+
+  Future<GraphCanvas> duplicateCanvas({
+    required int worldId,
+    required int sourceCanvasId,
+    required String newName,
+  });
+
+  Future<void> renameCanvas({
+    required int worldId,
+    required int canvasId,
+    required String newName,
+    String? description,
+  });
+
+  Future<void> setDefaultCanvas({required int worldId, required int canvasId});
+
+  Future<void> deleteCanvas({required int worldId, required int canvasId});
+
+  Future<void> saveFilterConfig({
+    required int worldId,
+    required int canvasId,
+    required String? filterConfigJson,
+  });
+
   Future<List<GraphEdgeData>> createFamilyGroup({
     required int worldId,
     required List<int> parentIds,
@@ -484,6 +513,131 @@ class DriftGraphRepository implements GraphRepository {
       }
     });
     return created;
+  }
+
+  @override
+  Future<GraphCanvas> createCanvas({
+    required int worldId,
+    required String name,
+    String? description,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError('画布名称不能为空');
+    }
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    final trimmedDesc = description?.trim();
+    final now = DateTime.now();
+    final id = await _db.canvasDao.createCanvas(
+      GraphCanvasesCompanion(
+        worldId: Value(worldId),
+        name: Value(trimmedName),
+        description: Value(
+          trimmedDesc == null || trimmedDesc.isEmpty ? null : trimmedDesc,
+        ),
+        isDefault: const Value(false),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+      ),
+    );
+    return (await _db.canvasDao.getCanvasById(id))!;
+  }
+
+  @override
+  Future<GraphCanvas> duplicateCanvas({
+    required int worldId,
+    required int sourceCanvasId,
+    required String newName,
+  }) async {
+    final trimmedName = newName.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError('画布名称不能为空');
+    }
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    await _assertCanvasBelongsToWorld(
+      worldId: worldId,
+      canvasId: sourceCanvasId,
+    );
+    return _db.canvasDao.duplicateCanvas(sourceCanvasId, trimmedName);
+  }
+
+  @override
+  Future<void> renameCanvas({
+    required int worldId,
+    required int canvasId,
+    required String newName,
+    String? description,
+  }) async {
+    final trimmedName = newName.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError('画布名称不能为空');
+    }
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    await _assertCanvasBelongsToWorld(worldId: worldId, canvasId: canvasId);
+    final existing = await _db.canvasDao.getCanvasById(canvasId);
+    if (existing == null) return;
+    final trimmedDesc = description?.trim();
+    final updatedDesc = description == null
+        ? existing.description
+        : (trimmedDesc == null || trimmedDesc.isEmpty ? null : trimmedDesc);
+    await _db.canvasDao.updateCanvas(
+      GraphCanvasesCompanion(
+        id: Value(existing.id),
+        worldId: Value(existing.worldId),
+        name: Value(trimmedName),
+        description: Value(updatedDesc),
+        isDefault: Value(existing.isDefault),
+        viewportX: Value(existing.viewportX),
+        viewportY: Value(existing.viewportY),
+        zoomScale: Value(existing.zoomScale),
+        filterConfig: Value(existing.filterConfig),
+        createdAt: Value(existing.createdAt),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  @override
+  Future<void> setDefaultCanvas({
+    required int worldId,
+    required int canvasId,
+  }) async {
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    await _assertCanvasBelongsToWorld(worldId: worldId, canvasId: canvasId);
+    await _db.canvasDao.setDefaultCanvas(worldId, canvasId);
+  }
+
+  @override
+  Future<void> deleteCanvas({
+    required int worldId,
+    required int canvasId,
+  }) async {
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    await _assertCanvasBelongsToWorld(worldId: worldId, canvasId: canvasId);
+    final allCanvases = await _db.canvasDao.getCanvasesByWorld(worldId);
+    if (allCanvases.length <= 1) {
+      throw StateError('不能删除唯一的画布');
+    }
+    await _db.canvasDao.deleteCanvas(canvasId);
+  }
+
+  @override
+  Future<void> saveFilterConfig({
+    required int worldId,
+    required int canvasId,
+    required String? filterConfigJson,
+  }) async {
+    if (canvasId <= 0) return;
+
+    final world = await (_db.select(
+      _db.worlds,
+    )..where((w) => w.id.equals(worldId))).getSingleOrNull();
+    if (world == null || world.isLocked) return;
+
+    final canvas = await _db.canvasDao.getCanvasById(canvasId);
+    if (canvas == null || canvas.worldId != worldId) return;
+
+    await _db.canvasDao.updateFilterConfig(canvasId, filterConfigJson);
   }
 
   Future<void> _assertCanvasBelongsToWorld({

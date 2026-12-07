@@ -21,6 +21,7 @@ import 'avatar_image_cache.dart';
 /// identical edge routing, family pedigree orthogonal trunks, and label bounds.
 class RelationCanvasPainter extends CustomPainter {
   static const int _maxTextCacheEntries = 512;
+  static const Color _pathHighlightColor = Color(0xFFF59E0B);
 
   final ValueListenable<CanvasRenderState> renderListenable;
   final AvatarImageCache? avatarCache;
@@ -35,6 +36,15 @@ class RelationCanvasPainter extends CustomPainter {
     textDirection: TextDirection.ltr,
   );
 
+  SceneGeometry? _cachedBaseGeometry;
+  GraphDocument? _cachedBaseDoc;
+  Set<int>? _cachedBaseSelectedNodes;
+  EditorNodeViewMode? _cachedBaseViewMode;
+
+  SceneGeometry? _cachedActiveGeometry;
+  SceneGeometry? _cachedActiveBase;
+  Map<int, Offset>? _cachedActiveOverrides;
+
   RelationCanvasPainter({
     required this.renderListenable,
     this.avatarCache,
@@ -45,6 +55,111 @@ class RelationCanvasPainter extends CustomPainter {
              ? Listenable.merge([renderListenable, avatarCache])
              : renderListenable,
        );
+
+  /// Paints an entire [geometry] scene directly using the unified Canvas
+  /// pipeline for PNG export (full LOD, zero grid/selection/ports/toolbars).
+  static void paintExportScene({
+    required Canvas canvas,
+    required GraphDocument document,
+    required SceneGeometry geometry,
+    required EditorNodeViewMode nodeViewMode,
+    required bool isDark,
+    AvatarImageCache? avatarCache,
+  }) {
+    final exportState = CanvasRenderState(
+      document: document,
+      viewport: ViewportState.identity,
+      session: EditorSessionState(nodeViewMode: nodeViewMode, isReadOnly: true),
+    );
+    final helper = RelationCanvasPainter(
+      renderListenable: ValueNotifier<CanvasRenderState>(exportState),
+      avatarCache: avatarCache,
+      isDark: isDark,
+    );
+    try {
+      const worldClip = Rect.fromLTRB(-1e9, -1e9, 1e9, 1e9);
+      helper._paintFamilyGroups(
+        canvas: canvas,
+        state: exportState,
+        geometry: geometry,
+        visibleWorldRect: worldClip,
+        lod: GraphLodLevel.full,
+        scale: 1.0,
+      );
+      helper._paintEdges(
+        canvas: canvas,
+        state: exportState,
+        geometry: geometry,
+        visibleWorldRect: worldClip,
+        lod: GraphLodLevel.full,
+        scale: 1.0,
+      );
+      helper._paintNodes(
+        canvas: canvas,
+        state: exportState,
+        doc: document,
+        geometry: geometry,
+        visibleWorldRect: worldClip,
+        lod: GraphLodLevel.full,
+      );
+    } finally {
+      helper.disposeCaches();
+    }
+  }
+
+  void disposeCaches() {
+    for (final tp in _nodeLabelCache.values) {
+      tp.dispose();
+    }
+    _nodeLabelCache.clear();
+    _badgePainter.dispose();
+    _initialPainter.dispose();
+  }
+
+  SceneGeometry _resolveGeometry(CanvasRenderState state) {
+    final doc = state.document;
+    final viewMode = state.session.nodeViewMode;
+    final selected = state.session.selectedNodeIds;
+
+    if (_cachedBaseGeometry == null ||
+        !identical(_cachedBaseDoc, doc) ||
+        _cachedBaseViewMode != viewMode ||
+        !setEquals(_cachedBaseSelectedNodes, selected)) {
+      _cachedBaseGeometry = SceneGeometryBuilder.build(
+        document: doc,
+        selectedNodeIds: selected,
+        nodeViewMode: viewMode,
+      );
+      _cachedBaseDoc = doc;
+      _cachedBaseViewMode = viewMode;
+      _cachedBaseSelectedNodes = selected;
+      _cachedActiveGeometry = null;
+      _cachedActiveOverrides = null;
+    }
+
+    final overrides = state.transient.nodePositionOverrides;
+    if (overrides.isEmpty) {
+      return _cachedBaseGeometry!;
+    }
+
+    if (_cachedActiveGeometry != null &&
+        identical(_cachedActiveBase, _cachedBaseGeometry) &&
+        identical(_cachedActiveOverrides, overrides)) {
+      return _cachedActiveGeometry!;
+    }
+
+    final derived = SceneGeometryBuilder.updateMovedNodes(
+      base: _cachedBaseGeometry!,
+      document: doc,
+      positionOverrides: overrides,
+      selectedNodeIds: selected,
+      nodeViewMode: viewMode,
+    );
+    _cachedActiveBase = _cachedBaseGeometry;
+    _cachedActiveOverrides = overrides;
+    _cachedActiveGeometry = derived;
+    return derived;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -75,13 +190,10 @@ class RelationCanvasPainter extends CustomPainter {
       inflateWorld: 180.0,
     );
     final lod = GraphViewportCulling.getLodLevel(vp.scale);
-
-    final geometry = SceneGeometryBuilder.build(
-      document: doc,
-      positionOverrides: state.transient.nodePositionOverrides,
-      selectedNodeIds: state.session.selectedNodeIds,
-      nodeViewMode: state.session.nodeViewMode,
-    );
+    final geometry = _resolveGeometry(state);
+    final filterEval = state.session.filter.hasActiveFilter
+        ? evaluateGraphFilter(doc, state.session.filter)
+        : null;
 
     // 4. Family pedigree groups & normal relation edges from unified SceneGeometry
     _paintFamilyGroups(
@@ -91,6 +203,7 @@ class RelationCanvasPainter extends CustomPainter {
       visibleWorldRect: visibleWorldRect,
       lod: lod,
       scale: vp.scale,
+      matchingEdgeIds: filterEval?.matchingEdgeIds,
     );
     _paintEdges(
       canvas: canvas,
@@ -99,6 +212,7 @@ class RelationCanvasPainter extends CustomPainter {
       visibleWorldRect: visibleWorldRect,
       lod: lod,
       scale: vp.scale,
+      matchingEdgeIds: filterEval?.matchingEdgeIds,
     );
 
     // 5. Character node cards & visible anchor ports
@@ -109,6 +223,7 @@ class RelationCanvasPainter extends CustomPainter {
       geometry: geometry,
       visibleWorldRect: visibleWorldRect,
       lod: lod,
+      matchingNodeIds: filterEval?.matchingNodeIds,
     );
 
     // 6. Active connecting preview line
@@ -180,7 +295,9 @@ class RelationCanvasPainter extends CustomPainter {
     required Rect visibleWorldRect,
     required GraphLodLevel lod,
     required double scale,
+    Set<int>? matchingEdgeIds,
   }) {
+    final highlightedEdgeIds = state.session.filter.highlightedPathEdgeIds;
     for (final group in geometry.familyGroups) {
       if (!visibleWorldRect.overlaps(group.bounds)) continue;
 
@@ -190,13 +307,24 @@ class RelationCanvasPainter extends CustomPainter {
       final anyBranchSelected = group.memberRelationIds.any(
         state.session.selectedEdgeIds.contains,
       );
-
-      final baseColor = RelationStyleHelper.getRelationColor(
-        group.relationType,
-        isBidirectional: false,
-        isDark: isDark,
-        isSelected: isGroupSelected,
+      final anyBranchHighlighted = group.memberRelationIds.any(
+        highlightedEdgeIds.contains,
       );
+      final isGroupDimmed =
+          matchingEdgeIds != null &&
+          !isGroupSelected &&
+          !anyBranchHighlighted &&
+          group.memberRelationIds.every((id) => !matchingEdgeIds.contains(id));
+
+      final baseColor = anyBranchHighlighted
+          ? _pathHighlightColor
+          : RelationStyleHelper.getRelationColor(
+              group.relationType,
+              isBidirectional: false,
+              isDark: isDark,
+              isSelected: isGroupSelected,
+              isDimmed: isGroupDimmed,
+            );
 
       final trunkPath = Path();
       for (final poly in group.parentConnectorPolylines) {
@@ -254,12 +382,23 @@ class RelationCanvasPainter extends CustomPainter {
         final isBranchSelected =
             isGroupSelected ||
             branch.relationIds.any(state.session.selectedEdgeIds.contains);
-        final branchColor = RelationStyleHelper.getRelationColor(
-          group.relationType,
-          isBidirectional: false,
-          isDark: isDark,
-          isSelected: isBranchSelected,
+        final isBranchHighlighted = branch.relationIds.any(
+          highlightedEdgeIds.contains,
         );
+        final isBranchDimmed =
+            matchingEdgeIds != null &&
+            !isBranchSelected &&
+            !isBranchHighlighted &&
+            branch.relationIds.every((id) => !matchingEdgeIds.contains(id));
+        final branchColor = isBranchHighlighted
+            ? _pathHighlightColor
+            : RelationStyleHelper.getRelationColor(
+                group.relationType,
+                isBidirectional: false,
+                isDark: isDark,
+                isSelected: isBranchSelected,
+                isDimmed: isBranchDimmed,
+              );
         final branchPath = Path()
           ..moveTo(branch.segments.first.dx, branch.segments.first.dy);
         for (int i = 1; i < branch.segments.length; i++) {
@@ -311,9 +450,52 @@ class RelationCanvasPainter extends CustomPainter {
     required Rect visibleWorldRect,
     required GraphLodLevel lod,
     required double scale,
+    Set<int>? matchingEdgeIds,
   }) {
+    final highlightedEdgeIds = state.session.filter.highlightedPathEdgeIds;
     for (final edge in geometry.edges) {
       if (!visibleWorldRect.overlaps(edge.pathBounds)) continue;
+
+      final isSelected = state.session.selectedEdgeIds.contains(
+        edge.relationId,
+      );
+      final isHighlighted = highlightedEdgeIds.contains(edge.relationId);
+      final isDimmed =
+          matchingEdgeIds != null &&
+          !isSelected &&
+          !isHighlighted &&
+          !matchingEdgeIds.contains(edge.relationId);
+
+      final color = isHighlighted
+          ? _pathHighlightColor
+          : RelationStyleHelper.getRelationColor(
+              edge.relationType,
+              isBidirectional: edge.isBidirectional,
+              isDark: isDark,
+              isSelected: isSelected,
+              isDimmed: isDimmed,
+            );
+
+      if (lod == GraphLodLevel.overview && !isSelected && !isHighlighted) {
+        final fastPaint = Paint()
+          ..color = color
+          ..strokeWidth = 1.2
+          ..style = PaintingStyle.stroke;
+        if (edge.laneCount <= 1) {
+          canvas.drawLine(edge.start, edge.end, fastPaint);
+        } else {
+          final fastPath = Path()
+            ..moveTo(edge.start.dx, edge.start.dy)
+            ..quadraticBezierTo(
+              edge.controlPoint.dx,
+              edge.controlPoint.dy,
+              edge.end.dx,
+              edge.end.dy,
+            );
+          canvas.drawPath(fastPath, fastPaint);
+        }
+        continue;
+      }
 
       final path = Path()
         ..moveTo(edge.start.dx, edge.start.dy)
@@ -324,24 +506,14 @@ class RelationCanvasPainter extends CustomPainter {
           edge.end.dy,
         );
 
-      final isSelected = state.session.selectedEdgeIds.contains(
-        edge.relationId,
-      );
-      final color = RelationStyleHelper.getRelationColor(
-        edge.relationType,
-        isBidirectional: edge.isBidirectional,
-        isDark: isDark,
-        isSelected: isSelected,
-      );
-
-      if (isSelected) {
+      if (isSelected || isHighlighted) {
         RelationStyleHelper.drawGlow(canvas, path, color);
       }
 
       final strokePaint = Paint()
         ..color = color
-        ..strokeWidth = isSelected
-            ? 2.6
+        ..strokeWidth = isSelected || isHighlighted
+            ? 2.8
             : (lod == GraphLodLevel.overview ? 1.2 : 1.7)
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
@@ -366,14 +538,15 @@ class RelationCanvasPainter extends CustomPainter {
       }
 
       if ((lod == GraphLodLevel.full && !edge.labelHiddenByCrowding) ||
-          isSelected) {
+          isSelected ||
+          isHighlighted) {
         RelationStyleHelper.drawRelationBadge(
           canvas,
           _badgePainter,
           edge.relationType,
           edge.labelCenter,
           color: color,
-          isSelected: isSelected,
+          isSelected: isSelected || isHighlighted,
           isDark: isDark,
           scale: scale,
         );
@@ -388,6 +561,7 @@ class RelationCanvasPainter extends CustomPainter {
     required SceneGeometry geometry,
     required Rect visibleWorldRect,
     required GraphLodLevel lod,
+    Set<int>? matchingNodeIds,
   }) {
     if (geometry.orderedNodes.isEmpty) return;
 
@@ -395,6 +569,7 @@ class RelationCanvasPainter extends CustomPainter {
         !state.session.isReadOnly &&
         !doc.isWorldLocked &&
         lod != GraphLodLevel.overview;
+    final highlightedNodeIds = state.session.filter.highlightedPathNodeIds;
 
     for (final nodeGeo in geometry.orderedNodes) {
       final node = doc.nodes[nodeGeo.characterId];
@@ -406,20 +581,29 @@ class RelationCanvasPainter extends CustomPainter {
         node.characterId,
       );
       final isHovered = state.session.hoveredNodeId == node.characterId;
+      final isPathHighlighted = highlightedNodeIds.contains(node.characterId);
       final isConnectSource =
           state.session.pendingConnectSourceNodeId == node.characterId ||
           state.transient.connectingFromNodeId == node.characterId;
       final isConnectTarget =
           state.transient.connectingTargetNodeId == node.characterId;
+      final isDimmed =
+          matchingNodeIds != null &&
+          !isSelected &&
+          !isPathHighlighted &&
+          !isConnectSource &&
+          !isConnectTarget &&
+          !matchingNodeIds.contains(node.characterId);
 
-      final accent = _genderAccentColor(node.gender);
+      final rawAccent = _genderAccentColor(node.gender);
+      final accent = isDimmed ? rawAccent.withValues(alpha: 0.25) : rawAccent;
 
       if (lod == GraphLodLevel.overview) {
         _paintOverviewNode(
           canvas,
           rect.center,
           accent,
-          isSelected || isConnectSource || isConnectTarget,
+          isSelected || isPathHighlighted || isConnectSource || isConnectTarget,
         );
       } else if (state.session.nodeViewMode == EditorNodeViewMode.pedigree) {
         _paintPedigreeNode(
@@ -429,6 +613,7 @@ class RelationCanvasPainter extends CustomPainter {
           accent,
           isSelected || isConnectSource,
           isHovered || isConnectTarget,
+          isDimmed: isDimmed,
         );
       } else if (lod == GraphLodLevel.medium ||
           state.session.nodeViewMode == EditorNodeViewMode.compact) {
@@ -439,6 +624,7 @@ class RelationCanvasPainter extends CustomPainter {
           accent,
           isSelected || isConnectSource,
           isHovered || isConnectTarget,
+          isDimmed: isDimmed,
         );
       } else {
         _paintFullNode(
@@ -448,6 +634,20 @@ class RelationCanvasPainter extends CustomPainter {
           accent,
           isSelected || isConnectSource,
           isHovered || isConnectTarget,
+          isDimmed: isDimmed,
+        );
+      }
+
+      if (isPathHighlighted) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            rect.inflate(4.5),
+            const Radius.circular(AppRadius.md + 3.5),
+          ),
+          Paint()
+            ..color = _pathHighlightColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.6,
         );
       }
 
@@ -552,13 +752,15 @@ class RelationCanvasPainter extends CustomPainter {
     GraphNodeData node,
     Color accent,
     bool isSelected,
-    bool isHovered,
-  ) {
+    bool isHovered, {
+    bool isDimmed = false,
+  }) {
     final rrect = RRect.fromRectAndRadius(
       rect,
       const Radius.circular(AppRadius.md),
     );
-    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final surface = (isDark ? AppColors.darkSurface : AppColors.lightSurface)
+        .withValues(alpha: isDimmed ? 0.55 : 1.0);
     final border = isSelected
         ? AppColors.brand
         : (isHovered
@@ -599,6 +801,7 @@ class RelationCanvasPainter extends CustomPainter {
       name: node.name,
       maxWidth: math.max(20.0, rect.right - textLeft - 8.0),
       fontSize: 12.0,
+      isDimmed: isDimmed,
     );
     tp.paint(canvas, Offset(textLeft, rect.center.dy - tp.height / 2.0));
   }
@@ -609,9 +812,11 @@ class RelationCanvasPainter extends CustomPainter {
     GraphNodeData node,
     Color accent,
     bool isSelected,
-    bool isHovered,
-  ) {
-    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    bool isHovered, {
+    bool isDimmed = false,
+  }) {
+    final surface = (isDark ? AppColors.darkSurface : AppColors.lightSurface)
+        .withValues(alpha: isDimmed ? 0.55 : 1.0);
     final border = isSelected
         ? AppColors.brand
         : (isHovered
@@ -660,6 +865,7 @@ class RelationCanvasPainter extends CustomPainter {
       name: node.name,
       maxWidth: rect.width + 24.0,
       fontSize: 11.5,
+      isDimmed: isDimmed,
     );
     final labelCenter = Offset(rect.center.dx, rect.bottom - 7.0);
     final pillRect = RRect.fromRectAndRadius(
@@ -686,18 +892,21 @@ class RelationCanvasPainter extends CustomPainter {
     GraphNodeData node,
     Color accent,
     bool isSelected,
-    bool isHovered,
-  ) {
+    bool isHovered, {
+    bool isDimmed = false,
+  }) {
     final rrect = RRect.fromRectAndRadius(
       rect,
       const Radius.circular(AppRadius.md),
     );
-    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final surface = (isDark ? AppColors.darkSurface : AppColors.lightSurface)
+        .withValues(alpha: isDimmed ? 0.55 : 1.0);
     final border = isSelected
         ? AppColors.brand
         : (isHovered
               ? AppColors.brand.withValues(alpha: 0.55)
-              : (isDark ? AppColors.darkBorder : AppColors.lightBorder));
+              : (isDark ? AppColors.darkBorder : AppColors.lightBorder)
+                    .withValues(alpha: isDimmed ? 0.35 : 1.0));
 
     final shadowColor = isSelected
         ? AppColors.brand.withValues(alpha: 0.28)
@@ -738,11 +947,14 @@ class RelationCanvasPainter extends CustomPainter {
       name: node.name,
       maxWidth: maxTextWidth,
       fontSize: 13.0,
+      isDimmed: isDimmed,
     );
     tp.paint(canvas, Offset(textLeft, rect.center.dy - tp.height / 2.0));
 
     // Subtle status dot at top-right corner
-    final statusColor = _statusDotColor(node.status);
+    final statusColor = _statusDotColor(
+      node.status,
+    ).withValues(alpha: isDimmed ? 0.25 : 1.0);
     canvas.drawCircle(
       Offset(rect.right - 9.0, rect.top + 9.0),
       3.2,
@@ -845,18 +1057,26 @@ class RelationCanvasPainter extends CustomPainter {
     required String name,
     required double maxWidth,
     required double fontSize,
+    bool isDimmed = false,
   }) {
-    final key = '${isDark ? 1 : 0}|$fontSize|${maxWidth.round()}|$name';
+    final key =
+        '${isDark ? 1 : 0}|${isDimmed ? 1 : 0}|$fontSize|${maxWidth.round()}|$name';
     final cached = _nodeLabelCache[key];
     if (cached != null) return cached;
 
     if (_nodeLabelCache.length >= _maxTextCacheEntries) {
+      for (final tp in _nodeLabelCache.values) {
+        tp.dispose();
+      }
       _nodeLabelCache.clear();
     }
 
-    final textColor = isDark
+    final rawTextColor = isDark
         ? AppColors.darkTextPrimary
         : AppColors.lightTextPrimary;
+    final textColor = isDimmed
+        ? rawTextColor.withValues(alpha: 0.35)
+        : rawTextColor;
 
     final tp = TextPainter(
       text: TextSpan(
