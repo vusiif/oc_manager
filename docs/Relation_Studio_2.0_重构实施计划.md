@@ -343,11 +343,11 @@ SceneGeometry: nodes, edges, groups, contentBounds, revision
 
 ### Phase 5 — 切换正式入口与清理（P0）
 
-- [ ] **RS-050**：准备发布候选与一致性备份；用真实旧数据库副本完成升级与往返操作。
-- [ ] **RS-051**：将 `lib/app.dart` 中 `/world/:worldId/graph` 的正式入口切换到新编辑器，检查所有现有导航与深链接。
-- [ ] **RS-052**：临时保留受控回退入口仅供验证，限制为只读或明确单会话；确认负坐标/新数据兼容风险。
-- [ ] **RS-053**：在新版验收完成、维护者确认后删除旧页面、旧交互 Helper 和废弃导出实现；迁移仍被引用的算法到合适公共模块。检查无未使用入口和重复实现。
-- [ ] **RS-054**：更新 README、TODO、STATUS/PROGRESS、ROADMAP 与发布说明；版本号由维护者决定。
+- [x] **RS-050**：准备发布候选与一致性备份；用真实旧数据库副本完成升级与往返操作。（已完成：新增 [phase5_cutover_compat_test.dart](test/relation_editor/phase5_cutover_compat_test.dart)，基于真实磁盘 SQLite 文件 `NativeDatabase(File)` 验证 `canvasId == null` 历史布局、多画布克隆、`filterConfig`、负坐标 `(-480, -320)` 与世界观只读锁跨多轮开关库 100% 无损往返）
+- [x] **RS-051**：将 `lib/app.dart` 中 `/world/:worldId/graph` 的正式入口切换到新编辑器，检查所有现有导航与深链接。（已完成：在 [lib/app.dart](lib/app.dart) 将 `/world/:worldId/graph`（支持 `?canvasId=` 参数）切换至 `RelationEditorPage` 并保留 `/world/:worldId/graph-v2` 兼容别名，全仓 `MainShell`、`CommandPaletteService`、`ConsistencyCheckerDialog` 与 `Ctrl+G` 自动无缝切换，经 [canvas_prototype_widget_test.dart](test/relation_editor/canvas_prototype_widget_test.dart) 验证）
+- [x] **RS-052**：临时保留受控回退入口仅供验证，限制为只读或明确单会话；确认负坐标/新数据兼容风险。（已完成：新增 [legacy_graph_readonly_page.dart](lib/features/relation_editor/presentation/legacy_graph_readonly_page.dart) 挂载于 `/world/:worldId/graph-legacy`，通过 `AbsorbPointer` 与失焦隔离锁定编辑交互，并在存在负坐标节点时明确提示视口偏移差异与一键跳转新版入口）
+- [ ] **RS-053**：在新版验收完成、维护者确认后删除旧页面、旧交互 Helper 和废弃导出实现；迁移仍被引用的算法到合适公共模块。检查无未使用入口和重复实现。（**待维护者确认放行**：`/world/:worldId/graph` 正式入口已切换完成；为安全保留回退对比预览与现有旧版回归测试，`lib/features/relation/` 暂未删除，待维护者真机验收确认后再执行清理并迁移 `RelationStyleHelper`、`RelationPathFinder`、`GraphAutoLayoutEngine`、`RelationPathDialog` 与 `NodeAlignMode`）
+- [x] **RS-054**：更新 README、TODO、STATUS/PROGRESS、ROADMAP 与发布说明；版本号由维护者决定。（已完成：已同步 [README.md](README.md)、[TODO.md](TODO.md)、[STATUS.md](STATUS.md)、[PROGRESS.md](PROGRESS.md)、[ROADMAP.md](ROADMAP.md) 与 [HANDOFF.md](.agents/HANDOFF.md)，不擅自改动 `pubspec.yaml` 版本号）
 
 验收：正式入口只有一套可写关系编辑器；旧模块无死代码；现有数据正常打开并可编辑；发布说明明确行为改变和备份建议。
 
@@ -478,4 +478,4 @@ Windows 构建需要 Windows 工具链；Android 构建需要 Android SDK/JDK �
 | 剧透保护 | 设定字段、关系、事件的展示可见性；必须覆盖导出预览，避免误泄露 | P2 |
 | 角色委托管理 | 约稿状态、画师、参考图和预算；先确认真实使用需求 | P3 |
 
-**当前阶段进度：Phase 0（`ece2009`）、Phase 1（`87eb3ff`）、Phase 2（`d23dce9`）与 Phase 3（`fdb5e8b`）已本地提交，Phase 4（`RS-040` 至 `RS-045`）已完成并通过 363 项全量测试及 Windows / Android Release 构建验证（工作区待审提交），下一阶段任务为 Phase 5（`RS-050` 至 `RS-054`：发布前真实副本往返验证、切换 `/world/:worldId/graph` 正式入口、旧版死代码清理与文档发布）。**
+**当前阶段进度：Phase 0（`ece2009`）、Phase 1（`87eb3ff`）、Phase 2（`d23dce9`）、Phase 3（`fdb5e8b`）与 Phase 4（`8702b4b`）已本地提交；Phase 5 正式入口切换（`RS-050`、`RS-051`、`RS-052`、`RS-054`）已完成并通过全量 `365/365` 测试及 Windows Release 构建验证（待审提交），唯一剩余项 `RS-053`（删除 `lib/features/relation/` 旧代码与迁移公共算法）等待维护者验收确认后执行。**

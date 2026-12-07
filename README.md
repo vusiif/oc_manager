@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white&style=flat-square" alt="Dart" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-4CAF50?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v16-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Tests-310%2F310%20Passed-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-365%2F365%20Passed-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(Atomic%20%26%20Isolation)-orange?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
 </p>
@@ -38,16 +38,19 @@
   - 内置 4 套高保真视觉排版主题（**现代杂志 / 古典传奇 / 赛博霓虹 / 绝密档案**），智能聚合档案、六维雷达、生平轨迹与画廊切片；
   - 支持 **1x / 2x / 3x** 级无损高清 PNG 海报一键导出并支持打开目录定位。
 
-### 3. 可视化人物关系与家谱图谱 (Obsidian-style Relation Canvas)
-- **Obsidian Canvas 交互对齐**：
-  - **边缘悬停手柄直连**：鼠标移至人物节点边缘自动浮现 `+` 手柄，拖拽预览连线至目标人物一键建立关系；
-  - **连线选中高亮与管理**：点击关系线呈现品牌色光晕（Halo Glow），唤起“双向/单向切换”、“反转箭头”、“编辑备注”、“安全删除”四合一快捷弹窗；
-- **精确外框几何算法 (`GraphGeometry`)**：
-  - 依据男性（矩形）、女性（圆形）、其他（菱形）边界精确求解光线相交切点，连线与箭头严密贴合节点外轮廓，彻底消除箭头穿透节点内部的视觉缺陷；
-- **多重关系与反向边支持**：同对人物多重关系自适应走弧线排版，根据真实方向独立计算正反向与切线偏角；
-- **遗传图谱家谱树**：支持单亲、双亲、多子女的复杂家族谱系连线渲染；
-- **自适应居中与缩放 (Fit to View)**：一键平滑计算节点包围盒并居中呈现全图；
-- **无损 PNG 导出**：基于底层矢量 `PictureRecorder` + `Canvas` 自动计算节点外接矩形与安全边距，将整张关系图无损导出为高清 PNG 图片。
+### 3. 可视化人物关系与家谱工作台 (Relation Studio 2.0)
+- **纯 Dart Canvas 单画布引擎 (`/world/:worldId/graph`)**：
+  - 统一世界坐标与视口缩放变换，全面支持负坐标节点、鼠标滚轮以光标为中心缩放、双指捏合与高刷新率拖动预览，拖拽与平移不触发 Widget 树重建；
+  - 配备自适应三栏响应式桌面布局（`< 720px` 自动切换为移动端 `Drawer` 人物资源库 + `BottomSheet` 检查器）、可折叠导览小地图、缩放控制条与全屏画布模式；
+- **多形态卡片与统一几何路由 (`SceneGeometry`)**：
+  - 支持 **标准头像卡片**（异步 `ui.Image` LRU 缓存 + 状态点）、**紧凑模式** 与 **家谱视图** 三种展示形态，及按缩放比例切换的细节层次（LOD）与视口裁剪；
+  - 同对人物多重关系自动分流走弧线（lane）并智能防遮挡避让标签，重叠连线支持点击消歧菜单；
+  - **家谱正交干支线树**：单亲/双亲到多子女自动计算正交干支路由，干线命中整组、分支命中单个子女关系；
+- **命令化编辑、分析与统一场景导出**：
+  - 支持端口拖出吸附连线、连线模式两端点选、框选多节点及六向对齐/分布、单步撤销/重做（`Ctrl+Z` / `Ctrl+Y`）与世界观只读锁定守卫；
+  - 支持多命名画布全生命周期与分画布筛选条件（分组/关系类型/状态）持久化、环形/分层/网格自动布局实时预览与单步撤销、BFS 最短关系寻径与画布高亮；
+  - **PNG / SVG 统一场景导出**：共享画布几何路由导出 PNG 与 W3C SVG（支持负坐标 `viewBox`、全部/当前筛选范围、透明/纯色背景切换与超大图像素预算自动降采样）；
+  - > **兼容提示**：正式入口已切换至 Relation Studio 2.0；若需临时对照旧版布局，可通过 `/world/:worldId/graph-legacy` 打开只读回退预览（在旧版查看包含负坐标的画布时视口偏移可能与新版不同）。建议在大规模调整画布前通过“项目备份”保留快照。
 
 ### 4. 纪元编年史与生平时间轴 (World Chronicle & Timeline)
 - **世界观全景编年史大厅 (`ChroniclePage`)**：
@@ -230,7 +233,7 @@ dart run build_runner build --delete-conflicting-outputs
 # 4. 运行静态代码检查（保证 0 issues）
 flutter analyze
 
-# 5. 运行完整自动化测试套件（全量 310 项全部通过）
+# 5. 运行完整自动化测试套件（全量 365 项全部通过）
 flutter test
 
 # 6. 本地 Windows 桌面端调试运行
@@ -260,9 +263,11 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 
 ---
 
-## 🧪 自动化测试验证 (310 项全绿)
+## 🧪 自动化测试验证 (365 项全绿)
 
 项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据：
+
+- **`test/relation_editor/` (55 项专项测试)**：**Relation Studio 2.0 全链路套件**，覆盖视口与负坐标往返、纯 Canvas 零重建交互、事务化 `CommandEngine` 与失败回滚、统一 `SceneGeometry` 多边/家谱干支线路由及精确曲线命中、响应式三栏与移动端布局、多画布生命周期与 `filterConfig` 持久化、自动布局预览/单步撤销与最短路径、PNG/SVG 统一场景导出、100/500/1000 节点规模压测以及磁盘 SQLite 文件多轮升级往返验证；
 
 - **`test/consistency_timeline_age_test.dart`**：**时间与年龄一致性检查 (CONSIST-002)**，验证 `TimelineDateParser` 正负数与公元前/BCE/星历解析、模糊词条（太古/未知）安全避让不误断言、生卒年时序矛盾诊断、出生前事件与逝世后事件时序交叉验证（放行先祖开天与追思追封纪念类事件）、存活人设状态与死亡事件记录矛盾、以及凡人极端寿命提示；
 - **`test/consistency_rule_engine_test.dart`**：**设定一致性规则引擎基础 (CONSIST-001)**，验证 `ConsistencyRule` 抽象规则契约、`ConsistencyRuleRegistry` 规则注册与动态启停过滤、纯内存 `ConsistencyContext` 零依赖评估、修复建议与依据数据生成、以及 `checkCharacter` 单角色精准定向诊断；

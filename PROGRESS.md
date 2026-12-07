@@ -14,11 +14,12 @@
 - **无限动态画布与手势互斥锁**：关系图谱解除物理视口限制（`constrained: false`），引入 `_isNodeInteracting` 手势互斥锁彻底解决平移抢夺；三级 LOD (`full`, `medium`, `overview`) 全部支持桌面右键与触屏长按，平移缩放无边界限制。
 - **全工程单文件行数合规**：严格执行模块化拆分，保持高内聚低耦合；核心列表已全面虚拟化/分页。
 - **资源安全与无泄漏生命周期**：移除已 EOL 的 `sqlite3_flutter_libs` 直连 `sqlite3` 3.x；补齐世界观只读防误改锁与回收站/导出包全量百科与故事线覆盖。
-- **自动化测试套件**：全量 **310 项测试用例（60 个测试文件）全部 100% 绿色通过**，`dart format` 0 变更，`flutter analyze` 保持 **0 issues**。
+- **自动化测试套件**：全量 **365 项测试用例全部 100% 绿色通过**（含 Relation Studio 2.0 专项 55 项），`dart format` 0 变更，`flutter analyze` 保持 **0 issues**。
 
-### 关系图谱 2.0、效率体验与多端适配 (最新进度)
-- [x] **Milanote 角色卡片节点 & Obsidian Canvas 检查器**：接入 `OcAvatar` 真实头像与磨砂姓名胶囊；支持点击连线/标签激活发光高亮与左下角属性检查面板；
-- [x] **框选、多选批量移动与几何打磨**：支持模式切换与 `Shift+拖拽` 框选、多节点同步平移、6 种对齐/分布与批量撤销、家谱总线防穿刺与反向边退缩校准；
+### Relation Studio 2.0 重构与正式入口切换 (最新进度)
+- [x] **纯 Dart Canvas 核心与统一几何 (`RS-001 ~ RS-025`)**：独立模块 `lib/features/relation_editor/` 落地世界/视口变换（支持负坐标）、`CommandEngine` 事务撤销重做、`WorldLockGuard` 只读保护、`SceneGeometry` 多边 lane + 家谱正交干支线路由与精准曲线命中；
+- [x] **三栏响应式工作台、功能对等与性能优化 (`RS-030 ~ RS-045`)**：完成人物资源库（搜索/筛选/拖拽/定位）、三视图头像节点（`AvatarImageCache` LRU）、上下文检查器、可折叠小地图、多画布与 `filterConfig` 持久化、自动布局预览+单步撤销、最短路径高亮、PNG/SVG 统一场景导出及 1000 节点压测优化；
+- [-] **正式入口切换与兼容回退 (`RS-050 ~ RS-052`, `RS-054`)**：`/world/:worldId/graph` 已切换为 `RelationEditorPage`，保留 `/world/:worldId/graph-legacy` 只读回退与负坐标提示并完成实盘 SQLite 往返测试；剩余 `RS-053`（删除旧版 `lib/features/relation/` 死代码）待维护者确认后执行；
 - [x] **工作台 UX 与模板生态闭环**：完成 `UX-002`（最近访问与固定收藏）、`UX-003`（全应用快捷键与帮助面板）、`UX-004`（一键示例世界观）、`UX-006`（移动端 `Drawer` 抽屉、返回键分级回退与 APK 构建）及 `TPL-001/002`（纯字段模板导出导入与 5 套官方预设）。
 
 ---

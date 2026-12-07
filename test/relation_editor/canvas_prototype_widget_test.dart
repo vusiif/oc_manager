@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:oc_manager/app.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/relation/relation_graph_page.dart';
+import 'package:oc_manager/features/relation_editor/presentation/legacy_graph_readonly_page.dart';
 import 'package:oc_manager/features/relation_editor/presentation/relation_canvas_surface.dart';
 import 'package:oc_manager/features/relation_editor/presentation/relation_editor_page.dart';
 import 'package:oc_manager/features/relation_editor/rendering/relation_canvas_painter.dart';
@@ -188,7 +188,7 @@ void main() {
     );
 
     testWidgets(
-      'isolated route /world/:id/graph-v2 coexists with legacy /world/:id/graph',
+      'formal route /world/:id/graph and alias /graph-v2 mount RelationEditorPage while /graph-legacy is read-only fallback',
       (tester) async {
         final ids = await RelationEditorFixtures.seedStandardWorld(db);
 
@@ -200,11 +200,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Navigate to v2 route via GoRouter and verify query parameter canvasId
+        // 1. Formal /world/:id/graph entry loads RelationEditorPage and honors canvasId query param
         final navContext = rootNavigatorKey.currentContext!;
-        GoRouter.of(navContext).push(
-          '/world/${ids.worldId}/graph-v2?canvasId=${ids.secondaryCanvasId}',
-        );
+        GoRouter.of(
+          navContext,
+        ).push('/world/${ids.worldId}/graph?canvasId=${ids.secondaryCanvasId}');
         await tester.pumpAndSettle();
 
         expect(find.byType(RelationEditorPage), findsOneWidget);
@@ -212,16 +212,25 @@ void main() {
         expect(find.text('支线画布'), findsOneWidget);
         expect(find.text('150%'), findsOneWidget);
 
-        // Pop and verify legacy /world/:id/graph still resolves to RelationGraphPage
+        // 2. Alias /world/:id/graph-v2 continues to resolve to RelationEditorPage
         GoRouter.of(rootNavigatorKey.currentContext!).pop();
         await tester.pumpAndSettle();
         GoRouter.of(
           rootNavigatorKey.currentContext!,
-        ).push('/world/${ids.worldId}/graph');
+        ).push('/world/${ids.worldId}/graph-v2');
+        await tester.pumpAndSettle();
+        expect(find.byType(RelationEditorPage), findsOneWidget);
+
+        // 3. Controlled fallback /world/:id/graph-legacy resolves to LegacyGraphReadOnlyPage
+        GoRouter.of(rootNavigatorKey.currentContext!).pop();
+        await tester.pumpAndSettle();
+        GoRouter.of(
+          rootNavigatorKey.currentContext!,
+        ).push('/world/${ids.worldId}/graph-legacy');
         await tester.pumpAndSettle();
 
-        expect(find.byType(RelationGraphPage), findsOneWidget);
-        expect(find.byType(RelationEditorPage), findsNothing);
+        expect(find.byType(LegacyGraphReadOnlyPage), findsOneWidget);
+        expect(find.text('旧版关系图（只读回退预览）'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));

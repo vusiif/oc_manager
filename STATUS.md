@@ -11,13 +11,19 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v16** | 26 张表、13 个 DAO、31 个高频外键索引与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **310 / 310 项全部通过 (100%)** | 60 个测试文件覆盖回收站级联与百科关系恢复、`.ocpkg` v2.0 往返、设定集百科导出、Schema v1/v6/v15→v16 确定性迁移、SQL JOIN 深度与统一检索、只读世界观锁、千级数据压测虚拟化与无障碍语义 |
-| **代码静态分析** | **0 Issues Found** | `dart format`（319 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **365 / 365 项全部通过 (100%)** | 包含 Relation Studio 2.0 专项 55 项（负坐标、统一几何、PNG/SVG 导出、1000 节点压测、磁盘 SQLite 往返与路由切换）及全库核心回归（回收站恢复、`.ocpkg` v2.0、Schema v16 迁移、深度检索、只读锁、无障碍等） |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test`（359 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.47+ / Dart 3.13+ + Riverpod 2.6 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2026-12-06] 阶段 AU：Relation Studio 2.0 纯 Canvas 重构与正式入口切换 (`RS-001 ~ RS-052`, `RS-054`)
+- **隔离内核与命令引擎 (`lib/features/relation_editor/`)**：构建 `GraphDocument` / `EditorSessionState` / `InteractionTransientState` 状态所有权、`ViewportController` 负坐标与锚点缩放、统一 `InteractionController` 指针状态机与事务型 `CommandEngine`（失败保护历史栈与 `WorldLockGuard` 只读守卫）。
+- **统一场景几何与纯 Canvas 渲染**：实现 `SceneGeometryBuilder` / `SceneHitTester`（多边 lane、标签防碰撞、家谱正交干支线路由与真实曲线命中）、`RelationCanvasPainter`（纯自绘零重建、`standard`/`compact`/`pedigree` 三模式、`AvatarImageCache` LRU 头像缓存）与 `_RectSpatialGrid` + `updateMovedNodes` 增量拖拽优化（1000 节点 / 3000 边实测全量构图 `19–26ms`、增量拖拽 `4–10ms`、概览 LOD 绘制 `4–8ms`）。
+- **UI 交互、导出与正式入口切换**：落地三栏桌面与移动端 Drawer/BottomSheet 布局、人物资源库、上下文检查器、可折叠小地图、多画布管理与筛选持久化、自动布局预览+单步撤销、最短路径高亮及 `SceneExporter` 统一 PNG/SVG 导出；在 `lib/app.dart` 将正式入口 `/world/:worldId/graph` 切换为 `RelationEditorPage`，并保留只读回退路由 `/world/:worldId/graph-legacy`（`RS-053` 旧代码清理待维护者验收确认后执行）。
+- **验证与构建**：`dart format` 359 文件 0 变更，`flutter analyze` 0 issues，`flutter test test/relation_editor` 55/55 通过，全量 `flutter test` **365 / 365** 通过，`flutter build windows --release`（48.6s）构建成功；Android `flutter build apk --release` 于 Phase 4 实测通过（88.9s，未在 Phase 5 路由切换后重复打包）。
 
 ### [2026-12-06] 阶段 AT：全量架构加固与 TODO Next 阶段全面闭环 (REL-001, DATA-001~002, DOC-003, PERF-002, SEARCH-001, QA-003, DEP-001, UX-005, UX-007)
 - **REL-001**：重写 Git 历史移除 `Output/` 下 5 个历史 `.apk`/`.exe` 二进制产物，`.git` pack 体积由 `71.85 MiB` 缩减至 `1.10 MiB`；`.gitignore` 新增构建产物拦截规则。

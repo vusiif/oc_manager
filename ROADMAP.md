@@ -21,6 +21,7 @@ flowchart LR
     M9 --> M10["✅ v2.0.0 知识网络与地缘拓扑\n(已全部完成)"]
     M10 --> M11["✅ v2.1.0 故事工坊与篇章场景大纲\n(已全部完成)"]
     M11 --> M12["✅ v2.2.0 全链路架构审查与无限关系图谱\n(已全部完成)"]
+    M12 --> M13["🚧 v2.2.0+6 Relation Studio 2.0\n(正式入口已切换，待确认清理旧版)"]
 ```
 
 ---
@@ -135,6 +136,13 @@ flowchart LR
 - 幂等内容去重与滚动修剪（默认保留 20 条）；
 - 安全快照归档与回滚恢复（回滚前先自动备份当前内容）；
 - 双向对比弹窗 `RevisionHistoryDialog`（时序轴、字数增减差值、正文预览、防误触确认）。
+
+---
+
+## 📌 Milestone 6 (v2.2.0+6): Relation Studio 2.0 纯 Canvas 内核重构与正式切换 🚧 (待清理旧版)
+> **核心目标**：以单一世界坐标 Canvas 内核彻底解决缩放漂移、负坐标限制、手势冲突与导出不一致问题，并实现 100/500/1000 节点规模化编辑体验。
+- **Phase 0–4 已完成**：`lib/features/relation_editor/` 独立内核、`CommandEngine` 事务撤销、统一 `SceneGeometry`（多边分流/家谱干支线/曲线命中）、三栏与移动端响应式 UI、`SceneExporter` 统一 PNG/SVG 导出及 1000 节点空间索引增量优化；
+- **Phase 5 正式入口切换**：`/world/:worldId/graph` 已切换为 `RelationEditorPage`，`/world/:worldId/graph-legacy` 作为受控只读回退保留，待真机验收确认后清理 `lib/features/relation/` 旧代码（`RS-053`）。
 
 ---
 
