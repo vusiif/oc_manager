@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/design/design_tokens.dart';
 import '../../../data/database/app_database.dart';
@@ -11,10 +12,17 @@ import '../application/relation_editor_controller.dart';
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
 import '../geometry/scene_hit_tester.dart';
+import '../rendering/avatar_image_cache.dart';
 import 'relation_canvas_surface.dart';
 import 'relation_editor_dialogs.dart';
+import 'widgets/character_library_panel.dart';
+import 'widgets/context_inspector_panel.dart';
+import 'widgets/editor_minimap.dart';
+import 'widgets/editor_top_bar.dart';
+import 'widgets/floating_mode_toolbar.dart';
+import 'widgets/zoom_control_bar.dart';
 
-/// Isolated Relation Studio 2.0 editor page mounted at `/world/:worldId/graph-v2`.
+/// Responsive Relation Studio 2.0 editor page mounted at `/world/:worldId/graph-v2`.
 class RelationEditorPage extends ConsumerStatefulWidget {
   final int worldId;
   final int? canvasId;
@@ -34,14 +42,28 @@ class RelationEditorPage extends ConsumerStatefulWidget {
 }
 
 class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
+  static const double _compactBreakpoint = 720.0;
+  static const double _wideDesktopBreakpoint = 1080.0;
+
   late final RelationEditorController _controller;
+  late final AvatarImageCache _avatarCache;
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'RelationEditor');
+  final FocusNode _librarySearchFocusNode = FocusNode(
+    debugLabel: 'LibrarySearch',
+  );
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final GlobalKey _surfaceKey = GlobalKey();
-  Size _viewportSize = Size.zero;
+
+  Size _canvasViewportSize = Size.zero;
+  bool _showLeftPanel = true;
+  bool? _showRightPanelOverride;
+  bool _isFullscreen = false;
+  bool? _minimapExpandedOverride;
 
   @override
   void initState() {
     super.initState();
+    _avatarCache = AvatarImageCache();
     _controller = RelationEditorController(
       repository: ref.read(graphRepositoryProvider),
       onFeedback: _showFeedback,
@@ -49,6 +71,9 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
           unawaited(_handleConnectionCompleted(fromId, toId)),
       onEdgeDisambiguationRequested: (candidates, localPos) =>
           unawaited(_handleEdgeDisambiguation(candidates, localPos)),
+      onNodeDoubleTapped: _openCharacterProfile,
+      onContextMenuRequested: (localPos, target) =>
+          unawaited(_handleContextMenu(localPos, target)),
     );
     unawaited(
       _controller.initialize(
@@ -75,6 +100,8 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
   @override
   void dispose() {
     _keyboardFocusNode.dispose();
+    _librarySearchFocusNode.dispose();
+    _avatarCache.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -92,6 +119,14 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
           duration: const Duration(seconds: 2),
         ),
       );
+  }
+
+  void _openCharacterProfile(int characterId) {
+    if (!mounted) return;
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      unawaited(router.push('/world/${widget.worldId}/character/$characterId'));
+    }
   }
 
   Future<void> _handleConnectionCompleted(int fromId, int toId) async {
@@ -151,6 +186,110 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
 
     if (!mounted || picked == null) return;
     _controller.selectHitCandidate(picked);
+  }
+
+  Future<void> _handleContextMenu(
+    Offset localPos,
+    HitTestCandidate? target,
+  ) async {
+    if (!mounted) return;
+    final renderObj = _surfaceKey.currentContext?.findRenderObject();
+    if (renderObj is! RenderBox) return;
+
+    final globalPos = renderObj.localToGlobal(localPos);
+    final doc = _controller.document;
+    final isLocked = doc.isWorldLocked;
+
+    final items = <PopupMenuEntry<String>>[];
+    if (target?.kind == HitTargetKind.node && target?.nodeId != null) {
+      final nodeId = target!.nodeId!;
+      _controller.interactionController.renderNotifier.value = _controller
+          .renderNotifier
+          .value
+          .copyWith(
+            session: _controller.renderNotifier.value.session.copyWith(
+              selectedNodeIds: {nodeId},
+              selectedEdgeIds: const {},
+              clearSelectedFamilyGroup: true,
+            ),
+          );
+      items.addAll([
+        const PopupMenuItem(value: 'locate_node', child: Text('定位居中')),
+        const PopupMenuItem(value: 'open_profile', child: Text('打开完整人物档案')),
+        if (!isLocked) ...[
+          const PopupMenuItem(value: 'connect_node', child: Text('以此为起点连线')),
+          const PopupMenuItem(value: 'remove_node', child: Text('从画布移出')),
+        ],
+      ]);
+    } else if (target != null &&
+        (target.kind == HitTargetKind.edgeLabel ||
+            target.kind == HitTargetKind.edgePath ||
+            target.kind == HitTargetKind.familyBranch ||
+            target.kind == HitTargetKind.familyTrunk)) {
+      _controller.selectHitCandidate(target);
+      if (!isLocked) {
+        if (target.kind != HitTargetKind.familyTrunk &&
+            target.relationIds.length == 1) {
+          items.add(
+            const PopupMenuItem(value: 'edit_edge', child: Text('编辑关系')),
+          );
+        }
+        items.add(
+          PopupMenuItem(
+            value: 'delete_edges',
+            child: Text(
+              target.kind == HitTargetKind.familyTrunk ? '删除家谱组' : '删除关系',
+            ),
+          ),
+        );
+      }
+    } else {
+      items.addAll([
+        const PopupMenuItem(value: 'fit_all', child: Text('适应全部节点')),
+        if (!isLocked && doc.allCharacters.length >= 2)
+          const PopupMenuItem(value: 'add_family', child: Text('添加家谱关系')),
+      ]);
+    }
+
+    if (items.isEmpty) return;
+
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        globalPos.dx,
+        globalPos.dy,
+        globalPos.dx + 1,
+        globalPos.dy + 1,
+      ),
+      items: items,
+    );
+    if (!mounted || action == null) return;
+
+    switch (action) {
+      case 'locate_node':
+        if (target?.nodeId != null) {
+          _controller.focusOnCharacter(target!.nodeId!, _canvasViewportSize);
+        }
+      case 'open_profile':
+        if (target?.nodeId != null) {
+          _openCharacterProfile(target!.nodeId!);
+        }
+      case 'connect_node':
+        if (target?.nodeId != null) {
+          _controller.startConnectFromNode(target!.nodeId!);
+        }
+      case 'remove_node':
+        await _controller.removeSelectedNodes();
+      case 'edit_edge':
+        final edge = _controller.selectedEdges.firstOrNull;
+        if (edge != null) await _openEditEdgeDialog(edge);
+      case 'delete_edges':
+        await _confirmAndDeleteSelectedEdges();
+      case 'fit_all':
+        _fitToContent();
+      case 'add_family':
+        await _openCreateFamilyDialog();
+    }
   }
 
   String _describeHitCandidate(
@@ -268,6 +407,8 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
           _controller.renderNotifier.value.session.pendingConnectSourceNodeId !=
               null) {
         _controller.interactionController.cancelActiveInteraction();
+      } else if (_isFullscreen) {
+        setState(() => _isFullscreen = false);
       } else {
         _controller.interactionController.clearSelection();
       }
@@ -293,6 +434,17 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       return KeyEventResult.handled;
     }
 
+    if (ctrlOrMeta && event.logicalKey == LogicalKeyboardKey.keyF) {
+      setState(() {
+        _isFullscreen = false;
+        _showLeftPanel = true;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _librarySearchFocusNode.requestFocus();
+      });
+      return KeyEventResult.handled;
+    }
+
     if (event.logicalKey == LogicalKeyboardKey.delete ||
         event.logicalKey == LogicalKeyboardKey.backspace) {
       if (_controller.renderNotifier.value.session.selectedNodeIds.isNotEmpty) {
@@ -303,18 +455,36 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       return KeyEventResult.handled;
     }
 
-    if (!ctrlOrMeta && event.logicalKey == LogicalKeyboardKey.keyF) {
-      _fitToContent();
-      return KeyEventResult.handled;
+    if (!ctrlOrMeta) {
+      if (event.logicalKey == LogicalKeyboardKey.keyF) {
+        _fitToContent();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyV) {
+        _controller.interactionController.setToolMode(EditorToolMode.select);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyH) {
+        _controller.interactionController.setToolMode(EditorToolMode.pan);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyC &&
+          !_controller.document.isWorldLocked) {
+        _controller.interactionController.setToolMode(EditorToolMode.connect);
+        return KeyEventResult.handled;
+      }
     }
 
     return KeyEventResult.ignored;
   }
 
   void _zoomBy(double factor) {
-    final anchor = _viewportSize.isEmpty
+    final anchor = _canvasViewportSize.isEmpty
         ? Offset.zero
-        : Offset(_viewportSize.width / 2.0, _viewportSize.height / 2.0);
+        : Offset(
+            _canvasViewportSize.width / 2.0,
+            _canvasViewportSize.height / 2.0,
+          );
     _controller.viewportController.zoomByFactor(
       anchorScreen: anchor,
       factor: factor,
@@ -324,19 +494,96 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
   void _fitToContent() {
     _controller.viewportController.fitToBounds(
       contentBounds: _controller.document.computeContentBounds(),
-      viewportSize: _viewportSize,
+      viewportSize: _canvasViewportSize,
+    );
+  }
+
+  void _fitToSelection() {
+    _controller.viewportController.fitSelection(
+      selectedNodeIds: _controller.renderNotifier.value.session.selectedNodeIds,
+      viewportSize: _canvasViewportSize,
     );
   }
 
   void _placeAtViewportCenter(Character character) {
-    final screenCenter = _viewportSize.isEmpty
+    final screenCenter = _canvasViewportSize.isEmpty
         ? Offset.zero
-        : Offset(_viewportSize.width / 2.0, _viewportSize.height / 2.0);
+        : Offset(
+            _canvasViewportSize.width / 2.0,
+            _canvasViewportSize.height / 2.0,
+          );
     final worldCenter = _controller.viewportController.viewport.screenToWorld(
       screenCenter,
     );
     unawaited(
       _controller.placeCharacter(character, worldPosition: worldCenter),
+    );
+  }
+
+  void _openMobileInspectorSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => SizedBox(
+        height: MediaQuery.of(sheetCtx).size.height * 0.62,
+        child: _buildInspectorPanel(
+          isBottomSheet: true,
+          onClose: () => Navigator.pop(sheetCtx),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLibraryPanel({required bool isDrawer, VoidCallback? onClose}) {
+    return CharacterLibraryPanel(
+      renderNotifier: _controller.renderNotifier,
+      searchFocusNode: _librarySearchFocusNode,
+      isDrawer: isDrawer,
+      onClose: onClose,
+      onPlaceCharacter: (c) {
+        _placeAtViewportCenter(c);
+        if (isDrawer && mounted) Navigator.pop(context);
+      },
+      onLocateCharacter: (c) {
+        _controller.focusOnCharacter(c.id, _canvasViewportSize);
+        if (isDrawer && mounted) Navigator.pop(context);
+      },
+    );
+  }
+
+  Widget _buildInspectorPanel({
+    required bool isBottomSheet,
+    VoidCallback? onClose,
+  }) {
+    return ContextInspectorPanel(
+      renderNotifier: _controller.renderNotifier,
+      isBottomSheet: isBottomSheet,
+      onClose: onClose,
+      onChangeViewMode: _controller.interactionController.setNodeViewMode,
+      onFitAll: _fitToContent,
+      onFitSelection: _fitToSelection,
+      onOpenFamilyDialog: () => unawaited(_openCreateFamilyDialog()),
+      onOpenCharacterProfile: _openCharacterProfile,
+      onLocateCharacter: (id) =>
+          _controller.focusOnCharacter(id, _canvasViewportSize),
+      onStartConnectFromNode: _controller.startConnectFromNode,
+      onRemoveSelectedNodes: () => unawaited(_controller.removeSelectedNodes()),
+      onAlignNodes: (mode) => unawaited(_controller.alignSelectedNodes(mode)),
+      onSelectEdge: (edgeId) {
+        final current = _controller.renderNotifier.value;
+        _controller.renderNotifier.value = current.copyWith(
+          session: current.session.copyWith(
+            selectedNodeIds: const {},
+            selectedEdgeIds: {edgeId},
+            clearSelectedFamilyGroup: true,
+          ),
+        );
+      },
+      onUpdateRelation: (prev, next) =>
+          unawaited(_controller.updateRelation(previous: prev, next: next)),
+      onOpenEditRelationDialog: (edge) => unawaited(_openEditEdgeDialog(edge)),
+      onDeleteSelectedEdges: () => unawaited(_confirmAndDeleteSelectedEdges()),
     );
   }
 
@@ -347,7 +594,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       builder: (context, isLoading, _) {
         if (isLoading) {
           return Scaffold(
-            appBar: AppBar(title: const Text('关系工作台 2.0')),
+            appBar: AppBar(title: const Text('关系工作台')),
             body: const Center(child: CircularProgressIndicator()),
           );
         }
@@ -357,7 +604,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
           builder: (context, error, _) {
             if (error != null) {
               return Scaffold(
-                appBar: AppBar(title: const Text('关系工作台 2.0')),
+                appBar: AppBar(title: const Text('关系工作台')),
                 body: Center(
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.lg),
@@ -390,474 +637,359 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
             }
 
             final isDark = Theme.of(context).brightness == Brightness.dark;
-            return Focus(
-              focusNode: _keyboardFocusNode,
-              autofocus: true,
-              onKeyEvent: _handleKeyEvent,
-              child: Scaffold(
-                appBar: _buildAppBar(context),
-                body: LayoutBuilder(
-                  builder: (context, constraints) {
-                    _viewportSize = constraints.biggest;
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Positioned.fill(
-                          child: RelationCanvasSurface(
-                            key: _surfaceKey,
-                            renderNotifier: _controller.renderNotifier,
-                            interactionController:
-                                _controller.interactionController,
-                            onWidgetBuild: widget.onSurfaceBuild,
-                            onCanvasPaint: widget.onCanvasPaint,
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: ValueListenableBuilder<CanvasRenderState>(
-                              valueListenable: _controller.renderNotifier,
-                              builder: (context, state, _) {
-                                final doc = state.document;
-                                if (doc.nodes.isNotEmpty) {
-                                  return const SizedBox.shrink();
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final isCompact = constraints.maxWidth < _compactBreakpoint;
+                final isWideDesktop =
+                    constraints.maxWidth >= _wideDesktopBreakpoint;
+                final showRightPanel = _showRightPanelOverride ?? isWideDesktop;
+                final effectiveLeftOpen =
+                    !isCompact && !_isFullscreen && _showLeftPanel;
+                final effectiveRightOpen =
+                    !isCompact && !_isFullscreen && showRightPanel;
+                final minimapExpanded = _minimapExpandedOverride ?? !isCompact;
+
+                return PopScope(
+                  canPop:
+                      !_isFullscreen &&
+                      !_controller.interactionController.isInteracting,
+                  onPopInvokedWithResult: (didPop, _) {
+                    if (didPop) return;
+                    if (_controller.interactionController.isInteracting) {
+                      _controller.interactionController
+                          .cancelActiveInteraction();
+                    } else if (_isFullscreen) {
+                      setState(() => _isFullscreen = false);
+                    }
+                  },
+                  child: Focus(
+                    focusNode: _keyboardFocusNode,
+                    autofocus: true,
+                    onKeyEvent: _handleKeyEvent,
+                    child: Scaffold(
+                      key: _scaffoldKey,
+                      drawer: isCompact
+                          ? Drawer(
+                              child: SafeArea(
+                                child: _buildLibraryPanel(
+                                  isDrawer: true,
+                                  onClose: () => Navigator.pop(context),
+                                ),
+                              ),
+                            )
+                          : null,
+                      appBar: _isFullscreen
+                          ? null
+                          : EditorTopBar(
+                              renderNotifier: _controller.renderNotifier,
+                              canvasesNotifier: _controller.canvasesNotifier,
+                              commandEngine: _controller.commandEngine,
+                              activeCanvasId: _controller.canvasId,
+                              isCompact: isCompact,
+                              showLeftPanel: _showLeftPanel,
+                              showRightPanel: showRightPanel,
+                              isFullscreen: _isFullscreen,
+                              onSwitchCanvas: (id) =>
+                                  unawaited(_controller.switchCanvas(id)),
+                              onUndo: () => unawaited(_controller.undo()),
+                              onRedo: () => unawaited(_controller.redo()),
+                              onChangeViewMode: _controller
+                                  .interactionController
+                                  .setNodeViewMode,
+                              onToggleLeftPanel: () {
+                                if (isCompact) {
+                                  _scaffoldKey.currentState?.openDrawer();
+                                } else {
+                                  setState(
+                                    () => _showLeftPanel = !_showLeftPanel,
+                                  );
                                 }
-                                return Center(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: AppSpacing.lg,
-                                      vertical: AppSpacing.md,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? AppColors.darkSurface
-                                          : AppColors.lightSurface,
-                                      borderRadius: AppRadius.radiusMd,
-                                      border: Border.all(
-                                        color: isDark
-                                            ? AppColors.darkBorder
-                                            : AppColors.lightBorder,
+                              },
+                              onToggleRightPanel: () {
+                                if (isCompact) {
+                                  _openMobileInspectorSheet();
+                                } else {
+                                  setState(
+                                    () => _showRightPanelOverride =
+                                        !showRightPanel,
+                                  );
+                                }
+                              },
+                              onToggleFullscreen: () => setState(
+                                () => _isFullscreen = !_isFullscreen,
+                              ),
+                              onOpenFamilyDialog: () =>
+                                  unawaited(_openCreateFamilyDialog()),
+                              onFitAll: _fitToContent,
+                              onFitSelection: _fitToSelection,
+                            ),
+                      body: Row(
+                        children: [
+                          if (effectiveLeftOpen)
+                            _buildLibraryPanel(
+                              isDrawer: false,
+                              onClose: () =>
+                                  setState(() => _showLeftPanel = false),
+                            ),
+                          Expanded(
+                            child: LayoutBuilder(
+                              builder: (context, canvasConstraints) {
+                                _canvasViewportSize = canvasConstraints.biggest;
+                                return Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Positioned.fill(
+                                      child: RelationCanvasSurface(
+                                        key: _surfaceKey,
+                                        renderNotifier:
+                                            _controller.renderNotifier,
+                                        interactionController:
+                                            _controller.interactionController,
+                                        avatarCache: _avatarCache,
+                                        onCharacterDropped: (c, worldPos) =>
+                                            unawaited(
+                                              _controller.placeCharacter(
+                                                c,
+                                                worldPosition: worldPos,
+                                              ),
+                                            ),
+                                        onWidgetBuild: widget.onSurfaceBuild,
+                                        onCanvasPaint: widget.onCanvasPaint,
                                       ),
                                     ),
-                                    child: Text(
-                                      '当前画布暂无已放置角色（世界观共 ${doc.allCharacters.length} 名角色）',
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodyMedium,
+                                    Positioned.fill(
+                                      child: IgnorePointer(
+                                        child:
+                                            ValueListenableBuilder<
+                                              CanvasRenderState
+                                            >(
+                                              valueListenable:
+                                                  _controller.renderNotifier,
+                                              builder: (context, state, _) {
+                                                final doc = state.document;
+                                                if (doc.nodes.isNotEmpty) {
+                                                  return const SizedBox.shrink();
+                                                }
+                                                return Center(
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal:
+                                                              AppSpacing.lg,
+                                                          vertical:
+                                                              AppSpacing.md,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: isDark
+                                                          ? AppColors
+                                                                .darkSurface
+                                                          : AppColors
+                                                                .lightSurface,
+                                                      borderRadius:
+                                                          AppRadius.radiusMd,
+                                                      border: Border.all(
+                                                        color: isDark
+                                                            ? AppColors
+                                                                  .darkBorder
+                                                            : AppColors
+                                                                  .lightBorder,
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      '当前画布暂无已放置角色（世界观共 ${doc.allCharacters.length} 名角色）',
+                                                      style: Theme.of(
+                                                        context,
+                                                      ).textTheme.bodyMedium,
+                                                    ),
+                                                  ),
+                                                );
+                                              },
+                                            ),
+                                      ),
                                     ),
-                                  ),
+                                    Positioned(
+                                      top: AppSpacing.md,
+                                      left: AppSpacing.md,
+                                      right: AppSpacing.md,
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          FloatingModeToolbar(
+                                            renderNotifier:
+                                                _controller.renderNotifier,
+                                            onSelectMode: _controller
+                                                .interactionController
+                                                .setToolMode,
+                                          ),
+                                          if (_isFullscreen) ...[
+                                            const SizedBox(
+                                              width: AppSpacing.sm,
+                                            ),
+                                            Material(
+                                              elevation: 3,
+                                              borderRadius:
+                                                  AppRadius.radiusFull,
+                                              color: isDark
+                                                  ? AppColors.darkSurface
+                                                  : AppColors.lightSurface,
+                                              child: IconButton(
+                                                tooltip: '退出全屏',
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                onPressed: () => setState(
+                                                  () => _isFullscreen = false,
+                                                ),
+                                                icon: const Icon(
+                                                  Icons.fullscreen_exit,
+                                                  size: 18,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    if (isCompact)
+                                      Positioned(
+                                        right: AppSpacing.md,
+                                        top: AppSpacing.xxl + AppSpacing.md,
+                                        child:
+                                            ValueListenableBuilder<
+                                              CanvasRenderState
+                                            >(
+                                              valueListenable:
+                                                  _controller.renderNotifier,
+                                              builder: (context, state, _) {
+                                                final hasSel =
+                                                    state
+                                                        .session
+                                                        .selectedNodeIds
+                                                        .isNotEmpty ||
+                                                    state
+                                                        .session
+                                                        .selectedEdgeIds
+                                                        .isNotEmpty;
+                                                if (!hasSel) {
+                                                  return const SizedBox.shrink();
+                                                }
+                                                return FilledButton.tonalIcon(
+                                                  onPressed:
+                                                      _openMobileInspectorSheet,
+                                                  icon: const Icon(
+                                                    Icons.tune,
+                                                    size: 16,
+                                                  ),
+                                                  label: const Text('查看属性'),
+                                                );
+                                              },
+                                            ),
+                                      ),
+                                    Positioned(
+                                      left: AppSpacing.md,
+                                      right: AppSpacing.md,
+                                      bottom: AppSpacing.md,
+                                      child: Builder(
+                                        builder: (context) {
+                                          final zoomControlWidget =
+                                              ZoomControlBar(
+                                                renderNotifier:
+                                                    _controller.renderNotifier,
+                                                onZoomOut: () =>
+                                                    _zoomBy(1.0 / 1.2),
+                                                onZoomIn: () => _zoomBy(1.2),
+                                                onResetZoom: () => _controller
+                                                    .viewportController
+                                                    .resetZoom(
+                                                      viewportSize:
+                                                          _canvasViewportSize,
+                                                    ),
+                                                onFitAll: _fitToContent,
+                                                onFitSelection: _fitToSelection,
+                                              );
+                                          final minimapWidget = EditorMinimap(
+                                            renderNotifier:
+                                                _controller.renderNotifier,
+                                            viewportSize: _canvasViewportSize,
+                                            expanded: minimapExpanded,
+                                            onToggleExpanded: () => setState(
+                                              () => _minimapExpandedOverride =
+                                                  !minimapExpanded,
+                                            ),
+                                            onNavigateWorld: (worldPt) =>
+                                                _controller.viewportController
+                                                    .centerOnWorldPoint(
+                                                      worldPoint: worldPt,
+                                                      viewportSize:
+                                                          _canvasViewportSize,
+                                                    ),
+                                          );
+                                          if (canvasConstraints.maxWidth <
+                                                  440 &&
+                                              minimapExpanded) {
+                                            return Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                Align(
+                                                  alignment:
+                                                      Alignment.bottomRight,
+                                                  child: minimapWidget,
+                                                ),
+                                                const SizedBox(
+                                                  height: AppSpacing.xs,
+                                                ),
+                                                Align(
+                                                  alignment:
+                                                      Alignment.bottomLeft,
+                                                  child: zoomControlWidget,
+                                                ),
+                                              ],
+                                            );
+                                          }
+                                          return Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.end,
+                                            children: [
+                                              Expanded(
+                                                child: Align(
+                                                  alignment:
+                                                      Alignment.bottomLeft,
+                                                  child: zoomControlWidget,
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: AppSpacing.sm,
+                                              ),
+                                              minimapWidget,
+                                            ],
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ],
                                 );
                               },
                             ),
                           ),
-                        ),
-                        Positioned(
-                          left: AppSpacing.md,
-                          bottom: AppSpacing.md,
-                          child: IgnorePointer(
-                            child: ValueListenableBuilder<CanvasRenderState>(
-                              valueListenable: _controller.renderNotifier,
-                              builder: (context, state, _) {
-                                final doc = state.document;
-                                final selectedNodes =
-                                    state.session.selectedNodeIds.length;
-                                final selectedEdges =
-                                    state.session.selectedEdgeIds.length;
-                                final selectionSuffix = selectedNodes > 0
-                                    ? ' · 已选 $selectedNodes 人物'
-                                    : (selectedEdges > 0
-                                          ? ' · 已选 $selectedEdges 条关系'
-                                          : '');
-                                return Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.md,
-                                    vertical: AppSpacing.xs,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        (isDark
-                                                ? AppColors.darkSurface
-                                                : AppColors.lightSurface)
-                                            .withValues(alpha: 0.92),
-                                    borderRadius: AppRadius.radiusFull,
-                                    border: Border.all(
-                                      color: isDark
-                                          ? AppColors.darkBorder
-                                          : AppColors.lightBorder,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '${doc.nodes.length} 人物 · ${doc.placedEdges.length} 关系 · ${doc.allCharacters.length} 世界总角色$selectionSuffix',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.labelMedium,
-                                  ),
-                                );
-                              },
+                          if (effectiveRightOpen)
+                            _buildInspectorPanel(
+                              isBottomSheet: false,
+                              onClose: () => setState(
+                                () => _showRightPanelOverride = false,
+                              ),
                             ),
-                          ),
-                        ),
-                        Positioned(
-                          left: AppSpacing.md,
-                          right: AppSpacing.md,
-                          bottom: AppSpacing.xxl,
-                          child: ValueListenableBuilder<CanvasRenderState>(
-                            valueListenable: _controller.renderNotifier,
-                            builder: (context, state, _) {
-                              if (state.session.selectedEdgeIds.isEmpty) {
-                                return const SizedBox.shrink();
-                              }
-                              return Center(
-                                child: _buildEdgeActionBar(
-                                  context,
-                                  state,
-                                  isDark,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
             );
           },
         );
       },
-    );
-  }
-
-  Widget _buildEdgeActionBar(
-    BuildContext context,
-    CanvasRenderState state,
-    bool isDark,
-  ) {
-    final doc = state.document;
-    final selectedEdges = doc.allEdges
-        .where((e) => state.session.selectedEdgeIds.contains(e.relationId))
-        .toList(growable: false);
-    if (selectedEdges.isEmpty) return const SizedBox.shrink();
-
-    final isFamily = state.session.selectedFamilyGroupKey != null;
-    final singleEdge = selectedEdges.length == 1 && !isFamily
-        ? selectedEdges.first
-        : null;
-    final charMap = {for (final c in doc.allCharacters) c.id: c.name};
-
-    final String summary;
-    if (isFamily) {
-      summary = '家谱组（${selectedEdges.length} 条亲子）';
-    } else if (singleEdge != null) {
-      final from = charMap[singleEdge.fromCharacterId] ?? '#';
-      final to = charMap[singleEdge.toCharacterId] ?? '#';
-      final arrow = singleEdge.isBidirectional ? '↔' : '→';
-      summary = '$from $arrow $to · ${singleEdge.relationType}';
-    } else {
-      summary = '已选 ${selectedEdges.length} 条关系';
-    }
-
-    return Material(
-      elevation: 4,
-      borderRadius: AppRadius.radiusFull,
-      color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.xs,
-        ),
-        decoration: BoxDecoration(
-          borderRadius: AppRadius.radiusFull,
-          border: Border.all(
-            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                summary,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
-            if (!doc.isWorldLocked) ...[
-              const SizedBox(width: AppSpacing.sm),
-              if (singleEdge != null) ...[
-                IconButton(
-                  tooltip: '编辑关系',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => unawaited(_openEditEdgeDialog(singleEdge)),
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                ),
-                IconButton(
-                  tooltip: '切换双向/单向',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => unawaited(
-                    _controller.updateRelation(
-                      previous: singleEdge,
-                      next: singleEdge.copyWith(
-                        isBidirectional: !singleEdge.isBidirectional,
-                      ),
-                    ),
-                  ),
-                  icon: const Icon(Icons.sync_alt, size: 18),
-                ),
-                IconButton(
-                  tooltip: '反转箭头方向',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => unawaited(
-                    _controller.updateRelation(
-                      previous: singleEdge,
-                      next: singleEdge.copyWith(
-                        fromCharacterId: singleEdge.toCharacterId,
-                        toCharacterId: singleEdge.fromCharacterId,
-                      ),
-                    ),
-                  ),
-                  icon: const Icon(Icons.swap_horiz, size: 18),
-                ),
-              ],
-              IconButton(
-                tooltip: isFamily ? '删除家谱组' : '删除关系',
-                visualDensity: VisualDensity.compact,
-                color: AppColors.danger,
-                onPressed: () => unawaited(_confirmAndDeleteSelectedEdges()),
-                icon: const Icon(Icons.delete_outline, size: 18),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  PreferredSizeWidget _buildAppBar(BuildContext context) {
-    return AppBar(
-      titleSpacing: AppSpacing.sm,
-      title: ValueListenableBuilder<CanvasRenderState>(
-        valueListenable: _controller.renderNotifier,
-        builder: (context, state, _) {
-          final doc = state.document;
-          return Row(
-            children: [
-              Flexible(
-                child: Text(
-                  '关系工作台 2.0 · ${doc.canvasName}',
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _StatusBadge(
-                icon: doc.isWorldLocked
-                    ? Icons.lock_outline
-                    : Icons.edit_outlined,
-                label: doc.isWorldLocked ? '只读锁定' : '核心交互',
-                color: doc.isWorldLocked ? AppColors.warning : AppColors.brand,
-              ),
-            ],
-          );
-        },
-      ),
-      actions: [
-        ValueListenableBuilder<List<GraphCanvas>>(
-          valueListenable: _controller.canvasesNotifier,
-          builder: (context, canvases, _) {
-            if (canvases.length <= 1) return const SizedBox.shrink();
-            return PopupMenuButton<int>(
-              tooltip: '切换画布',
-              icon: const Icon(Icons.layers_outlined, size: 19),
-              onSelected: (canvasId) =>
-                  unawaited(_controller.switchCanvas(canvasId)),
-              itemBuilder: (context) => [
-                for (final canvas in canvases)
-                  PopupMenuItem<int>(
-                    value: canvas.id,
-                    child: Row(
-                      children: [
-                        Icon(
-                          canvas.id == _controller.canvasId
-                              ? Icons.check
-                              : Icons.crop_square,
-                          size: 16,
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(canvas.name),
-                      ],
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-        ValueListenableBuilder<CanvasRenderState>(
-          valueListenable: _controller.renderNotifier,
-          builder: (context, state, _) {
-            final toolMode = state.session.toolMode;
-            final unplaced = state.document.unplacedCharacters;
-            final hasSelection = state.session.selectedNodeIds.isNotEmpty;
-            final isLocked = state.document.isWorldLocked;
-
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: '选择模式',
-                  isSelected: toolMode == EditorToolMode.select,
-                  onPressed: () => _controller.interactionController
-                      .setToolMode(EditorToolMode.select),
-                  icon: const Icon(Icons.near_me_outlined, size: 18),
-                ),
-                IconButton(
-                  tooltip: '平移模式',
-                  isSelected: toolMode == EditorToolMode.pan,
-                  onPressed: () => _controller.interactionController
-                      .setToolMode(EditorToolMode.pan),
-                  icon: const Icon(Icons.pan_tool_outlined, size: 18),
-                ),
-                if (!isLocked)
-                  IconButton(
-                    tooltip: '连线模式',
-                    isSelected: toolMode == EditorToolMode.connect,
-                    onPressed: () => _controller.interactionController
-                        .setToolMode(EditorToolMode.connect),
-                    icon: const Icon(Icons.timeline, size: 18),
-                  ),
-                if (!isLocked && state.document.allCharacters.length >= 2)
-                  IconButton(
-                    tooltip: '添加家谱关系',
-                    onPressed: () => unawaited(_openCreateFamilyDialog()),
-                    icon: const Icon(Icons.account_tree_outlined, size: 18),
-                  ),
-                if (!isLocked && unplaced.isNotEmpty)
-                  PopupMenuButton<Character>(
-                    tooltip: '放置人物到画布',
-                    icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-                    onSelected: _placeAtViewportCenter,
-                    itemBuilder: (context) => [
-                      for (final c in unplaced)
-                        PopupMenuItem<Character>(value: c, child: Text(c.name)),
-                    ],
-                  ),
-                if (!isLocked && hasSelection)
-                  IconButton(
-                    tooltip: '从画布移出选中人物',
-                    onPressed: () =>
-                        unawaited(_controller.removeSelectedNodes()),
-                    icon: const Icon(Icons.layers_clear_outlined, size: 18),
-                  ),
-              ],
-            );
-          },
-        ),
-        ListenableBuilder(
-          listenable: _controller.commandEngine,
-          builder: (context, _) {
-            final engine = _controller.commandEngine;
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: engine.undoLabel != null
-                      ? '撤销：${engine.undoLabel}'
-                      : '撤销',
-                  onPressed: engine.canUndo
-                      ? () => unawaited(_controller.undo())
-                      : null,
-                  icon: const Icon(Icons.undo, size: 18),
-                ),
-                IconButton(
-                  tooltip: engine.redoLabel != null
-                      ? '重做：${engine.redoLabel}'
-                      : '重做',
-                  onPressed: engine.canRedo
-                      ? () => unawaited(_controller.redo())
-                      : null,
-                  icon: const Icon(Icons.redo, size: 18),
-                ),
-              ],
-            );
-          },
-        ),
-        ValueListenableBuilder<CanvasRenderState>(
-          valueListenable: _controller.renderNotifier,
-          builder: (context, state, _) {
-            final percent = (state.viewport.scale * 100).round();
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: '缩小',
-                  onPressed: () => _zoomBy(1.0 / 1.2),
-                  icon: const Icon(Icons.remove, size: 18),
-                ),
-                Semantics(
-                  label: '当前缩放比例 $percent%',
-                  child: Text(
-                    '$percent%',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '放大',
-                  onPressed: () => _zoomBy(1.2),
-                  icon: const Icon(Icons.add, size: 18),
-                ),
-                IconButton(
-                  tooltip: '适应全部节点',
-                  onPressed: _fitToContent,
-                  icon: const Icon(Icons.fit_screen_outlined, size: 18),
-                ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(width: AppSpacing.xs),
-      ],
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  const _StatusBadge({
-    required this.icon,
-    required this.label,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xxs,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: AppRadius.radiusFull,
-        border: Border.all(color: color.withValues(alpha: 0.45)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: AppSpacing.xs),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

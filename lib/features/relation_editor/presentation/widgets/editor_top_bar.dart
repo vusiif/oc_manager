@@ -1,0 +1,412 @@
+import 'package:flutter/material.dart';
+
+import '../../../../core/design/design_tokens.dart';
+import '../../../../data/database/app_database.dart';
+import '../../application/command_engine.dart';
+import '../../domain/editor_state.dart';
+
+/// Clean, grouped AppBar for Relation Studio 2.0 supporting both desktop
+/// 3-column layouts and compact mobile viewports.
+class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
+  final ValueNotifier<CanvasRenderState> renderNotifier;
+  final ValueNotifier<List<GraphCanvas>> canvasesNotifier;
+  final CommandEngine commandEngine;
+  final int activeCanvasId;
+  final bool isCompact;
+  final bool showLeftPanel;
+  final bool showRightPanel;
+  final bool isFullscreen;
+  final ValueChanged<int> onSwitchCanvas;
+  final VoidCallback onUndo;
+  final VoidCallback onRedo;
+  final ValueChanged<EditorNodeViewMode> onChangeViewMode;
+  final VoidCallback onToggleLeftPanel;
+  final VoidCallback onToggleRightPanel;
+  final VoidCallback onToggleFullscreen;
+  final VoidCallback onOpenFamilyDialog;
+  final VoidCallback onFitAll;
+  final VoidCallback onFitSelection;
+
+  const EditorTopBar({
+    super.key,
+    required this.renderNotifier,
+    required this.canvasesNotifier,
+    required this.commandEngine,
+    required this.activeCanvasId,
+    required this.isCompact,
+    required this.showLeftPanel,
+    required this.showRightPanel,
+    required this.isFullscreen,
+    required this.onSwitchCanvas,
+    required this.onUndo,
+    required this.onRedo,
+    required this.onChangeViewMode,
+    required this.onToggleLeftPanel,
+    required this.onToggleRightPanel,
+    required this.onToggleFullscreen,
+    required this.onOpenFamilyDialog,
+    required this.onFitAll,
+    required this.onFitSelection,
+  });
+
+  @override
+  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  @override
+  Widget build(BuildContext context) {
+    final canPop = Navigator.of(context).canPop();
+
+    return AppBar(
+      titleSpacing: AppSpacing.xs,
+      leadingWidth: isCompact && canPop ? 92 : null,
+      leading: isCompact
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (canPop) const BackButton(),
+                IconButton(
+                  tooltip: '打开人物资源库',
+                  onPressed: onToggleLeftPanel,
+                  icon: const Icon(Icons.people_outline, size: 20),
+                ),
+              ],
+            )
+          : null,
+      title: ValueListenableBuilder<CanvasRenderState>(
+        valueListenable: renderNotifier,
+        builder: (context, state, _) {
+          final doc = state.document;
+          return Row(
+            children: [
+              if (!isCompact) ...[
+                Flexible(
+                  child: Text(
+                    '关系工作台',
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+              ],
+              _CanvasSwitcherChip(
+                canvasesNotifier: canvasesNotifier,
+                activeCanvasId: activeCanvasId,
+                fallbackCanvasName: doc.canvasName,
+                onSwitchCanvas: onSwitchCanvas,
+              ),
+              if (doc.isWorldLocked) ...[
+                const SizedBox(width: AppSpacing.xs),
+                _ReadOnlyLockChip(compact: isCompact),
+              ],
+            ],
+          );
+        },
+      ),
+      actions: [
+        ListenableBuilder(
+          listenable: commandEngine,
+          builder: (context, _) {
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: commandEngine.undoLabel != null
+                      ? '撤销：${commandEngine.undoLabel} (Ctrl+Z)'
+                      : '撤销 (Ctrl+Z)',
+                  onPressed: commandEngine.canUndo ? onUndo : null,
+                  icon: const Icon(Icons.undo, size: 19),
+                ),
+                IconButton(
+                  tooltip: commandEngine.redoLabel != null
+                      ? '重做：${commandEngine.redoLabel} (Ctrl+Shift+Z)'
+                      : '重做 (Ctrl+Shift+Z)',
+                  onPressed: commandEngine.canRedo ? onRedo : null,
+                  icon: const Icon(Icons.redo, size: 19),
+                ),
+              ],
+            );
+          },
+        ),
+        if (!isCompact) ...[
+          ValueListenableBuilder<CanvasRenderState>(
+            valueListenable: renderNotifier,
+            builder: (context, state, _) {
+              return PopupMenuButton<EditorNodeViewMode>(
+                tooltip: '节点显示样式（${state.session.nodeViewMode.label}）',
+                icon: const Icon(Icons.style_outlined, size: 19),
+                onSelected: onChangeViewMode,
+                itemBuilder: (context) => [
+                  for (final mode in EditorNodeViewMode.values)
+                    PopupMenuItem<EditorNodeViewMode>(
+                      value: mode,
+                      child: Row(
+                        children: [
+                          Icon(
+                            state.session.nodeViewMode == mode
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_off,
+                            size: 16,
+                            color: state.session.nodeViewMode == mode
+                                ? AppColors.brand
+                                : null,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(mode.label),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          IconButton(
+            tooltip: showLeftPanel ? '收起人物资源库' : '展开人物资源库',
+            isSelected: showLeftPanel,
+            onPressed: onToggleLeftPanel,
+            icon: const Icon(Icons.view_sidebar_outlined, size: 19),
+          ),
+          IconButton(
+            tooltip: showRightPanel ? '收起属性检查器' : '展开属性检查器',
+            isSelected: showRightPanel,
+            onPressed: onToggleRightPanel,
+            icon: const Icon(Icons.tune, size: 19),
+          ),
+          IconButton(
+            tooltip: isFullscreen ? '退出全屏' : '全屏画布',
+            isSelected: isFullscreen,
+            onPressed: onToggleFullscreen,
+            icon: Icon(
+              isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+              size: 20,
+            ),
+          ),
+        ] else
+          IconButton(
+            tooltip: '打开属性检查器',
+            onPressed: onToggleRightPanel,
+            icon: const Icon(Icons.tune, size: 19),
+          ),
+        ValueListenableBuilder<CanvasRenderState>(
+          valueListenable: renderNotifier,
+          builder: (context, state, _) {
+            final doc = state.document;
+            final hasSelectedNodes = state.session.selectedNodeIds.isNotEmpty;
+            return PopupMenuButton<String>(
+              tooltip: '更多操作',
+              icon: const Icon(Icons.more_vert, size: 19),
+              onSelected: (action) {
+                switch (action) {
+                  case 'family':
+                    onOpenFamilyDialog();
+                  case 'fit_all':
+                    onFitAll();
+                  case 'fit_sel':
+                    onFitSelection();
+                  case 'fullscreen':
+                    onToggleFullscreen();
+                  case 'view_standard':
+                    onChangeViewMode(EditorNodeViewMode.standard);
+                  case 'view_compact':
+                    onChangeViewMode(EditorNodeViewMode.compact);
+                  case 'view_pedigree':
+                    onChangeViewMode(EditorNodeViewMode.pedigree);
+                }
+              },
+              itemBuilder: (context) => [
+                if (!doc.isWorldLocked && doc.allCharacters.length >= 2)
+                  const PopupMenuItem<String>(
+                    value: 'family',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.account_tree_outlined, size: 18),
+                      title: Text('添加家谱关系'),
+                    ),
+                  ),
+                const PopupMenuItem<String>(
+                  value: 'fit_all',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.fit_screen_outlined, size: 18),
+                    title: Text('适应全部节点 (F)'),
+                  ),
+                ),
+                if (hasSelectedNodes)
+                  const PopupMenuItem<String>(
+                    value: 'fit_sel',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.center_focus_strong, size: 18),
+                      title: Text('适应选中节点'),
+                    ),
+                  ),
+                if (isCompact) ...[
+                  const PopupMenuDivider(),
+                  for (final mode in EditorNodeViewMode.values)
+                    PopupMenuItem<String>(
+                      value: 'view_${mode.name}',
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          state.session.nodeViewMode == mode
+                              ? Icons.check
+                              : Icons.style_outlined,
+                          size: 18,
+                        ),
+                        title: Text('样式：${mode.label}'),
+                      ),
+                    ),
+                  PopupMenuItem<String>(
+                    value: 'fullscreen',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                        size: 18,
+                      ),
+                      title: Text(isFullscreen ? '退出全屏' : '全屏画布'),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+        const SizedBox(width: AppSpacing.xs),
+      ],
+    );
+  }
+}
+
+class _CanvasSwitcherChip extends StatelessWidget {
+  final ValueNotifier<List<GraphCanvas>> canvasesNotifier;
+  final int activeCanvasId;
+  final String fallbackCanvasName;
+  final ValueChanged<int> onSwitchCanvas;
+
+  const _CanvasSwitcherChip({
+    required this.canvasesNotifier,
+    required this.activeCanvasId,
+    required this.fallbackCanvasName,
+    required this.onSwitchCanvas,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ValueListenableBuilder<List<GraphCanvas>>(
+      valueListenable: canvasesNotifier,
+      builder: (context, canvases, _) {
+        final activeName =
+            canvases.where((c) => c.id == activeCanvasId).firstOrNull?.name ??
+            fallbackCanvasName;
+
+        return PopupMenuButton<int>(
+          tooltip: '切换画布',
+          enabled: canvases.length > 1,
+          onSelected: onSwitchCanvas,
+          itemBuilder: (context) => [
+            for (final canvas in canvases)
+              PopupMenuItem<int>(
+                value: canvas.id,
+                child: Row(
+                  children: [
+                    Icon(
+                      canvas.id == activeCanvasId
+                          ? Icons.check
+                          : Icons.layers_outlined,
+                      size: 16,
+                      color: canvas.id == activeCanvasId
+                          ? AppColors.brand
+                          : null,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(canvas.name, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 160),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkSurface : AppColors.lightSidebar,
+              borderRadius: AppRadius.radiusSm,
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.layers_outlined, size: 15),
+                const SizedBox(width: AppSpacing.xs),
+                Flexible(
+                  child: Text(
+                    activeName,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (canvases.length > 1) ...[
+                  const SizedBox(width: 2),
+                  const Icon(Icons.arrow_drop_down, size: 16),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ReadOnlyLockChip extends StatelessWidget {
+  final bool compact;
+
+  const _ReadOnlyLockChip({required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xxs,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.14),
+        borderRadius: AppRadius.radiusFull,
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.lock_outline, size: 13, color: AppColors.warning),
+          if (!compact) ...[
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              '只读锁定',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: AppColors.warning,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

@@ -105,6 +105,70 @@ class ViewportController {
     setViewport(fitted, schedulePersist: schedulePersist);
   }
 
+  void fitSelection({
+    required Set<int> selectedNodeIds,
+    required Size viewportSize,
+    bool schedulePersist = true,
+  }) {
+    if (_isDisposed) return;
+    final doc = renderNotifier.value.document;
+    Rect? bounds;
+    for (final id in selectedNodeIds) {
+      final pos = renderNotifier.value.effectiveNodePosition(id);
+      if (pos == null) continue;
+      final size = renderNotifier.value.session.nodeViewMode.cardSize;
+      final nodeRect = Rect.fromCenter(
+        center: pos,
+        width: size.width,
+        height: size.height,
+      );
+      bounds = bounds == null ? nodeRect : bounds.expandToInclude(nodeRect);
+    }
+    fitToBounds(
+      contentBounds: bounds ?? doc.computeContentBounds(),
+      viewportSize: viewportSize,
+      schedulePersist: schedulePersist,
+    );
+  }
+
+  void centerOnWorldPoint({
+    required Offset worldPoint,
+    required Size viewportSize,
+    bool schedulePersist = true,
+  }) {
+    if (_isDisposed ||
+        viewportSize.isEmpty ||
+        !worldPoint.dx.isFinite ||
+        !worldPoint.dy.isFinite) {
+      return;
+    }
+    final current = renderNotifier.value.viewport;
+    final screenCenter = Offset(
+      viewportSize.width / 2.0,
+      viewportSize.height / 2.0,
+    );
+    final nextTranslation = Offset(
+      screenCenter.dx - worldPoint.dx * current.scale,
+      screenCenter.dy - worldPoint.dy * current.scale,
+    );
+    setViewport(
+      current.copyWith(translation: nextTranslation),
+      schedulePersist: schedulePersist,
+    );
+  }
+
+  void resetZoom({required Size viewportSize, bool schedulePersist = true}) {
+    if (_isDisposed) return;
+    final anchor = viewportSize.isEmpty
+        ? Offset.zero
+        : Offset(viewportSize.width / 2.0, viewportSize.height / 2.0);
+    zoomAt(
+      anchorScreen: anchor,
+      nextScale: 1.0,
+      schedulePersist: schedulePersist,
+    );
+  }
+
   void setViewport(ViewportState viewport, {bool schedulePersist = false}) {
     if (_isDisposed) return;
     final current = renderNotifier.value;

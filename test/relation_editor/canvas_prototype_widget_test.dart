@@ -42,8 +42,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('关系工作台 2.0 · 主画布'), findsOneWidget);
-      expect(find.text('核心交互'), findsOneWidget);
+      expect(find.text('关系工作台'), findsOneWidget);
+      expect(find.text('主画布'), findsOneWidget);
       expect(find.text('6 人物 · 7 关系 · 7 世界总角色'), findsOneWidget);
       expect(find.byType(RelationCanvasSurface), findsOneWidget);
 
@@ -117,9 +117,7 @@ void main() {
         await tester.tap(find.byTooltip('选择模式'));
         await tester.pump();
 
-        await tester.tap(find.byTooltip('放置人物到画布'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('未放置角色'));
+        await tester.tap(find.byTooltip('放置 未放置角色 到画布'));
         await tester.pumpAndSettle();
         expect(find.text('7 人物 · 7 关系 · 7 世界总角色 · 已选 1 人物'), findsOneWidget);
 
@@ -210,7 +208,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(RelationEditorPage), findsOneWidget);
-        expect(find.textContaining('关系工作台 2.0 · 支线画布'), findsOneWidget);
+        expect(find.text('关系工作台'), findsOneWidget);
+        expect(find.text('支线画布'), findsOneWidget);
         expect(find.text('150%'), findsOneWidget);
 
         // Pop and verify legacy /world/:id/graph still resolves to RelationGraphPage
@@ -298,10 +297,13 @@ void main() {
           )).single.relationType,
           equals('恋人'),
         );
-        expect(find.text('角色甲 ↔ 角色乙 · 恋人'), findsOneWidget);
 
-        // 3. Delete relation via bottom bar -> confirm -> Undo restores it
-        await tester.tap(find.byTooltip('删除关系'));
+        // 3. Open inspector on 800x600 and delete relation -> confirm -> Undo restores it
+        await tester.tap(find.byTooltip('展开属性检查器'));
+        await tester.pumpAndSettle();
+        expect(find.text('角色甲 ↔ 角色乙'), findsOneWidget);
+
+        await tester.tap(find.text('删除关系'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('确认删除'));
         await tester.pumpAndSettle();

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
 import '../../../data/database/app_database.dart';
+import '../../relation/widgets/relation_selection_helper.dart'
+    show NodeAlignMode;
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
 import '../domain/viewport_state.dart';
@@ -29,6 +32,9 @@ class RelationEditorController {
     Offset localScreenPosition,
   )?
   onEdgeDisambiguationRequested;
+  final void Function(int characterId)? onNodeDoubleTapped;
+  final void Function(Offset localScreenPos, HitTestCandidate? target)?
+  onContextMenuRequested;
 
   late final ValueNotifier<CanvasRenderState> renderNotifier;
   late final ViewportController viewportController;
@@ -54,6 +60,8 @@ class RelationEditorController {
     this.onFeedback,
     this.onConnectionCompleted,
     this.onEdgeDisambiguationRequested,
+    this.onNodeDoubleTapped,
+    this.onContextMenuRequested,
     Duration viewportSaveDebounce = const Duration(milliseconds: 350),
   }) {
     final initialDoc = GraphDocument.empty(worldId: 0);
@@ -78,6 +86,10 @@ class RelationEditorController {
           onConnectionCompleted?.call(fromId, toId),
       onEdgeDisambiguationRequested: (candidates, pos) =>
           onEdgeDisambiguationRequested?.call(candidates, pos),
+      onNodeDoubleTapped: (characterId) =>
+          onNodeDoubleTapped?.call(characterId),
+      onContextMenuRequested: (pos, target) =>
+          onContextMenuRequested?.call(pos, target),
       onReadOnlyBlocked: (reason) => onFeedback?.call(reason, isError: false),
     );
   }
@@ -359,6 +371,122 @@ class RelationEditorController {
       );
     }
     return res;
+  }
+
+  void focusOnCharacter(int characterId, Size viewportSize) {
+    final node = renderNotifier.value.document.nodes[characterId];
+    if (node == null) return;
+    final current = renderNotifier.value;
+    renderNotifier.value = current.copyWith(
+      session: current.session.copyWith(
+        selectedNodeIds: {characterId},
+        selectedEdgeIds: const {},
+        clearSelectedFamilyGroup: true,
+      ),
+    );
+    viewportController.centerOnWorldPoint(
+      worldPoint: node.position,
+      viewportSize: viewportSize,
+    );
+  }
+
+  void startConnectFromNode(int characterId) {
+    final current = renderNotifier.value;
+    if (current.document.isWorldLocked || current.session.isReadOnly) {
+      onFeedback?.call('世界观已开启只读锁定，请先解锁后再创建关系', isError: false);
+      return;
+    }
+    if (!current.document.nodes.containsKey(characterId)) return;
+    interactionController.cancelActiveInteraction();
+    final afterCancel = renderNotifier.value;
+    renderNotifier.value = afterCancel.copyWith(
+      session: afterCancel.session.copyWith(
+        toolMode: EditorToolMode.connect,
+        pendingConnectSourceNodeId: characterId,
+        selectedNodeIds: {characterId},
+        selectedEdgeIds: const {},
+        clearSelectedFamilyGroup: true,
+      ),
+    );
+  }
+
+  Future<CommandResult> alignSelectedNodes(NodeAlignMode mode) {
+    final current = renderNotifier.value;
+    final doc = current.document;
+    final targets =
+        current.session.selectedNodeIds.where(doc.nodes.containsKey).toList()
+          ..sort();
+    if (targets.length < 2) {
+      return Future.value(const CommandResult.noOp());
+    }
+    if ((mode == NodeAlignMode.distributeH ||
+            mode == NodeAlignMode.distributeV) &&
+        targets.length < 3) {
+      return Future.value(const CommandResult.noOp());
+    }
+
+    final previous = <int, Offset>{
+      for (final id in targets) id: doc.nodes[id]!.position,
+    };
+
+    double minX = double.infinity, maxX = -double.infinity;
+    double minY = double.infinity, maxY = -double.infinity;
+    for (final pos in previous.values) {
+      minX = math.min(minX, pos.dx);
+      maxX = math.max(maxX, pos.dx);
+      minY = math.min(minY, pos.dy);
+      maxY = math.max(maxY, pos.dy);
+    }
+
+    final next = <int, Offset>{};
+    switch (mode) {
+      case NodeAlignMode.left:
+        for (final id in targets) {
+          next[id] = Offset(minX, previous[id]!.dy);
+        }
+      case NodeAlignMode.centerH:
+        final cx = (minX + maxX) / 2.0;
+        for (final id in targets) {
+          next[id] = Offset(cx, previous[id]!.dy);
+        }
+      case NodeAlignMode.top:
+        for (final id in targets) {
+          next[id] = Offset(previous[id]!.dx, minY);
+        }
+      case NodeAlignMode.centerV:
+        final cy = (minY + maxY) / 2.0;
+        for (final id in targets) {
+          next[id] = Offset(previous[id]!.dx, cy);
+        }
+      case NodeAlignMode.distributeH:
+        targets.sort((a, b) => previous[a]!.dx.compareTo(previous[b]!.dx));
+        final firstX = previous[targets.first]!.dx;
+        final lastX = previous[targets.last]!.dx;
+        final step = (lastX - firstX) / (targets.length - 1);
+        for (int i = 0; i < targets.length; i++) {
+          final id = targets[i];
+          next[id] = Offset(firstX + step * i, previous[id]!.dy);
+        }
+      case NodeAlignMode.distributeV:
+        targets.sort((a, b) => previous[a]!.dy.compareTo(previous[b]!.dy));
+        final firstY = previous[targets.first]!.dy;
+        final lastY = previous[targets.last]!.dy;
+        final step = (lastY - firstY) / (targets.length - 1);
+        for (int i = 0; i < targets.length; i++) {
+          final id = targets[i];
+          next[id] = Offset(previous[id]!.dx, firstY + step * i);
+        }
+    }
+
+    return _dispatchCommand(
+      MoveNodesCommand(
+        worldId: _worldId,
+        canvasId: _canvasId,
+        previousPositions: previous,
+        nextPositions: next,
+        label: mode.label,
+      ),
+    );
   }
 
   Future<CommandResult> undo() async {

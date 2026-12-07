@@ -321,12 +321,12 @@ SceneGeometry: nodes, edges, groups, contentBounds, revision
 
 依赖 Phase 1–2，可独立进行视觉原型但不能绕开核心 API。
 
-- [ ] **RS-030**：三栏布局、响应式收起机制、清晰分组的顶部栏、悬浮工具栏。
-- [ ] **RS-031**：人物资源库（搜索、已放置/未放置筛选、拖入、点击定位、移动端添加入口）。
-- [ ] **RS-032**：标准头像卡片、紧凑 LOD、家谱模式、选中与悬停样式。
-- [ ] **RS-033**：上下文检查器（人物、边、家谱组、多选、无选择）；复用原档案入口和关系业务表单。
-- [ ] **RS-034**：主题、键盘焦点、Tooltip、长按、Android 抽屉和底部面板、空/加载/错误状态。
-- [ ] **RS-035**：小地图可折叠、缩放控制、全屏、适应全部/选中人物。
+- [x] **RS-030**：三栏布局、响应式收起机制、清晰分组的顶部栏、悬浮工具栏。（已完成：新增 [editor_top_bar.dart](lib/features/relation_editor/presentation/widgets/editor_top_bar.dart) 与 [floating_mode_toolbar.dart](lib/features/relation_editor/presentation/widgets/floating_mode_toolbar.dart)，在 [relation_editor_page.dart](lib/features/relation_editor/presentation/relation_editor_page.dart) 实现桌面端 `>= 1080px` 三栏及 `720–1079px` 折叠右侧检查器布局）
+- [x] **RS-031**：人物资源库（搜索、已放置/未放置筛选、拖入、点击定位、移动端添加入口）。（已完成：新增 [character_library_panel.dart](lib/features/relation_editor/presentation/widgets/character_library_panel.dart)，支持即时搜索与 `Ctrl+F` 聚焦、`全部`/`未放置`/`已放置` 筛选、一键放置、`定位` 居中及 [relation_canvas_surface.dart](lib/features/relation_editor/presentation/relation_canvas_surface.dart) `DragTarget<Character>` 拖放）
+- [x] **RS-032**：标准头像卡片、紧凑 LOD、家谱模式、选中与悬停样式。（已完成：在 [editor_state.dart](lib/features/relation_editor/domain/editor_state.dart) 新增 `EditorNodeViewMode`（`standard`/`compact`/`pedigree`）与 [avatar_image_cache.dart](lib/features/relation_editor/rendering/avatar_image_cache.dart) 异步 `ui.Image` LRU 缓存，联动 [scene_geometry_builder.dart](lib/features/relation_editor/geometry/scene_geometry_builder.dart) 与 [relation_canvas_painter.dart](lib/features/relation_editor/rendering/relation_canvas_painter.dart) 绘制三视图模式、头像与状态点）
+- [x] **RS-033**：上下文检查器（人物、边、家谱组、多选、无选择）；复用原档案入口和关系业务表单。（已完成：新增 [context_inspector_panel.dart](lib/features/relation_editor/presentation/widgets/context_inspector_panel.dart)，按选区上下文展示画布概览、单人属性与「打开完整人物档案」及关联关系、单边内联编辑、家谱组汇总与多选 `NodeAlignMode` 六向对齐分布）
+- [x] **RS-034**：主题、键盘焦点、Tooltip、长按、Android 抽屉和底部面板、空/加载/错误状态。（已完成：复用主题 Design Tokens，接入 `V`/`H`/`C`/`F`/`Ctrl+F`/`Ctrl+A`/`Ctrl+Z`/`Ctrl+Y`/`Delete`/`Esc` 快捷键、`PopScope`、双击开档案、右键/长按上下文菜单及 `< 720px` 移动端 Drawer + BottomSheet）
+- [x] **RS-035**：小地图可折叠、缩放控制、全屏、适应全部/选中人物。（已完成：新增 [editor_minimap.dart](lib/features/relation_editor/presentation/widgets/editor_minimap.dart) 与 [zoom_control_bar.dart](lib/features/relation_editor/presentation/widgets/zoom_control_bar.dart)，并在 [viewport_controller.dart](lib/features/relation_editor/application/viewport_controller.dart) 补齐 `fitSelection`、`centerOnWorldPoint`、`resetZoom`，兼容负坐标与窄屏防溢出）
 
 验收：单击人物不弹档案；单击边不强制弹对话框；从资源库放置/定位人物清晰可见；常规创建关系可在画布内完成；窄屏与触屏可用。用真实截图对比旧版，不只检查 UI 是否编译。
 
@@ -478,4 +478,4 @@ Windows 构建需要 Windows 工具链；Android 构建需要 Android SDK/JDK �
 | 剧透保护 | 设定字段、关系、事件的展示可见性；必须覆盖导出预览，避免误泄露 | P2 |
 | 角色委托管理 | 约稿状态、画师、参考图和预算；先确认真实使用需求 | P3 |
 
-**当前阶段进度：Phase 0（`ece2009`）与 Phase 1（`87eb3ff`）已本地提交，Phase 2（`RS-020` 至 `RS-025`）已完成并验证，下一阶段任务为 Phase 3（`RS-030` 至 `RS-035`：三栏/移动端响应式布局、人物资源库搜索筛选定位放置、头像卡片与上下文检查器、可折叠小地图与缩放控件）。**
+**当前阶段进度：Phase 0（`ece2009`）、Phase 1（`87eb3ff`）与 Phase 2（`d23dce9`）已本地提交，Phase 3（`RS-030` 至 `RS-035`）已完成并通过 351 项全量自动化测试验证（待人工确认与真机视觉对比后提交），下一阶段任务为 Phase 4（`RS-040` 至 `RS-045`：多画布全生命周期、自动布局与路径分析对等接入、统一场景 PNG/SVG 导出、100/500/1000 节点压测与回归）。**

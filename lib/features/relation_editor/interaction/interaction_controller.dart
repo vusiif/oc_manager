@@ -37,6 +37,9 @@ class InteractionController {
     Offset localScreenPosition,
   )?
   onEdgeDisambiguationRequested;
+  final void Function(int characterId)? onNodeDoubleTapped;
+  final void Function(Offset localScreenPos, HitTestCandidate? target)?
+  onContextMenuRequested;
   final void Function(String reason)? onReadOnlyBlocked;
 
   final Map<int, Offset> _pointers = {};
@@ -45,6 +48,9 @@ class InteractionController {
   Offset? _downScreenPos;
   Offset? _lastScreenPos;
   int? _pressedNodeId;
+  DateTime? _lastTapAt;
+  int? _lastTappedNodeId;
+  Offset? _lastTapScreenPos;
   final Map<int, Offset> _dragOriginPositions = {};
   Offset? _boxSelectOriginWorld;
   Offset? _pinchLastMidpoint;
@@ -57,6 +63,7 @@ class InteractionController {
   GraphDocument? _cachedDoc;
   Map<int, Offset>? _cachedOverrides;
   Set<int>? _cachedSelectedNodes;
+  EditorNodeViewMode? _cachedViewMode;
 
   InteractionController({
     required this.renderNotifier,
@@ -64,6 +71,8 @@ class InteractionController {
     this.onMoveNodesCommit,
     this.onConnectionCompleted,
     this.onEdgeDisambiguationRequested,
+    this.onNodeDoubleTapped,
+    this.onContextMenuRequested,
     this.onReadOnlyBlocked,
   });
 
@@ -76,18 +85,21 @@ class InteractionController {
     if (_cachedGeometry != null &&
         identical(_cachedDoc, state.document) &&
         mapEquals(_cachedOverrides, state.transient.nodePositionOverrides) &&
-        setEquals(_cachedSelectedNodes, state.session.selectedNodeIds)) {
+        setEquals(_cachedSelectedNodes, state.session.selectedNodeIds) &&
+        _cachedViewMode == state.session.nodeViewMode) {
       return _cachedGeometry!;
     }
     final built = SceneGeometryBuilder.build(
       document: state.document,
       positionOverrides: state.transient.nodePositionOverrides,
       selectedNodeIds: state.session.selectedNodeIds,
+      nodeViewMode: state.session.nodeViewMode,
     );
     _cachedGeometry = built;
     _cachedDoc = state.document;
     _cachedOverrides = state.transient.nodePositionOverrides;
     _cachedSelectedNodes = state.session.selectedNodeIds;
+    _cachedViewMode = state.session.nodeViewMode;
     return built;
   }
 
@@ -131,6 +143,33 @@ class InteractionController {
         ),
       );
     }
+  }
+
+  void setNodeViewMode(EditorNodeViewMode mode) {
+    final current = renderNotifier.value;
+    if (current.session.nodeViewMode != mode) {
+      renderNotifier.value = current.copyWith(
+        session: current.session.copyWith(nodeViewMode: mode),
+      );
+    }
+  }
+
+  void handleLongPressAt(Offset localScreenPos) {
+    final kind = renderNotifier.value.transient.kind;
+    if (kind != EditorInteractionKind.idle &&
+        kind != EditorInteractionKind.pressed) {
+      return;
+    }
+    cancelActiveInteraction();
+    final current = renderNotifier.value;
+    final worldPos = current.viewport.screenToWorld(localScreenPos);
+    final hits = SceneHitTester.hitTestAll(
+      geometry: getSceneGeometry(),
+      worldPos: worldPos,
+      scale: current.viewport.scale,
+      pathTolerancePx: touchEdgeHitTolerancePx,
+    );
+    onContextMenuRequested?.call(localScreenPos, hits.firstOrNull);
   }
 
   void setSpacePressed(bool pressed) {
@@ -194,6 +233,20 @@ class InteractionController {
   }
 
   void onPointerDown(PointerDownEvent event) {
+    if ((event.buttons & kSecondaryMouseButton) != 0) {
+      cancelActiveInteraction();
+      final current = renderNotifier.value;
+      final worldPos = current.viewport.screenToWorld(event.localPosition);
+      final hits = SceneHitTester.hitTestAll(
+        geometry: getSceneGeometry(),
+        worldPos: worldPos,
+        scale: current.viewport.scale,
+        pathTolerancePx: _edgeToleranceForDevice(event.kind),
+      );
+      onContextMenuRequested?.call(event.localPosition, hits.firstOrNull);
+      return;
+    }
+
     _pointers[event.pointer] = event.localPosition;
 
     if (_pointers.length == 2) {
@@ -627,6 +680,15 @@ class InteractionController {
     final current = renderNotifier.value;
     final nodeId = _pressedNodeId;
     if (nodeId != null) {
+      final now = DateTime.now();
+      final isDoubleTap =
+          !_isShiftPressed &&
+          _lastTappedNodeId == nodeId &&
+          _lastTapAt != null &&
+          now.difference(_lastTapAt!).inMilliseconds <= 340 &&
+          _lastTapScreenPos != null &&
+          (localScreenPos - _lastTapScreenPos!).distance <= 10.0;
+
       Set<int> nextNodes;
       if (_isShiftPressed) {
         final updated = Set<int>.from(current.session.selectedNodeIds);
@@ -645,9 +707,23 @@ class InteractionController {
         ),
         transient: InteractionTransientState.idle,
       );
+
+      if (isDoubleTap) {
+        _lastTappedNodeId = null;
+        _lastTapAt = null;
+        _lastTapScreenPos = null;
+        onNodeDoubleTapped?.call(nodeId);
+      } else {
+        _lastTappedNodeId = nodeId;
+        _lastTapAt = now;
+        _lastTapScreenPos = localScreenPos;
+      }
       return;
     }
 
+    _lastTappedNodeId = null;
+    _lastTapAt = null;
+    _lastTapScreenPos = null;
     _handleEmptyOrEdgeTap(localScreenPos);
   }
 

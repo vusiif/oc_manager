@@ -9,6 +9,17 @@ import 'viewport_state.dart';
 /// Active interaction tool mode for the editor canvas.
 enum EditorToolMode { select, pan, connect }
 
+/// Visual node presentation mode for Relation Studio 2.0.
+enum EditorNodeViewMode {
+  standard('标准卡片', Size(164.0, 62.0)),
+  compact('紧凑模式', Size(128.0, 42.0)),
+  pedigree('家谱视图', Size(76.0, 76.0));
+
+  final String label;
+  final Size cardSize;
+  const EditorNodeViewMode(this.label, this.cardSize);
+}
+
 /// Transient pointer session state for the canvas gesture state machine.
 enum EditorInteractionKind {
   idle,
@@ -29,6 +40,7 @@ class EditorSessionState {
   final int? hoveredNodeId;
   final int? pendingConnectSourceNodeId;
   final EditorToolMode toolMode;
+  final EditorNodeViewMode nodeViewMode;
   final bool isReadOnly;
 
   EditorSessionState({
@@ -38,6 +50,7 @@ class EditorSessionState {
     this.hoveredNodeId,
     this.pendingConnectSourceNodeId,
     this.toolMode = EditorToolMode.select,
+    this.nodeViewMode = EditorNodeViewMode.standard,
     this.isReadOnly = false,
   }) : selectedNodeIds = Set<int>.unmodifiable(selectedNodeIds),
        selectedEdgeIds = Set<int>.unmodifiable(selectedEdgeIds);
@@ -52,6 +65,7 @@ class EditorSessionState {
     int? pendingConnectSourceNodeId,
     bool clearPendingConnectSource = false,
     EditorToolMode? toolMode,
+    EditorNodeViewMode? nodeViewMode,
     bool? isReadOnly,
   }) {
     return EditorSessionState(
@@ -67,6 +81,7 @@ class EditorSessionState {
           ? null
           : (pendingConnectSourceNodeId ?? this.pendingConnectSourceNodeId),
       toolMode: toolMode ?? this.toolMode,
+      nodeViewMode: nodeViewMode ?? this.nodeViewMode,
       isReadOnly: isReadOnly ?? this.isReadOnly,
     );
   }
@@ -81,6 +96,7 @@ class EditorSessionState {
         other.hoveredNodeId == hoveredNodeId &&
         other.pendingConnectSourceNodeId == pendingConnectSourceNodeId &&
         other.toolMode == toolMode &&
+        other.nodeViewMode == nodeViewMode &&
         other.isReadOnly == isReadOnly;
   }
 
@@ -92,6 +108,7 @@ class EditorSessionState {
     hoveredNodeId,
     pendingConnectSourceNodeId,
     toolMode,
+    nodeViewMode,
     isReadOnly,
   );
 }

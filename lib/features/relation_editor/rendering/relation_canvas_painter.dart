@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import '../domain/graph_document.dart';
 import '../domain/viewport_state.dart';
 import '../geometry/scene_geometry.dart';
 import '../geometry/scene_geometry_builder.dart';
+import 'avatar_image_cache.dart';
 
 /// Pure Canvas painter for Relation Studio 2.0.
 ///
@@ -21,6 +23,7 @@ class RelationCanvasPainter extends CustomPainter {
   static const int _maxTextCacheEntries = 512;
 
   final ValueListenable<CanvasRenderState> renderListenable;
+  final AvatarImageCache? avatarCache;
   final bool isDark;
   final VoidCallback? onPaint;
 
@@ -34,9 +37,14 @@ class RelationCanvasPainter extends CustomPainter {
 
   RelationCanvasPainter({
     required this.renderListenable,
+    this.avatarCache,
     required this.isDark,
     this.onPaint,
-  }) : super(repaint: renderListenable);
+  }) : super(
+         repaint: avatarCache != null
+             ? Listenable.merge([renderListenable, avatarCache])
+             : renderListenable,
+       );
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -72,6 +80,7 @@ class RelationCanvasPainter extends CustomPainter {
       document: doc,
       positionOverrides: state.transient.nodePositionOverrides,
       selectedNodeIds: state.session.selectedNodeIds,
+      nodeViewMode: state.session.nodeViewMode,
     );
 
     // 4. Family pedigree groups & normal relation edges from unified SceneGeometry
@@ -412,8 +421,18 @@ class RelationCanvasPainter extends CustomPainter {
           accent,
           isSelected || isConnectSource || isConnectTarget,
         );
-      } else if (lod == GraphLodLevel.medium) {
-        _paintMediumNode(
+      } else if (state.session.nodeViewMode == EditorNodeViewMode.pedigree) {
+        _paintPedigreeNode(
+          canvas,
+          rect,
+          node,
+          accent,
+          isSelected || isConnectSource,
+          isHovered || isConnectTarget,
+        );
+      } else if (lod == GraphLodLevel.medium ||
+          state.session.nodeViewMode == EditorNodeViewMode.compact) {
+        _paintCompactOrMediumNode(
           canvas,
           rect,
           node,
@@ -527,7 +546,7 @@ class RelationCanvasPainter extends CustomPainter {
     }
   }
 
-  void _paintMediumNode(
+  void _paintCompactOrMediumNode(
     Canvas canvas,
     Rect rect,
     GraphNodeData node,
@@ -555,20 +574,109 @@ class RelationCanvasPainter extends CustomPainter {
         ..strokeWidth = isSelected ? 2.2 : (isHovered ? 1.6 : 1.2),
     );
 
-    final stripe = Rect.fromLTWH(rect.left, rect.top, 6.0, rect.height);
+    final stripe = Rect.fromLTWH(rect.left, rect.top, 5.0, rect.height);
     canvas.save();
     canvas.clipRRect(rrect);
     canvas.drawRect(stripe, Paint()..color = accent);
     canvas.restore();
 
+    const avatarRadius = 11.0;
+    final avatarCenter = Offset(
+      rect.left + 10.0 + avatarRadius,
+      rect.center.dy,
+    );
+    _paintAvatarBadge(
+      canvas: canvas,
+      center: avatarCenter,
+      radius: avatarRadius,
+      node: node,
+      accent: accent,
+      initialFontSize: 10.5,
+    );
+
+    final textLeft = avatarCenter.dx + avatarRadius + 7.0;
     final tp = _obtainLabelPainter(
       name: node.name,
-      maxWidth: rect.width - 24.0,
-      fontSize: 13.0,
+      maxWidth: math.max(20.0, rect.right - textLeft - 8.0),
+      fontSize: 12.0,
+    );
+    tp.paint(canvas, Offset(textLeft, rect.center.dy - tp.height / 2.0));
+  }
+
+  void _paintPedigreeNode(
+    Canvas canvas,
+    Rect rect,
+    GraphNodeData node,
+    Color accent,
+    bool isSelected,
+    bool isHovered,
+  ) {
+    final surface = isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final border = isSelected
+        ? AppColors.brand
+        : (isHovered
+              ? AppColors.brand.withValues(alpha: 0.7)
+              : accent.withValues(alpha: 0.85));
+
+    final shapeCenter = Offset(rect.center.dx, rect.center.dy - 8.0);
+    const shapeRadius = 24.0;
+    final fillPaint = Paint()..color = surface;
+    final strokePaint = Paint()
+      ..color = border
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = isSelected ? 2.6 : 1.8;
+
+    if (node.gender.contains('女')) {
+      canvas.drawCircle(shapeCenter, shapeRadius, fillPaint);
+      canvas.drawCircle(shapeCenter, shapeRadius, strokePaint);
+    } else if (node.gender.contains('男')) {
+      final box = RRect.fromRectAndRadius(
+        Rect.fromCircle(center: shapeCenter, radius: shapeRadius - 1.5),
+        const Radius.circular(8.0),
+      );
+      canvas.drawRRect(box, fillPaint);
+      canvas.drawRRect(box, strokePaint);
+    } else {
+      final diamond = Path()
+        ..moveTo(shapeCenter.dx, shapeCenter.dy - shapeRadius)
+        ..lineTo(shapeCenter.dx + shapeRadius, shapeCenter.dy)
+        ..lineTo(shapeCenter.dx, shapeCenter.dy + shapeRadius)
+        ..lineTo(shapeCenter.dx - shapeRadius, shapeCenter.dy)
+        ..close();
+      canvas.drawPath(diamond, fillPaint);
+      canvas.drawPath(diamond, strokePaint);
+    }
+
+    _paintAvatarBadge(
+      canvas: canvas,
+      center: shapeCenter,
+      radius: 17.0,
+      node: node,
+      accent: accent,
+      initialFontSize: 13.0,
+    );
+
+    final tp = _obtainLabelPainter(
+      name: node.name,
+      maxWidth: rect.width + 24.0,
+      fontSize: 11.5,
+    );
+    final labelCenter = Offset(rect.center.dx, rect.bottom - 7.0);
+    final pillRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: labelCenter,
+        width: tp.width + 10.0,
+        height: tp.height + 3.0,
+      ),
+      const Radius.circular(6.0),
+    );
+    canvas.drawRRect(
+      pillRect,
+      Paint()..color = surface.withValues(alpha: 0.92),
     );
     tp.paint(
       canvas,
-      Offset(rect.left + 14.0, rect.center.dy - tp.height / 2.0),
+      Offset(labelCenter.dx - tp.width / 2.0, labelCenter.dy - tp.height / 2.0),
     );
   }
 
@@ -615,35 +723,13 @@ class RelationCanvasPainter extends CustomPainter {
       rect.left + 12.0 + avatarRadius,
       rect.center.dy,
     );
-    canvas.drawCircle(
-      avatarCenter,
-      avatarRadius,
-      Paint()..color = accent.withValues(alpha: isDark ? 0.28 : 0.14),
-    );
-    canvas.drawCircle(
-      avatarCenter,
-      avatarRadius,
-      Paint()
-        ..color = accent.withValues(alpha: 0.7)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4,
-    );
-
-    _initialPainter.text = TextSpan(
-      text: node.initials,
-      style: AppFonts.textStyle(
-        color: accent,
-        fontSize: 14.0,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-    _initialPainter.layout();
-    _initialPainter.paint(
-      canvas,
-      Offset(
-        avatarCenter.dx - _initialPainter.width / 2.0,
-        avatarCenter.dy - _initialPainter.height / 2.0,
-      ),
+    _paintAvatarBadge(
+      canvas: canvas,
+      center: avatarCenter,
+      radius: avatarRadius,
+      node: node,
+      accent: accent,
+      initialFontSize: 14.0,
     );
 
     final textLeft = avatarCenter.dx + avatarRadius + 10.0;
@@ -654,6 +740,105 @@ class RelationCanvasPainter extends CustomPainter {
       fontSize: 13.0,
     );
     tp.paint(canvas, Offset(textLeft, rect.center.dy - tp.height / 2.0));
+
+    // Subtle status dot at top-right corner
+    final statusColor = _statusDotColor(node.status);
+    canvas.drawCircle(
+      Offset(rect.right - 9.0, rect.top + 9.0),
+      3.2,
+      Paint()..color = statusColor,
+    );
+  }
+
+  void _paintAvatarBadge({
+    required Canvas canvas,
+    required Offset center,
+    required double radius,
+    required GraphNodeData node,
+    required Color accent,
+    required double initialFontSize,
+  }) {
+    final ui.Image? cachedImg = avatarCache?.getOrRequest(node.avatarPath);
+    if (cachedImg != null) {
+      final dst = Rect.fromCircle(center: center, radius: radius);
+      final src = _coverSrcRect(cachedImg, dst.size);
+      canvas.save();
+      canvas.clipPath(Path()..addOval(dst));
+      canvas.drawImageRect(
+        cachedImg,
+        src,
+        dst,
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+      canvas.restore();
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = accent.withValues(alpha: 0.75)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
+      );
+      return;
+    }
+
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()..color = accent.withValues(alpha: isDark ? 0.28 : 0.14),
+    );
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..color = accent.withValues(alpha: 0.7)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+
+    _initialPainter.text = TextSpan(
+      text: node.initials,
+      style: AppFonts.textStyle(
+        color: accent,
+        fontSize: initialFontSize,
+        fontWeight: FontWeight.bold,
+      ),
+    );
+    _initialPainter.layout();
+    _initialPainter.paint(
+      canvas,
+      Offset(
+        center.dx - _initialPainter.width / 2.0,
+        center.dy - _initialPainter.height / 2.0,
+      ),
+    );
+  }
+
+  Rect _coverSrcRect(ui.Image image, Size dstSize) {
+    final imgW = image.width.toDouble();
+    final imgH = image.height.toDouble();
+    final srcRatio = imgW / imgH;
+    final dstRatio = dstSize.width / dstSize.height;
+    if (srcRatio > dstRatio) {
+      final cropW = imgH * dstRatio;
+      return Rect.fromLTWH((imgW - cropW) / 2.0, 0, cropW, imgH);
+    } else {
+      final cropH = imgW / dstRatio;
+      return Rect.fromLTWH(0, (imgH - cropH) / 2.0, imgW, cropH);
+    }
+  }
+
+  Color _statusDotColor(int status) {
+    switch (status) {
+      case 1:
+        return AppColors.warning;
+      case 2:
+        return AppColors.success;
+      case 3:
+        return AppColors.lightTextMuted;
+      default:
+        return AppColors.info;
+    }
   }
 
   TextPainter _obtainLabelPainter({
@@ -700,6 +885,7 @@ class RelationCanvasPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant RelationCanvasPainter oldDelegate) {
     return oldDelegate.renderListenable != renderListenable ||
+        oldDelegate.avatarCache != avatarCache ||
         oldDelegate.isDark != isDark;
   }
 }

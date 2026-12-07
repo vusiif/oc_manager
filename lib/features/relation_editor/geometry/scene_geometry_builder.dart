@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import '../../relation/painters/relation_style_helper.dart';
+import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
 import 'scene_geometry.dart';
 
@@ -16,6 +17,7 @@ class SceneGeometryBuilder {
     required GraphDocument document,
     Map<int, Offset> positionOverrides = const {},
     Set<int> selectedNodeIds = const {},
+    EditorNodeViewMode nodeViewMode = EditorNodeViewMode.standard,
   }) {
     final sortedNodes = document.nodes.values.toList()
       ..sort((a, b) {
@@ -33,10 +35,11 @@ class SceneGeometryBuilder {
     for (int i = 0; i < sortedNodes.length; i++) {
       final node = sortedNodes[i];
       final center = positionOverrides[node.characterId] ?? node.position;
+      final size = nodeViewMode.cardSize;
       final bounds = Rect.fromCenter(
         center: center,
-        width: node.size.width,
-        height: node.size.height,
+        width: size.width,
+        height: size.height,
       );
       final ports = <PortSide, NodePort>{
         PortSide.top: NodePort(side: PortSide.top, position: bounds.topCenter),
