@@ -7,13 +7,16 @@ import 'package:oc_manager/features/relation_editor/export/scene_exporter.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  GraphDocument buildFixtureDoc() {
+  GraphDocument buildFixtureDoc({
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
+  }) {
     return GraphDocument(
       worldId: 1,
       worldName: '导出测试世界',
       isWorldLocked: false,
-      canvasId: 10,
-      canvasName: '主画布',
+      canvasId: workspaceMode == GraphWorkspaceMode.family ? 11 : 10,
+      canvasName: workspaceMode.defaultCanvasName,
+      workspaceMode: workspaceMode,
       nodes: const {
         1: GraphNodeData(
           characterId: 1,
@@ -79,15 +82,22 @@ void main() {
     test(
       'SVG export escapes XML, supports negative coordinate viewBox, family trunks, and background toggle',
       () {
-        final doc = buildFixtureDoc();
-        final svgWithBg = SceneExporter.exportSvgString(
-          document: doc,
+        final relationDoc = buildFixtureDoc(
+          workspaceMode: GraphWorkspaceMode.relation,
+        );
+        final relationSvg = SceneExporter.exportSvgString(
+          document: relationDoc,
           options: const SceneExportOptions(includeBackground: true),
         );
 
-        expect(svgWithBg, contains('<svg xmlns="http://www.w3.org/2000/svg"'));
+        expect(
+          relationSvg,
+          contains('<svg xmlns="http://www.w3.org/2000/svg"'),
+        );
         // Negative coordinates captured cleanly in viewBox
-        final viewBoxMatch = RegExp(r'viewBox="([^"]+)"').firstMatch(svgWithBg);
+        final viewBoxMatch = RegExp(
+          r'viewBox="([^"]+)"',
+        ).firstMatch(relationSvg);
         expect(viewBoxMatch, isNotNull);
         final vbParts = viewBoxMatch!
             .group(1)!
@@ -99,18 +109,102 @@ void main() {
         expect(vbParts[2], greaterThan(0));
         expect(vbParts[3], greaterThan(0));
 
-        // XML-escaped special chars & family trunk + multi-edge labels
-        expect(svgWithBg, contains('林昼 &amp; &lt;主角&gt;'));
-        expect(svgWithBg, contains('苏晚 &quot;Moon&quot;'));
-        expect(svgWithBg, contains('宿敌 &amp; 对立'));
-        expect(svgWithBg, contains('亲子'));
-        expect(svgWithBg, contains('stroke-dasharray='));
-        expect(svgWithBg, contains('<polygon points='));
-        expect(svgWithBg, contains('id="family-groups"'));
+        // Relation mode includes social relations and excludes parent-child edges
+        expect(relationSvg, contains('林昼 &amp; &lt;主角&gt;'));
+        expect(relationSvg, contains('苏晚 &quot;Moon&quot;'));
+        expect(relationSvg, contains('宿敌 &amp; 对立'));
+        expect(relationSvg, contains('stroke-dasharray='));
+        expect(relationSvg, contains('<polygon points='));
+        expect(relationSvg, isNot(contains('亲子')));
+
+        // Family mode exports pedigree trunks, biological shapes, and alias badges
+        final familyDoc = buildFixtureDoc(
+          workspaceMode: GraphWorkspaceMode.family,
+        );
+        final familySvg = SceneExporter.exportSvgString(
+          document: familyDoc,
+          options: const SceneExportOptions(includeBackground: true),
+        );
+        expect(familySvg, contains('亲子'));
+        expect(familySvg, contains('id="family-groups"'));
+
+        final aliasFamilyDoc = GraphDocument(
+          worldId: 1,
+          worldName: '分身导出',
+          isWorldLocked: false,
+          canvasId: 12,
+          canvasName: '主家谱',
+          workspaceMode: GraphWorkspaceMode.family,
+          nodes: const {
+            1: GraphNodeData(
+              characterId: 1,
+              name: '父',
+              gender: '男',
+              position: Offset(0, 0),
+            ),
+            2: GraphNodeData(
+              characterId: 2,
+              name: '女',
+              gender: '女',
+              position: Offset(0, 220),
+            ),
+            3: GraphNodeData(
+              characterId: 3,
+              name: '谜',
+              gender: '',
+              position: Offset(100, 440),
+            ),
+          },
+          allCharacters: const [],
+          allEdges: const [
+            GraphEdgeData(
+              relationId: 1,
+              fromCharacterId: 1,
+              toCharacterId: 2,
+              relationType: '亲子',
+              isBidirectional: false,
+            ),
+            GraphEdgeData(
+              relationId: 2,
+              fromCharacterId: 1,
+              toCharacterId: 2,
+              relationType: '配偶',
+              isBidirectional: true,
+            ),
+            GraphEdgeData(
+              relationId: 3,
+              fromCharacterId: 1,
+              toCharacterId: 3,
+              relationType: '亲子',
+              isBidirectional: false,
+              relationGroupId: 'fg_1',
+            ),
+            GraphEdgeData(
+              relationId: 4,
+              fromCharacterId: 2,
+              toCharacterId: 3,
+              relationType: '亲子',
+              isBidirectional: false,
+              relationGroupId: 'fg_1',
+            ),
+          ],
+        );
+        final aliasPedigreeSvg = SceneExporter.exportSvgString(
+          document: aliasFamilyDoc,
+          options: const SceneExportOptions(
+            nodeViewMode: EditorNodeViewMode.pedigree,
+            enablePedigreeAliases: true,
+          ),
+        );
+        expect(aliasPedigreeSvg, contains('<rect '));
+        expect(aliasPedigreeSvg, contains('<circle '));
+        expect(aliasPedigreeSvg, contains('<polygon '));
+        expect(aliasPedigreeSvg, contains('stroke-dasharray="5 3.5"'));
+        expect(aliasPedigreeSvg, contains('①'));
 
         // Without background, no canvas backdrop rect at viewBox origin
         final svgTransparent = SceneExporter.exportSvgString(
-          document: doc,
+          document: relationDoc,
           options: const SceneExportOptions(includeBackground: false),
         );
         expect(
@@ -127,9 +221,9 @@ void main() {
     test(
       'scoped export filters nodes/edges cleanly with zero dangling edges and handles empty canvas',
       () {
-        final doc = buildFixtureDoc();
+        final doc = buildFixtureDoc(workspaceMode: GraphWorkspaceMode.family);
         final filter = EditorFilterState(relationType: '挚友', status: 0);
-        // Status 0 excludes node 2 (status 1), so edge 11 cannot match -> empty scoped doc
+        // Status 0 excludes node 2 (status 1) and family mode excludes '挚友' -> empty scoped doc
         final emptyScoped = SceneExporter.buildExportDocument(
           doc,
           filter,
@@ -145,7 +239,7 @@ void main() {
         );
         expect(emptySvg, contains('当前范围暂无人物节点'));
 
-        // Filter only by status 0 -> keeps nodes 1 & 3 and family edges connecting them, drops edge 11/12 & 22 cleanly
+        // Filter only by status 0 -> keeps nodes 1 & 3 and family edge 21 connecting them, drops edge 22 cleanly
         final statusFilter = EditorFilterState(status: 0);
         final statusScoped = SceneExporter.buildExportDocument(
           doc,
@@ -176,7 +270,16 @@ void main() {
         expect(result.height, greaterThan(0));
         expect(result.wasDownscaled, isFalse);
         expect(result.nodeCount, equals(3));
-        expect(result.edgeCount, equals(4));
+        expect(result.edgeCount, equals(2));
+
+        final familyPng = await SceneExporter.renderPngBytes(
+          document: buildFixtureDoc(workspaceMode: GraphWorkspaceMode.family),
+          options: const SceneExportOptions(
+            includeBackground: false,
+            pixelRatio: 2.0,
+          ),
+        );
+        expect(familyPng.edgeCount, equals(2));
 
         // Pixel budget guard clamps oversized requests cleanly
         final downscaled = await SceneExporter.renderPngBytes(

@@ -407,6 +407,7 @@ class OcPackageExporter {
               'id': c.id,
               'worldId': c.worldId,
               'name': c.name,
+              'canvasType': c.canvasType,
               'description': c.description,
               'isDefault': c.isDefault,
               'viewportX': c.viewportX,

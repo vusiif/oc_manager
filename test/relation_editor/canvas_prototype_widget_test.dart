@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:oc_manager/app.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/relation_editor/presentation/legacy_graph_readonly_page.dart';
 import 'package:oc_manager/features/relation_editor/presentation/relation_canvas_surface.dart';
 import 'package:oc_manager/features/relation_editor/presentation/relation_editor_page.dart';
 import 'package:oc_manager/features/relation_editor/rendering/relation_canvas_painter.dart';
@@ -44,7 +43,7 @@ void main() {
 
       expect(find.text('关系工作台'), findsOneWidget);
       expect(find.text('主画布'), findsOneWidget);
-      expect(find.text('6 人物 · 7 关系 · 7 世界总角色'), findsOneWidget);
+      expect(find.text('6 人物 · 3 关系 · 7 世界总角色'), findsOneWidget);
       expect(find.byType(RelationCanvasSurface), findsOneWidget);
 
       final customPaints = tester.widgetList<CustomPaint>(
@@ -119,15 +118,15 @@ void main() {
 
         await tester.tap(find.byTooltip('放置 未放置角色 到画布'));
         await tester.pumpAndSettle();
-        expect(find.text('7 人物 · 7 关系 · 7 世界总角色 · 已选 1 人物'), findsOneWidget);
+        expect(find.text('7 人物 · 3 关系 · 7 世界总角色 · 已选 1 人物'), findsOneWidget);
 
         await tester.tap(find.byIcon(Icons.undo));
         await tester.pumpAndSettle();
-        expect(find.text('6 人物 · 7 关系 · 7 世界总角色'), findsOneWidget);
+        expect(find.text('6 人物 · 3 关系 · 7 世界总角色'), findsOneWidget);
 
         await tester.tap(find.byIcon(Icons.redo));
         await tester.pumpAndSettle();
-        expect(find.text('7 人物 · 7 关系 · 7 世界总角色'), findsOneWidget);
+        expect(find.text('7 人物 · 3 关系 · 7 世界总角色'), findsOneWidget);
 
         final layoutsBeforeDrag = await db.canvasDao.getLayoutsByCanvas(
           ids.defaultCanvasId,
@@ -188,7 +187,7 @@ void main() {
     );
 
     testWidgets(
-      'formal route /world/:id/graph and alias /graph-v2 mount RelationEditorPage while /graph-legacy is read-only fallback',
+      'formal route /world/:id/graph mounts RelationEditorPage and /graph-v2 redirects cleanly',
       (tester) async {
         final ids = await RelationEditorFixtures.seedStandardWorld(db);
 
@@ -212,7 +211,7 @@ void main() {
         expect(find.text('支线画布'), findsOneWidget);
         expect(find.text('150%'), findsOneWidget);
 
-        // 2. Alias /world/:id/graph-v2 continues to resolve to RelationEditorPage
+        // 2. Legacy dev alias /world/:id/graph-v2 redirects cleanly to formal route
         GoRouter.of(rootNavigatorKey.currentContext!).pop();
         await tester.pumpAndSettle();
         GoRouter.of(
@@ -220,17 +219,6 @@ void main() {
         ).push('/world/${ids.worldId}/graph-v2');
         await tester.pumpAndSettle();
         expect(find.byType(RelationEditorPage), findsOneWidget);
-
-        // 3. Controlled fallback /world/:id/graph-legacy resolves to LegacyGraphReadOnlyPage
-        GoRouter.of(rootNavigatorKey.currentContext!).pop();
-        await tester.pumpAndSettle();
-        GoRouter.of(
-          rootNavigatorKey.currentContext!,
-        ).push('/world/${ids.worldId}/graph-legacy');
-        await tester.pumpAndSettle();
-
-        expect(find.byType(LegacyGraphReadOnlyPage), findsOneWidget);
-        expect(find.text('旧版关系图（只读回退预览）'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));

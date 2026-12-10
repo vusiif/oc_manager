@@ -83,7 +83,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -182,6 +182,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 16) {
         await _deduplicateGraphLayouts();
         await _createPerformanceIndexes();
+      }
+      if (from < 17) {
+        await safeAddColumn(graphCanvases, graphCanvases.canvasType);
       }
     },
     beforeOpen: (details) async {

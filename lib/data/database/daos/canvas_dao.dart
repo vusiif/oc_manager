@@ -10,10 +10,19 @@ part 'canvas_dao.g.dart';
 class CanvasDao extends DatabaseAccessor<AppDatabase> with _$CanvasDaoMixin {
   CanvasDao(super.db);
 
-  /// Gets all canvases belonging to a world, ordered by isDefault DESC, createdAt ASC
-  Future<List<GraphCanvas>> getCanvasesByWorld(int worldId) {
+  /// Gets canvases belonging to a world (optionally scoped by [canvasType]),
+  /// ordered by isDefault DESC, createdAt ASC.
+  Future<List<GraphCanvas>> getCanvasesByWorld(
+    int worldId, {
+    String? canvasType,
+  }) {
     return (select(graphCanvases)
-          ..where((t) => t.worldId.equals(worldId))
+          ..where((t) {
+            final byWorld = t.worldId.equals(worldId);
+            return canvasType == null
+                ? byWorld
+                : byWorld & t.canvasType.equals(canvasType);
+          })
           ..orderBy([
             (t) => OrderingTerm.desc(t.isDefault),
             (t) => OrderingTerm.asc(t.createdAt),
@@ -21,9 +30,17 @@ class CanvasDao extends DatabaseAccessor<AppDatabase> with _$CanvasDaoMixin {
         .get();
   }
 
-  Stream<List<GraphCanvas>> watchCanvasesByWorld(int worldId) {
+  Stream<List<GraphCanvas>> watchCanvasesByWorld(
+    int worldId, {
+    String? canvasType,
+  }) {
     return (select(graphCanvases)
-          ..where((t) => t.worldId.equals(worldId))
+          ..where((t) {
+            final byWorld = t.worldId.equals(worldId);
+            return canvasType == null
+                ? byWorld
+                : byWorld & t.canvasType.equals(canvasType);
+          })
           ..orderBy([
             (t) => OrderingTerm.desc(t.isDefault),
             (t) => OrderingTerm.asc(t.createdAt),
@@ -37,53 +54,76 @@ class CanvasDao extends DatabaseAccessor<AppDatabase> with _$CanvasDaoMixin {
     )..where((t) => t.id.equals(id))).getSingleOrNull();
   }
 
-  Future<GraphCanvas?> getDefaultCanvas(int worldId) {
-    return (select(graphCanvases)
-          ..where((t) => t.worldId.equals(worldId) & t.isDefault.equals(true)))
+  Future<GraphCanvas?> getDefaultCanvas(
+    int worldId, {
+    String canvasType = 'relation',
+  }) {
+    return (select(graphCanvases)..where(
+          (t) =>
+              t.worldId.equals(worldId) &
+              t.canvasType.equals(canvasType) &
+              t.isDefault.equals(true),
+        ))
         .getSingleOrNull();
   }
 
-  /// Ensures a default canvas exists for the world. If none exists, creates '主画布'.
-  /// Also links any unassigned legacy layouts (canvasId is null) to this default canvas.
-  Future<GraphCanvas> ensureDefaultCanvas(int worldId) async {
-    final existingDefault = await getDefaultCanvas(worldId);
+  /// Ensures a default canvas exists for the world & [canvasType].
+  /// Only links unassigned legacy layouts (`canvasId == null`) when
+  /// [canvasType] is `'relation'`.
+  Future<GraphCanvas> ensureDefaultCanvas(
+    int worldId, {
+    String canvasType = 'relation',
+  }) async {
+    final existingDefault = await getDefaultCanvas(
+      worldId,
+      canvasType: canvasType,
+    );
     if (existingDefault != null) {
-      // Migrate any unlinked layouts
-      await (update(graphLayouts)
-            ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
-          .write(GraphLayoutsCompanion(canvasId: Value(existingDefault.id)));
+      if (canvasType == 'relation') {
+        await (update(graphLayouts)
+              ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
+            .write(GraphLayoutsCompanion(canvasId: Value(existingDefault.id)));
+      }
       return existingDefault;
     }
 
-    final allCanvases = await getCanvasesByWorld(worldId);
+    final allCanvases = await getCanvasesByWorld(
+      worldId,
+      canvasType: canvasType,
+    );
     if (allCanvases.isNotEmpty) {
       final first = allCanvases.first;
       await (update(graphCanvases)..where((t) => t.id.equals(first.id))).write(
         const GraphCanvasesCompanion(isDefault: Value(true)),
       );
-      await (update(graphLayouts)
-            ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
-          .write(GraphLayoutsCompanion(canvasId: Value(first.id)));
+      if (canvasType == 'relation') {
+        await (update(graphLayouts)
+              ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
+            .write(GraphLayoutsCompanion(canvasId: Value(first.id)));
+      }
       return (await getCanvasById(first.id))!;
     }
 
-    // Create a new default canvas
+    // Create a new default canvas for the requested type.
     final now = DateTime.now();
+    final isFamily = canvasType == 'family';
     final newId = await into(graphCanvases).insert(
       GraphCanvasesCompanion(
         worldId: Value(worldId),
-        name: const Value('主画布'),
-        description: const Value('默认全局关系网络画布'),
+        name: Value(isFamily ? '主家谱' : '主画布'),
+        canvasType: Value(canvasType),
+        description: Value(isFamily ? '默认家族谱系画布' : '默认全局关系网络画布'),
         isDefault: const Value(true),
         createdAt: Value(now),
         updatedAt: Value(now),
       ),
     );
 
-    // Link any legacy layouts to this new default canvas
-    await (update(graphLayouts)
-          ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
-        .write(GraphLayoutsCompanion(canvasId: Value(newId)));
+    if (canvasType == 'relation') {
+      await (update(graphLayouts)
+            ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
+          .write(GraphLayoutsCompanion(canvasId: Value(newId)));
+    }
 
     return (await getCanvasById(newId))!;
   }
@@ -97,8 +137,14 @@ class CanvasDao extends DatabaseAccessor<AppDatabase> with _$CanvasDaoMixin {
   }
 
   Future<void> setDefaultCanvas(int worldId, int canvasId) async {
+    final target = await getCanvasById(canvasId);
+    if (target == null) return;
     await db.transaction(() async {
-      await (update(graphCanvases)..where((t) => t.worldId.equals(worldId)))
+      await (update(graphCanvases)..where(
+            (t) =>
+                t.worldId.equals(worldId) &
+                t.canvasType.equals(target.canvasType),
+          ))
           .write(const GraphCanvasesCompanion(isDefault: Value(false)));
       await (update(graphCanvases)..where((t) => t.id.equals(canvasId))).write(
         const GraphCanvasesCompanion(isDefault: Value(true)),
@@ -147,6 +193,7 @@ class CanvasDao extends DatabaseAccessor<AppDatabase> with _$CanvasDaoMixin {
       GraphCanvasesCompanion(
         worldId: Value(source.worldId),
         name: Value(newName),
+        canvasType: Value(source.canvasType),
         description: Value(source.description),
         isDefault: const Value(false),
         viewportX: Value(source.viewportX),
@@ -187,9 +234,13 @@ class CanvasDao extends DatabaseAccessor<AppDatabase> with _$CanvasDaoMixin {
       )..where((t) => t.canvasId.equals(canvasId))).go();
       await (delete(graphCanvases)..where((t) => t.id.equals(canvasId))).go();
 
-      // If the deleted canvas was default, pick the next available canvas and set as default
+      // If the deleted canvas was default, pick the next available canvas of
+      // the same type and set as default.
       if (canvas.isDefault) {
-        final remaining = await getCanvasesByWorld(canvas.worldId);
+        final remaining = await getCanvasesByWorld(
+          canvas.worldId,
+          canvasType: canvas.canvasType,
+        );
         if (remaining.isNotEmpty) {
           await (update(graphCanvases)
                 ..where((t) => t.id.equals(remaining.first.id)))

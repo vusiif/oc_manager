@@ -10,7 +10,8 @@ import 'features/search/search_page.dart';
 import 'features/tag/tag_management_page.dart';
 import 'features/trash/drafts_page.dart';
 import 'features/trash/trash_page.dart';
-import 'features/relation_editor/presentation/legacy_graph_readonly_page.dart';
+import 'features/relation_editor/domain/graph_document.dart'
+    show GraphWorkspaceMode;
 import 'features/relation_editor/presentation/relation_editor_page.dart';
 import 'features/world/chronicle_page.dart';
 import 'features/world/lore_encyclopedia_page.dart';
@@ -45,21 +46,28 @@ final _router = GoRouter(
     ),
     GoRoute(
       path: '/world/:worldId/graph-v2',
+      redirect: (context, state) {
+        final worldId = state.pathParameters['worldId'] ?? '0';
+        final canvasId = state.uri.queryParameters['canvasId'];
+        if (canvasId != null && canvasId.isNotEmpty) {
+          return '/world/$worldId/graph?canvasId=$canvasId';
+        }
+        return '/world/$worldId/graph';
+      },
+    ),
+    GoRoute(
+      path: '/world/:worldId/family-tree',
       builder: (context, state) {
         final worldId =
             int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
         final canvasId = int.tryParse(
           state.uri.queryParameters['canvasId'] ?? '',
         );
-        return RelationEditorPage(worldId: worldId, canvasId: canvasId);
-      },
-    ),
-    GoRoute(
-      path: '/world/:worldId/graph-legacy',
-      builder: (context, state) {
-        final worldId =
-            int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
-        return LegacyGraphReadOnlyPage(worldId: worldId);
+        return RelationEditorPage(
+          worldId: worldId,
+          canvasId: canvasId,
+          workspaceMode: GraphWorkspaceMode.family,
+        );
       },
     ),
     GoRoute(

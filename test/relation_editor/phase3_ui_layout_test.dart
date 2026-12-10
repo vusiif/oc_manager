@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/data/database/app_database.dart';
+import 'package:oc_manager/features/relation_editor/domain/editor_state.dart';
+import 'package:oc_manager/features/relation_editor/domain/graph_document.dart';
+import 'package:oc_manager/features/relation_editor/domain/viewport_state.dart';
 import 'package:oc_manager/features/relation_editor/presentation/relation_canvas_surface.dart';
 import 'package:oc_manager/features/relation_editor/presentation/relation_editor_page.dart';
 import 'package:oc_manager/features/relation_editor/presentation/widgets/character_library_panel.dart';
@@ -119,7 +122,7 @@ void main() {
 
         await tester.tap(find.byTooltip('放置 未放置角色 到画布'));
         await tester.pumpAndSettle();
-        expect(find.text('7 人物 · 7 关系 · 7 世界总角色 · 已选 1 人物'), findsOneWidget);
+        expect(find.text('7 人物 · 3 关系 · 7 世界总角色 · 已选 1 人物'), findsOneWidget);
 
         // Search and locate a placed character -> updates inspector to '人物属性'
         await tester.tap(find.text('全部 (7)'));
@@ -283,6 +286,383 @@ void main() {
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));
+      },
+    );
+
+    testWidgets(
+      'single-node inspector balances action buttons symmetrically and clarifies parent-child roles',
+      (tester) async {
+        await setViewportSize(tester, const Size(1280, 800));
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '布局居中测试'));
+        final parentId = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '陈胜王'));
+        final childId = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '奶龙'));
+        final canvasId = await db
+            .into(db.graphCanvases)
+            .insert(
+              GraphCanvasesCompanion.insert(
+                worldId: worldId,
+                name: '主家谱',
+                canvasType: const drift.Value('family'),
+                isDefault: const drift.Value(true),
+              ),
+            );
+        await db.canvasDao.batchSavePositions(worldId, canvasId, {
+          parentId: const Offset(200, 100),
+          childId: const Offset(200, 320),
+        });
+        await db.relationDao.createRelation(
+          RelationsCompanion(
+            fromCharacterId: drift.Value(parentId),
+            toCharacterId: drift.Value(childId),
+            relationType: const drift.Value('亲子'),
+            isBidirectional: const drift.Value(false),
+            relationGroupId: const drift.Value('family_test_ui'),
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [databaseProvider.overrideWithValue(db)],
+            child: MaterialApp(
+              home: RelationEditorPage(
+                worldId: worldId,
+                workspaceMode: GraphWorkspaceMode.family,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('家族谱系图'), findsOneWidget);
+
+        // Search and select the child character via library list
+        await tester.enterText(find.byType(TextField).first, '奶龙');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('定位').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('人物属性'), findsOneWidget);
+        expect(find.text('父母 (1)'), findsOneWidget);
+        expect(find.textContaining('陈胜王（亲子）'), findsOneWidget);
+        expect(find.text('配偶 / 伴侣 (0)'), findsOneWidget);
+        expect(find.text('子女 (0)'), findsOneWidget);
+        expect(find.text('特殊设定与高级'), findsOneWidget);
+
+        final profileRect = tester.getRect(
+          find.ancestor(
+            of: find.text('完整档案'),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        );
+        final locateRect = tester.getRect(
+          find.ancestor(
+            of: find.text('居中'),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        );
+        final removeRect = tester.getRect(
+          find.ancestor(
+            of: find.text('移出画布'),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        );
+
+        expect(profileRect.width, closeTo(locateRect.width, 1.0));
+        expect(profileRect.top, closeTo(locateRect.top, 1.0));
+        expect(
+          removeRect.center.dx,
+          closeTo((profileRect.left + locateRect.right) / 2, 2.0),
+        );
+
+        await tester.tap(find.text('特殊设定与高级'));
+        await tester.pumpAndSettle();
+        expect(find.text('生成性转形态'), findsOneWidget);
+        expect(find.text('添加自回环'), findsOneWidget);
+        expect(find.text('从此处手动拉线'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
+      },
+    );
+
+    testWidgets(
+      'family workspace auto-populates existing family members on first open and isolates canvas from relation mode',
+      (tester) async {
+        await setViewportSize(tester, const Size(1280, 800));
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '双画布隔离测试'));
+        final father = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '祖父'));
+        final mother = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '祖母'));
+        final son = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '子嗣'));
+        await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion.insert(worldId: worldId, name: '无家谱路人'),
+            );
+
+        await db.relationDao.createRelation(
+          RelationsCompanion(
+            fromCharacterId: drift.Value(father),
+            toCharacterId: drift.Value(mother),
+            relationType: const drift.Value('配偶'),
+            isBidirectional: const drift.Value(true),
+          ),
+        );
+        await db.relationDao.createRelation(
+          RelationsCompanion(
+            fromCharacterId: drift.Value(father),
+            toCharacterId: drift.Value(son),
+            relationType: const drift.Value('亲子'),
+            isBidirectional: const drift.Value(false),
+            relationGroupId: const drift.Value('family_auto_1'),
+          ),
+        );
+        await db.relationDao.createRelation(
+          RelationsCompanion(
+            fromCharacterId: drift.Value(mother),
+            toCharacterId: drift.Value(son),
+            relationType: const drift.Value('亲子'),
+            isBidirectional: const drift.Value(false),
+            relationGroupId: const drift.Value('family_auto_1'),
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [databaseProvider.overrideWithValue(db)],
+            child: MaterialApp(
+              home: RelationEditorPage(
+                worldId: worldId,
+                workspaceMode: GraphWorkspaceMode.family,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('家族谱系图'), findsOneWidget);
+        expect(find.text('一键整理谱系'), findsOneWidget);
+        expect(find.text('快捷建立家庭'), findsOneWidget);
+        expect(find.text('显示与图例'), findsOneWidget);
+        expect(find.text('高级排布与诊断'), findsOneWidget);
+        // Only the 3 family-involved characters auto-placed; unlinked bystander not placed
+        expect(find.text('3 人物 · 3 关系 · 4 世界总角色'), findsOneWidget);
+
+        await tester.tap(find.text('显示与图例'));
+        await tester.pumpAndSettle();
+        expect(find.text('□'), findsOneWidget);
+        expect(find.text('○'), findsOneWidget);
+        expect(find.text('◇'), findsOneWidget);
+
+        await tester.tap(find.text('高级排布与诊断'));
+        await tester.pumpAndSettle();
+        expect(find.text('关键人物分身简图'), findsOneWidget);
+
+        // Relation canvas remained untouched & separated
+        final relCanvases = await db.canvasDao.getCanvasesByWorld(
+          worldId,
+          canvasType: 'relation',
+        );
+        final famCanvases = await db.canvasDao.getCanvasesByWorld(
+          worldId,
+          canvasType: 'family',
+        );
+        expect(relCanvases, isEmpty);
+        expect(famCanvases.length, equals(1));
+        expect(famCanvases.single.name, equals('主家谱'));
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
+      },
+    );
+
+    testWidgets(
+      'family inspector filters relation chips by gender and exposes genderbend / self-loop quick actions',
+      (tester) async {
+        final now = DateTime(2026);
+        final chars = [
+          Character(
+            id: 1,
+            worldId: 1,
+            name: '甲',
+            avatarPath: null,
+            gender: '男',
+            description: '',
+            status: 0,
+            isFavorite: false,
+            isPinned: false,
+            createdAt: now,
+            updatedAt: now,
+          ),
+          Character(
+            id: 2,
+            worldId: 1,
+            name: '乙',
+            avatarPath: null,
+            gender: '男',
+            description: '',
+            status: 0,
+            isFavorite: false,
+            isPinned: false,
+            createdAt: now,
+            updatedAt: now,
+          ),
+          Character(
+            id: 3,
+            worldId: 1,
+            name: '丙',
+            avatarPath: null,
+            gender: '女',
+            description: '',
+            status: 0,
+            isFavorite: false,
+            isPinned: false,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        ];
+
+        const maleToMaleEdge = GraphEdgeData(
+          relationId: 101,
+          fromCharacterId: 1,
+          toCharacterId: 2,
+          relationType: '亲子',
+          isBidirectional: false,
+        );
+        const maleToFemaleEdge = GraphEdgeData(
+          relationId: 102,
+          fromCharacterId: 1,
+          toCharacterId: 3,
+          relationType: '亲子',
+          isBidirectional: false,
+        );
+
+        final doc = GraphDocument(
+          worldId: 1,
+          worldName: '性别筛选测试',
+          isWorldLocked: false,
+          canvasId: 1,
+          canvasName: '主家谱',
+          workspaceMode: GraphWorkspaceMode.family,
+          nodes: {
+            1: const GraphNodeData(
+              characterId: 1,
+              name: '甲',
+              gender: '男',
+              position: Offset(0, 0),
+            ),
+            2: const GraphNodeData(
+              characterId: 2,
+              name: '乙',
+              gender: '男',
+              position: Offset(200, 0),
+            ),
+            3: const GraphNodeData(
+              characterId: 3,
+              name: '丙',
+              gender: '女',
+              position: Offset(400, 0),
+            ),
+          },
+          allCharacters: chars,
+          allEdges: const [maleToMaleEdge, maleToFemaleEdge],
+        );
+
+        final renderNotifier = ValueNotifier<CanvasRenderState>(
+          CanvasRenderState(
+            document: doc,
+            viewport: ViewportState.identity,
+            session: EditorSessionState(
+              nodeViewMode: EditorNodeViewMode.pedigree,
+              selectedEdgeIds: {101},
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ContextInspectorPanel(
+                renderNotifier: renderNotifier,
+                onChangeViewMode: (_) {},
+                onFitAll: () {},
+                onFitSelection: () {},
+                onOpenFamilyDialog: () {},
+                onOpenCharacterProfile: (_) {},
+                onLocateCharacter: (_) {},
+                onStartConnectFromNode: (_) {},
+                onRemoveSelectedNodes: () {},
+                onAlignNodes: (_) {},
+                onSelectEdge: (_) {},
+                onUpdateRelation: (_, _) {},
+                onOpenEditRelationDialog: (_) {},
+                onDeleteSelectedEdges: () {},
+                onUpdateFilter: (_) {},
+                onClearFilter: () {},
+                onOpenAutoLayout: () {},
+                onOpenPathFinder: () {},
+                onOpenExport: () {},
+                onCreateGenderbendForm: (_) {},
+                onQuickAddSelfLoop: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Male -> Male edge shows natural-language parent/spouse options and omits 母女 / 性转
+        expect(find.text('甲 是 乙 的父亲'), findsWidgets);
+        expect(find.text('乙 是 甲 的父亲'), findsOneWidget);
+        expect(find.text('甲 与 乙 是配偶'), findsOneWidget);
+        expect(find.text('甲 与 乙 是同一人（性转）'), findsNothing);
+        expect(find.text('母女'), findsNothing);
+
+        // Select Male -> Female edge: shows 甲 是 丙 的父亲 / 丙 是 甲 的母亲 / 性转
+        renderNotifier.value = renderNotifier.value.copyWith(
+          session: EditorSessionState(
+            nodeViewMode: EditorNodeViewMode.pedigree,
+            selectedEdgeIds: {102},
+          ),
+        );
+        await tester.pump();
+        expect(find.text('甲 是 丙 的父亲'), findsWidgets);
+        expect(find.text('丙 是 甲 的母亲'), findsOneWidget);
+        expect(find.text('甲 与 丙 是配偶'), findsOneWidget);
+        expect(find.text('甲 与 丙 是同一人（性转）'), findsOneWidget);
+
+        // Select single node: exposes minimalist family cards + collapsed advanced actions
+        renderNotifier.value = renderNotifier.value.copyWith(
+          session: EditorSessionState(
+            nodeViewMode: EditorNodeViewMode.pedigree,
+            selectedNodeIds: {1},
+          ),
+        );
+        await tester.pump();
+        expect(find.text('父母 (0)'), findsOneWidget);
+        expect(find.text('配偶 / 伴侣 (0)'), findsOneWidget);
+        expect(find.text('子女 (2)'), findsOneWidget);
+        expect(find.text('特殊设定与高级'), findsOneWidget);
+
+        await tester.tap(find.text('特殊设定与高级'));
+        await tester.pumpAndSettle();
+        expect(find.text('生成性转形态'), findsOneWidget);
+        expect(find.text('添加自回环'), findsOneWidget);
+
+        renderNotifier.dispose();
+        await tester.pumpWidget(const SizedBox());
       },
     );
   });

@@ -5,7 +5,7 @@ import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/relation/relation_graph_page.dart';
+import 'package:oc_manager/features/relation_editor/presentation/relation_editor_page.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 
 void main() {
@@ -280,7 +280,7 @@ void main() {
     });
   });
 
-  group('RelationGraphPage Multiple Canvases Widget Tests', () {
+  group('RelationEditorPage Multiple Canvases Widget Tests', () {
     late AppDatabase db;
 
     setUp(() async {
@@ -335,7 +335,7 @@ void main() {
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
-            child: const MaterialApp(home: RelationGraphPage(worldId: 1)),
+            child: const MaterialApp(home: RelationEditorPage(worldId: 1)),
           ),
         );
 
@@ -343,19 +343,18 @@ void main() {
 
         // Check that the canvas selector displays the current default canvas name
         expect(find.text('主关系网'), findsOneWidget);
-        expect(find.text('默认'), findsOneWidget);
 
         // Tap on the canvas selector button to open the popup menu
         await tester.tap(find.text('主关系网'));
         await tester.pumpAndSettle();
 
         // Check menu contents
-        expect(find.text('当前世界观画布'), findsOneWidget);
+        expect(find.text('默认'), findsOneWidget);
         expect(find.text('势力派系图'), findsOneWidget);
-        expect(find.text('新建画布...'), findsOneWidget);
-        expect(find.text('复制当前画布...'), findsOneWidget);
-        expect(find.text('重命名画布...'), findsOneWidget);
-        expect(find.text('删除此画布'), findsOneWidget);
+        expect(find.text('新建画布'), findsOneWidget);
+        expect(find.text('复制当前画布'), findsOneWidget);
+        expect(find.text('重命名当前画布'), findsOneWidget);
+        expect(find.text('删除当前画布'), findsOneWidget);
 
         // Tap to switch to '势力派系图'
         await tester.tap(find.text('势力派系图'));
@@ -363,6 +362,9 @@ void main() {
 
         // Verify that active canvas switched
         expect(find.text('势力派系图'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
       },
     );
   });

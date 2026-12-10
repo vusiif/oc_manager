@@ -4,6 +4,7 @@ import '../../../../core/design/design_tokens.dart';
 import '../../../../data/database/app_database.dart';
 import '../../application/command_engine.dart';
 import '../../domain/editor_state.dart';
+import '../../domain/graph_document.dart';
 
 /// Clean, grouped AppBar for Relation Studio 2.0 supporting both desktop
 /// 3-column layouts and compact mobile viewports.
@@ -32,8 +33,10 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onSetDefaultCanvas;
   final ValueChanged<int> onDeleteCanvas;
   final VoidCallback onOpenAutoLayout;
+  final VoidCallback? onAutoFamilyLayout;
   final VoidCallback onOpenPathFinder;
   final VoidCallback onOpenExport;
+  final VoidCallback? onSwitchWorkspace;
 
   const EditorTopBar({
     super.key,
@@ -61,8 +64,10 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onSetDefaultCanvas,
     required this.onDeleteCanvas,
     required this.onOpenAutoLayout,
+    this.onAutoFamilyLayout,
     required this.onOpenPathFinder,
     required this.onOpenExport,
+    this.onSwitchWorkspace,
   });
 
   @override
@@ -97,7 +102,7 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
               if (!isCompact) ...[
                 Flexible(
                   child: Text(
-                    '关系工作台',
+                    doc.workspaceMode.workspaceTitle,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
@@ -127,6 +132,22 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
         },
       ),
       actions: [
+        if (!isCompact && onSwitchWorkspace != null)
+          ValueListenableBuilder<CanvasRenderState>(
+            valueListenable: renderNotifier,
+            builder: (context, state, _) {
+              final isFamily =
+                  state.document.workspaceMode == GraphWorkspaceMode.family;
+              return IconButton(
+                tooltip: isFamily ? '切换至人物关系图' : '切换至家族谱系图',
+                onPressed: onSwitchWorkspace,
+                icon: Icon(
+                  isFamily ? Icons.hub_outlined : Icons.account_tree_outlined,
+                  size: 19,
+                ),
+              );
+            },
+          ),
         ListenableBuilder(
           listenable: commandEngine,
           builder: (context, _) {
@@ -214,14 +235,19 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
           valueListenable: renderNotifier,
           builder: (context, state, _) {
             final doc = state.document;
+            final isFamilyMode = doc.workspaceMode == GraphWorkspaceMode.family;
             final hasSelectedNodes = state.session.selectedNodeIds.isNotEmpty;
             return PopupMenuButton<String>(
               tooltip: '更多操作',
               icon: const Icon(Icons.more_vert, size: 19),
               onSelected: (action) {
                 switch (action) {
+                  case 'switch_workspace':
+                    onSwitchWorkspace?.call();
                   case 'family':
                     onOpenFamilyDialog();
+                  case 'auto_family_layout':
+                    onAutoFamilyLayout?.call();
                   case 'auto_layout':
                     onOpenAutoLayout();
                   case 'path_finder':
@@ -243,7 +269,26 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
                 }
               },
               itemBuilder: (context) => [
-                if (!doc.isWorldLocked && doc.allCharacters.length >= 2)
+                if (onSwitchWorkspace != null) ...[
+                  PopupMenuItem<String>(
+                    value: 'switch_workspace',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        isFamilyMode
+                            ? Icons.hub_outlined
+                            : Icons.account_tree_outlined,
+                        size: 18,
+                      ),
+                      title: Text(isFamilyMode ? '前往人物关系图' : '前往家族谱系图'),
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                ],
+                if (isFamilyMode &&
+                    !doc.isWorldLocked &&
+                    doc.allCharacters.length >= 2)
                   const PopupMenuItem<String>(
                     value: 'family',
                     child: ListTile(
@@ -253,7 +298,22 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
                       title: Text('添加家谱关系'),
                     ),
                   ),
-                if (!doc.isWorldLocked && doc.nodes.length >= 2)
+                if (isFamilyMode &&
+                    !doc.isWorldLocked &&
+                    doc.nodes.length >= 2 &&
+                    onAutoFamilyLayout != null)
+                  const PopupMenuItem<String>(
+                    value: 'auto_family_layout',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.auto_fix_high_outlined, size: 18),
+                      title: Text('一键代际整理'),
+                    ),
+                  ),
+                if (!isFamilyMode &&
+                    !doc.isWorldLocked &&
+                    doc.nodes.length >= 2)
                   const PopupMenuItem<String>(
                     value: 'auto_layout',
                     child: ListTile(
@@ -266,7 +326,7 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
                       title: Text('自动布局预览'),
                     ),
                   ),
-                if (doc.allCharacters.length >= 2)
+                if (!isFamilyMode && doc.allCharacters.length >= 2)
                   const PopupMenuItem<String>(
                     value: 'path_finder',
                     child: ListTile(

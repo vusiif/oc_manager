@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/design/design_tokens.dart';
-import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/relation/relation_graph_painters.dart';
+import 'package:oc_manager/features/relation_editor/rendering/relation_style_helper.dart';
 
 void main() {
   group('RelationStyleHelper Unit Tests', () {
@@ -85,11 +84,33 @@ void main() {
     });
 
     test('getRelationColor handles selection and dimmed states', () {
-      final selectedColor = RelationStyleHelper.getRelationColor(
+      final friendBaseDark = RelationStyleHelper.getRelationColor(
         '朋友',
+        isDark: true,
+      );
+      final friendSelectedDark = RelationStyleHelper.getRelationColor(
+        '朋友',
+        isDark: true,
         isSelected: true,
       );
-      expect(selectedColor, AppColors.brand);
+      final enemySelectedDark = RelationStyleHelper.getRelationColor(
+        '宿敌',
+        isDark: true,
+        isSelected: true,
+      );
+      expect(friendSelectedDark, isNot(AppColors.brand));
+      expect(friendSelectedDark, isNot(equals(enemySelectedDark)));
+      expect(
+        friendSelectedDark.computeLuminance(),
+        greaterThan(friendBaseDark.computeLuminance()),
+      );
+
+      final friendSelectedLight = RelationStyleHelper.getRelationColor(
+        '朋友',
+        isDark: false,
+        isSelected: true,
+      );
+      expect(friendSelectedLight, isNot(AppColors.brand));
 
       final dimmedColor = RelationStyleHelper.getRelationColor(
         '朋友',
@@ -129,132 +150,6 @@ void main() {
           500,
         );
         expect(shortDistOffset.abs(), lessThanOrEqualTo(longDistOffset.abs()));
-      },
-    );
-  });
-
-  group('RelationPainter Visual Edge Rendering Widget Tests', () {
-    testWidgets('paints multiple semantic relations without error', (
-      tester,
-    ) async {
-      final now = DateTime(2026, 1, 1);
-      final charA = Character(
-        id: 1,
-        worldId: 1,
-        name: '角色A',
-        gender: '男',
-        description: '',
-        status: 0,
-        isFavorite: false,
-        isPinned: false,
-        createdAt: now,
-        updatedAt: now,
-      );
-      final charB = Character(
-        id: 2,
-        worldId: 1,
-        name: '角色B',
-        gender: '女',
-        description: '',
-        status: 0,
-        isFavorite: false,
-        isPinned: false,
-        createdAt: now,
-        updatedAt: now,
-      );
-
-      final relations = [
-        const Relation(
-          id: 101,
-          fromCharacterId: 1,
-          toCharacterId: 2,
-          relationType: '宿敌',
-          isBidirectional: false,
-        ),
-        const Relation(
-          id: 102,
-          fromCharacterId: 2,
-          toCharacterId: 1,
-          relationType: '恋人',
-          isBidirectional: true,
-        ),
-      ];
-
-      final positions = {1: const Offset(100, 100), 2: const Offset(400, 300)};
-
-      final painter = RelationPainter(
-        characters: [charA, charB],
-        relations: relations,
-        positions: positions,
-        revision: 1,
-        selectedRelationId: 101,
-        isDark: true,
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CustomPaint(size: const Size(600, 600), painter: painter),
-          ),
-        ),
-      );
-
-      expect(find.byType(CustomPaint), findsWidgets);
-      expect(find.byType(ErrorWidget), findsNothing);
-
-      // Verify label centers match curve offset
-      final centers = calculateRelationLabelCenters(
-        relations: relations,
-        positions: positions,
-      );
-      expect(centers.containsKey(101), isTrue);
-      expect(centers.containsKey(102), isTrue);
-      expect(centers[101], isNot(equals(centers[102])));
-    });
-
-    test(
-      'calculateRelationLabelCenters avoids parent pill for single-parent family and aligns single-line curve midpoint',
-      () {
-        final singleParentFamily = [
-          const Relation(
-            id: 201,
-            fromCharacterId: 1,
-            toCharacterId: 2,
-            relationType: '父子',
-            isBidirectional: false,
-            relationGroupId: 'fam-single',
-          ),
-        ];
-        final famPositions = {
-          1: const Offset(200, 100),
-          2: const Offset(200, 320),
-        };
-        final famCenters = calculateRelationLabelCenters(
-          relations: singleParentFamily,
-          positions: famPositions,
-        );
-        // Should sit below the parent frosted pill (dy + 50), not overlap dy + 16
-        expect(famCenters[201]!.dy, greaterThanOrEqualTo(160.0));
-
-        final longSingleRel = [
-          const Relation(
-            id: 202,
-            fromCharacterId: 1,
-            toCharacterId: 2,
-            relationType: '盟友',
-            isBidirectional: true,
-          ),
-        ];
-        final longPositions = {
-          1: const Offset(100, 200),
-          2: const Offset(500, 200),
-        };
-        final longCenters = calculateRelationLabelCenters(
-          relations: longSingleRel,
-          positions: longPositions,
-        );
-        // Single-line micro-arc midpoint should be offset from straight y=200
-        expect(longCenters[202]!.dy, isNot(equals(200.0)));
       },
     );
   });

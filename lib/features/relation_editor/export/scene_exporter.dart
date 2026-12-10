@@ -5,9 +5,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../../core/design/design_tokens.dart';
-import '../../relation/painters/relation_style_helper.dart';
+import '../analysis/pedigree_alias_planner.dart';
+import '../analysis/pedigree_analyzer.dart';
+import '../rendering/relation_style_helper.dart';
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
+import '../domain/pedigree_gender_rules.dart';
 import '../geometry/scene_geometry_builder.dart';
 import '../rendering/avatar_image_cache.dart';
 import '../rendering/relation_canvas_painter.dart';
@@ -28,6 +31,9 @@ class SceneExportOptions {
   final bool includeBackground;
   final bool isDark;
   final EditorNodeViewMode nodeViewMode;
+  final bool enablePedigreeAliases;
+  final Set<int> forcedAliasCharacterIds;
+  final Map<String, Offset> aliasPositions;
   final double pixelRatio;
   final double padding;
   final int maxDimensionPx;
@@ -38,6 +44,9 @@ class SceneExportOptions {
     this.includeBackground = true,
     this.isDark = false,
     this.nodeViewMode = EditorNodeViewMode.standard,
+    this.enablePedigreeAliases = false,
+    this.forcedAliasCharacterIds = const {},
+    this.aliasPositions = const {},
     this.pixelRatio = 2.0,
     this.padding = 64.0,
     this.maxDimensionPx = 4096,
@@ -88,7 +97,7 @@ class SceneExporter {
         if (source.nodes[id] != null) id: source.nodes[id]!,
     };
     final filteredEdges = <GraphEdgeData>[
-      for (final edge in source.allEdges)
+      for (final edge in source.workspaceEdges)
         if (eval.matchingEdgeIds.contains(edge.relationId) &&
             filteredNodes.containsKey(edge.fromCharacterId) &&
             filteredNodes.containsKey(edge.toCharacterId))
@@ -109,6 +118,9 @@ class SceneExporter {
     final geometry = SceneGeometryBuilder.build(
       document: scopedDoc,
       nodeViewMode: options.nodeViewMode,
+      enablePedigreeAliases: options.enablePedigreeAliases,
+      forcedAliasCharacterIds: options.forcedAliasCharacterIds,
+      aliasPositions: options.aliasPositions,
     );
 
     final bgColor = options.isDark ? AppColors.darkBg : AppColors.lightBg;
@@ -170,27 +182,91 @@ class SceneExporter {
 
     // 1. Family pedigree orthogonal groups
     buf.writeln('  <g id="family-groups">');
+    final bgHex = _hexColor(bgColor);
     for (final group in geometry.familyGroups) {
-      final groupColor = RelationStyleHelper.getRelationColor(
-        group.relationType,
-        isBidirectional: false,
-        isDark: options.isDark,
-      );
+      final isCrossGen = group.unionKind == PedigreeUnionKind.crossGeneration;
+      final isSameGenConsang =
+          group.unionKind == PedigreeUnionKind.sameGenConsanguineous;
+      final groupColor = isCrossGen
+          ? (options.isDark ? const Color(0xFFF472B6) : const Color(0xFFDB2777))
+          : RelationStyleHelper.getRelationColor(
+              group.relationType,
+              isBidirectional: false,
+              isDark: options.isDark,
+            );
       final hex = _hexColor(groupColor);
 
-      final pathCmds = StringBuffer();
+      final solidCmds = StringBuffer();
+      final crossCmds = StringBuffer();
       for (final poly in group.parentConnectorPolylines) {
-        _appendPolylineToSvgPath(pathCmds, poly);
+        final dySpan = poly.length >= 2
+            ? (poly.first.dy - poly.last.dy).abs()
+            : 0.0;
+        if (isCrossGen && dySpan > 80.0) {
+          _appendPolylineToSvgPath(crossCmds, poly);
+        } else {
+          _appendPolylineToSvgPath(solidCmds, poly);
+        }
       }
-      _appendPolylineToSvgPath(pathCmds, group.trunkSegments);
-      _appendPolylineToSvgPath(pathCmds, group.siblingBarSegments);
+      _appendPolylineToSvgPath(solidCmds, group.trunkSegments);
+      _appendPolylineToSvgPath(solidCmds, group.siblingBarSegments);
       for (final branch in group.branches) {
-        _appendPolylineToSvgPath(pathCmds, branch.segments);
+        _appendPolylineToSvgPath(solidCmds, branch.segments);
       }
-      if (pathCmds.isNotEmpty) {
+      if (solidCmds.isNotEmpty) {
         buf.writeln(
-          '    <path d="${pathCmds.toString().trim()}" stroke="$hex" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
+          '    <path d="${solidCmds.toString().trim()}" stroke="$hex" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
         );
+      }
+      if (crossCmds.isNotEmpty) {
+        buf.writeln(
+          '    <path d="${crossCmds.toString().trim()}" stroke="$hex" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 4.5" fill="none"/>',
+        );
+      }
+
+      for (final anchor in group.parentAnchors) {
+        buf.writeln(
+          '    <circle cx="${_fmt(anchor.dx)}" cy="${_fmt(anchor.dy)}" r="4.2" fill="$bgHex" stroke="$hex" stroke-width="1.9"/>',
+        );
+      }
+
+      final unionPt = group.unionPoint;
+      if (unionPt != null) {
+        if (group.mergedWithMarriageBar) {
+          final dotHex = isSameGenConsang
+              ? _hexColor(
+                  options.isDark
+                      ? const Color(0xFFFB7185)
+                      : const Color(0xFFE11D48),
+                )
+              : hex;
+          buf.writeln(
+            '    <circle cx="${_fmt(unionPt.dx)}" cy="${_fmt(unionPt.dy)}" r="${isSameGenConsang ? "5.2" : "4.2"}" fill="$dotHex"/>',
+          );
+          buf.writeln(
+            '    <circle cx="${_fmt(unionPt.dx)}" cy="${_fmt(unionPt.dy)}" r="1.9" fill="$bgHex"/>',
+          );
+        } else if (group.parentIds.length >= 2) {
+          if (isSameGenConsang) {
+            const or = 7.4;
+            final outerPts =
+                '${_fmt(unionPt.dx)},${_fmt(unionPt.dy - or)} ${_fmt(unionPt.dx + or)},${_fmt(unionPt.dy)} ${_fmt(unionPt.dx)},${_fmt(unionPt.dy + or)} ${_fmt(unionPt.dx - or)},${_fmt(unionPt.dy)}';
+            buf.writeln(
+              '    <polygon points="$outerPts" fill="none" stroke="$hex" stroke-width="1.4"/>',
+            );
+          }
+          const r = 5.2;
+          final pts =
+              '${_fmt(unionPt.dx)},${_fmt(unionPt.dy - r)} ${_fmt(unionPt.dx + r)},${_fmt(unionPt.dy)} ${_fmt(unionPt.dx)},${_fmt(unionPt.dy + r)} ${_fmt(unionPt.dx - r)},${_fmt(unionPt.dy)}';
+          buf.writeln('    <polygon points="$pts" fill="$hex"/>');
+          buf.writeln(
+            '    <circle cx="${_fmt(unionPt.dx)}" cy="${_fmt(unionPt.dy)}" r="2.0" fill="$bgHex"/>',
+          );
+        } else if (group.childIds.length >= 2) {
+          buf.writeln(
+            '    <circle cx="${_fmt(unionPt.dx)}" cy="${_fmt(unionPt.dy)}" r="3.2" fill="$hex"/>',
+          );
+        }
       }
 
       for (final branch in group.branches) {
@@ -199,12 +275,14 @@ class SceneExporter {
           tip: branch.arrowhead.tip,
           directionRad: branch.arrowhead.directionRad,
           colorHex: hex,
+          length: 13.0,
+          width: 9.2,
         );
       }
 
       _writeLabelBadge(
         buf,
-        text: group.relationType,
+        text: group.displayLabel,
         center: group.labelCenter,
         bounds: group.labelBounds,
         accentHex: hex,
@@ -213,35 +291,114 @@ class SceneExporter {
     }
     buf.writeln('  </g>');
 
-    // 2. Normal quadratic bezier relation edges
+    // 2. Normal quadratic bezier & orthogonal pedigree edges
     buf.writeln('  <g id="relations">');
     for (final edge in geometry.edges) {
-      final edgeColor = RelationStyleHelper.getRelationColor(
-        edge.relationType,
-        isBidirectional: edge.isBidirectional,
-        isDark: options.isDark,
-      );
-      final hex = _hexColor(edgeColor);
-      final isDashed = RelationStyleHelper.isDashedRelation(edge.relationType);
-      final dashAttr = isDashed ? ' stroke-dasharray="7 4.5"' : '';
-      final d =
-          'M ${_fmt(edge.start.dx)} ${_fmt(edge.start.dy)} Q ${_fmt(edge.controlPoint.dx)} ${_fmt(edge.controlPoint.dy)} ${_fmt(edge.end.dx)} ${_fmt(edge.end.dy)}';
-
-      buf.writeln(
-        '    <path d="$d" stroke="$hex" stroke-width="1.8" stroke-linecap="round" fill="none"$dashAttr/>',
-      );
-      for (final arrow in edge.arrowheads) {
-        _writeArrowheadPolygon(
-          buf,
-          tip: arrow.tip,
-          directionRad: arrow.directionRad,
-          colorHex: hex,
+      final Color edgeColor;
+      if (edge.pedigreeKind == PedigreeEdgeKind.crossGenMarriage) {
+        edgeColor = options.isDark
+            ? const Color(0xFFE879F9)
+            : const Color(0xFFC026D3);
+      } else if (edge.pedigreeKind == PedigreeEdgeKind.cyclicParentChild ||
+          edge.pedigreeKind == PedigreeEdgeKind.selfLoop) {
+        edgeColor = options.isDark
+            ? const Color(0xFFFB923C)
+            : const Color(0xFFEA580C);
+      } else {
+        edgeColor = RelationStyleHelper.getRelationColor(
+          edge.relationType,
+          isBidirectional: edge.isBidirectional,
+          isDark: options.isDark,
         );
       }
-      if (!edge.labelHiddenByCrowding) {
+      final hex = _hexColor(edgeColor);
+
+      final isNormalMarriage =
+          edge.pedigreeKind == PedigreeEdgeKind.normalMarriage;
+      final isConsangMarriage =
+          edge.pedigreeKind == PedigreeEdgeKind.consanguineousMarriage;
+      final isCrossGenMarriage =
+          edge.pedigreeKind == PedigreeEdgeKind.crossGenMarriage;
+      final isMarriageKind =
+          isNormalMarriage || isConsangMarriage || isCrossGenMarriage;
+      final isCyclicOrUndirected =
+          edge.pedigreeKind == PedigreeEdgeKind.cyclicParentChild ||
+          edge.pedigreeKind == PedigreeEdgeKind.selfLoop ||
+          edge.pedigreeKind == PedigreeEdgeKind.genderbendLink ||
+          edge.pedigreeKind == PedigreeEdgeKind.undirectedParentChild;
+      final isDashed =
+          isCrossGenMarriage ||
+          isCyclicOrUndirected ||
+          RelationStyleHelper.isDashedRelation(edge.relationType);
+      final dashAttr = isDashed ? ' stroke-dasharray="7 4.5"' : '';
+
+      final hasOrthogonal =
+          edge.orthogonalWaypoints != null &&
+          edge.orthogonalWaypoints!.length >= 2;
+
+      if (isConsangMarriage) {
+        final double ox;
+        final double oy;
+        if (hasOrthogonal) {
+          ox = 1.8;
+          oy = 1.8;
+        } else {
+          final delta = edge.end - edge.start;
+          final dist = delta.distance;
+          ox = dist > 1e-4 ? (-delta.dy / dist) * 2.5 : 0.0;
+          oy = dist > 1e-4 ? (delta.dx / dist) * 2.5 : 2.5;
+        }
+        for (final sign in [-1.0, 1.0]) {
+          final dx = ox * sign;
+          final dy = oy * sign;
+          final String dShift;
+          if (hasOrthogonal) {
+            final cmd = StringBuffer();
+            _appendPolylineToSvgPath(cmd, [
+              for (final p in edge.orthogonalWaypoints!) p + Offset(dx, dy),
+            ]);
+            dShift = cmd.toString().trim();
+          } else {
+            dShift =
+                'M ${_fmt(edge.start.dx + dx)} ${_fmt(edge.start.dy + dy)} Q ${_fmt(edge.controlPoint.dx + dx)} ${_fmt(edge.controlPoint.dy + dy)} ${_fmt(edge.end.dx + dx)} ${_fmt(edge.end.dy + dy)}';
+          }
+          buf.writeln(
+            '    <path d="$dShift" stroke="$hex" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
+          );
+        }
+      } else {
+        final String d;
+        if (hasOrthogonal) {
+          final cmd = StringBuffer();
+          _appendPolylineToSvgPath(cmd, edge.orthogonalWaypoints!);
+          d = cmd.toString().trim();
+        } else {
+          d = 'M ${_fmt(edge.start.dx)} ${_fmt(edge.start.dy)} Q ${_fmt(edge.controlPoint.dx)} ${_fmt(edge.controlPoint.dy)} ${_fmt(edge.end.dx)} ${_fmt(edge.end.dy)}';
+        }
+        buf.writeln(
+          '    <path d="$d" stroke="$hex" stroke-width="${isNormalMarriage ? "2.0" : "1.8"}" stroke-linecap="round" stroke-linejoin="round" fill="none"$dashAttr/>',
+        );
+        if (!isMarriageKind) {
+          for (final arrow in edge.arrowheads) {
+            _writeArrowheadPolygon(
+              buf,
+              tip: arrow.tip,
+              directionRad: arrow.directionRad,
+              colorHex: hex,
+            );
+          }
+        }
+      }
+      if (!edge.labelHiddenByCrowding && !edge.suppressDefaultBadge) {
+        final badgeText = scopedDoc.workspaceMode == GraphWorkspaceMode.family
+            ? SceneGeometryBuilder.pedigreeEdgeDisplayLabel(
+                edge.relationType,
+                edge.pedigreeKind,
+              )
+            : edge.relationType;
         _writeLabelBadge(
           buf,
-          text: edge.relationType,
+          text: badgeText,
           center: edge.labelCenter,
           bounds: edge.labelBounds,
           accentHex: hex,
@@ -268,34 +425,77 @@ class SceneExporter {
 
       if (options.nodeViewMode == EditorNodeViewMode.pedigree) {
         final cx = rect.center.dx;
-        final cy = rect.center.dy - 8.0;
-        const r = 24.0;
-        if (node.gender.contains('女')) {
-          buf.writeln(
-            '    <circle cx="${_fmt(cx)}" cy="${_fmt(cy)}" r="${_fmt(r)}" fill="$surfaceHex" stroke="$accentHex" stroke-width="1.8"/>',
+        final cy = rect.center.dy;
+        const r = 28.0;
+        final nodeFillHex = nodeGeo.isAlias
+            ? _hexColor(
+                Color.alphaBlend(
+                  accent.withValues(alpha: options.isDark ? 0.14 : 0.08),
+                  surfaceColor,
+                ),
+              )
+            : surfaceHex;
+
+        void emitGenderSvg(double radius, String fillAttr, String extraStroke) {
+          switch (PedigreeGenderRules.classify(node.gender)) {
+            case PedigreeGender.female:
+              buf.writeln(
+                '    <circle cx="${_fmt(cx)}" cy="${_fmt(cy)}" r="${_fmt(radius)}" fill="$fillAttr"$extraStroke/>',
+              );
+            case PedigreeGender.male:
+              final bx = _fmt(cx - (radius - 1.0));
+              final by = _fmt(cy - (radius - 1.0));
+              final bs = _fmt((radius - 1.0) * 2);
+              buf.writeln(
+                '    <rect x="$bx" y="$by" width="$bs" height="$bs" rx="3" fill="$fillAttr"$extraStroke/>',
+              );
+            case PedigreeGender.other:
+              final pts =
+                  '${_fmt(cx)},${_fmt(cy - radius)} ${_fmt(cx + radius)},${_fmt(cy)} ${_fmt(cx)},${_fmt(cy + radius)} ${_fmt(cx - radius)},${_fmt(cy)}';
+              buf.writeln(
+                '    <polygon points="$pts" fill="$fillAttr"$extraStroke/>',
+              );
+          }
+        }
+
+        if (nodeGeo.isAlias) {
+          emitGenderSvg(
+            r + 4.5,
+            'none',
+            ' stroke="$accentHex" stroke-width="1.4" stroke-dasharray="5 3.5"',
           );
-        } else if (node.gender.contains('男')) {
-          final bx = _fmt(cx - (r - 1.5));
-          final by = _fmt(cy - (r - 1.5));
-          final bs = _fmt((r - 1.5) * 2);
-          buf.writeln(
-            '    <rect x="$bx" y="$by" width="$bs" height="$bs" rx="8" fill="$surfaceHex" stroke="$accentHex" stroke-width="1.8"/>',
-          );
-        } else {
-          final pts =
-              '${_fmt(cx)},${_fmt(cy - r)} ${_fmt(cx + r)},${_fmt(cy)} ${_fmt(cx)},${_fmt(cy + r)} ${_fmt(cx - r)},${_fmt(cy)}';
-          buf.writeln(
-            '    <polygon points="$pts" fill="$surfaceHex" stroke="$accentHex" stroke-width="1.8"/>',
+        } else if (nodeGeo.duplicateGroupNumber != null) {
+          emitGenderSvg(
+            r + 4.0,
+            'none',
+            ' stroke="$accentHex" stroke-width="1.3"',
           );
         }
-        buf.writeln(
-          '    <text class="node-title" x="${_fmt(cx)}" y="${_fmt(cy)}" fill="$accentHex" font-size="13" text-anchor="middle" dominant-baseline="central">$escapedInitial</text>',
+
+        emitGenderSvg(
+          r,
+          nodeFillHex,
+          ' stroke="$accentHex" stroke-width="1.9"',
         );
-        final ly = rect.bottom - 7.0;
+        buf.writeln(
+          '    <text class="node-title" x="${_fmt(cx)}" y="${_fmt(cy)}" fill="$accentHex" font-size="14" text-anchor="middle" dominant-baseline="central">$escapedInitial</text>',
+        );
+        final ly = rect.bottom + 11.0;
         buf.writeln(
           '    <text class="node-title" x="${_fmt(rect.center.dx)}" y="${_fmt(ly)}" fill="$textHex" font-size="11.5" text-anchor="middle" dominant-baseline="central">$escapedName</text>',
         );
       } else if (options.nodeViewMode == EditorNodeViewMode.compact) {
+        if (nodeGeo.isAlias) {
+          final inf = rect.inflate(4.0);
+          buf.writeln(
+            '    <rect x="${_fmt(inf.left)}" y="${_fmt(inf.top)}" width="${_fmt(inf.width)}" height="${_fmt(inf.height)}" rx="13" fill="none" stroke="$accentHex" stroke-width="1.4" stroke-dasharray="5 3.5"/>',
+          );
+        } else if (nodeGeo.duplicateGroupNumber != null) {
+          final inf = rect.inflate(3.5);
+          buf.writeln(
+            '    <rect x="${_fmt(inf.left)}" y="${_fmt(inf.top)}" width="${_fmt(inf.width)}" height="${_fmt(inf.height)}" rx="12.5" fill="none" stroke="$accentHex" stroke-width="1.3"/>',
+          );
+        }
         buf.writeln(
           '    <rect x="${_fmt(rect.left)}" y="${_fmt(rect.top)}" width="${_fmt(rect.width)}" height="${_fmt(rect.height)}" rx="10" fill="$surfaceHex" stroke="$borderHex" stroke-width="1.2"/>',
         );
@@ -315,6 +515,17 @@ class SceneExporter {
           '    <text class="node-title" x="${_fmt(textX)}" y="${_fmt(rect.center.dy)}" fill="$textHex" font-size="12" dominant-baseline="central">$escapedName</text>',
         );
       } else {
+        if (nodeGeo.isAlias) {
+          final inf = rect.inflate(4.0);
+          buf.writeln(
+            '    <rect x="${_fmt(inf.left)}" y="${_fmt(inf.top)}" width="${_fmt(inf.width)}" height="${_fmt(inf.height)}" rx="13" fill="none" stroke="$accentHex" stroke-width="1.4" stroke-dasharray="5 3.5"/>',
+          );
+        } else if (nodeGeo.duplicateGroupNumber != null) {
+          final inf = rect.inflate(3.5);
+          buf.writeln(
+            '    <rect x="${_fmt(inf.left)}" y="${_fmt(inf.top)}" width="${_fmt(inf.width)}" height="${_fmt(inf.height)}" rx="12.5" fill="none" stroke="$accentHex" stroke-width="1.3"/>',
+          );
+        }
         buf.writeln(
           '    <rect x="${_fmt(rect.left)}" y="${_fmt(rect.top)}" width="${_fmt(rect.width)}" height="${_fmt(rect.height)}" rx="10" fill="$surfaceHex" stroke="$borderHex" stroke-width="1.1"/>',
         );
@@ -335,6 +546,23 @@ class SceneExporter {
           '    <circle cx="${_fmt(rect.right - 9.0)}" cy="${_fmt(rect.top + 9.0)}" r="3.2" fill="$statusHex"/>',
         );
       }
+
+      if (nodeGeo.duplicateGroupNumber != null) {
+        final badgeText = PedigreeAliasPlanner.formatCircledNumber(
+          nodeGeo.duplicateGroupNumber!,
+        );
+        final bx = rect.right - 5.0;
+        final by = rect.top + 5.0;
+        final badgeFill = nodeGeo.isAlias ? surfaceHex : accentHex;
+        final badgeStroke = nodeGeo.isAlias ? accentHex : _hexColor(bgColor);
+        final badgeTextColor = nodeGeo.isAlias ? accentHex : '#ffffff';
+        buf.writeln(
+          '    <circle cx="${_fmt(bx)}" cy="${_fmt(by)}" r="9.5" fill="$badgeFill" stroke="$badgeStroke" stroke-width="1.5"/>',
+        );
+        buf.writeln(
+          '    <text class="node-title" x="${_fmt(bx)}" y="${_fmt(by)}" fill="$badgeTextColor" font-size="10.5" text-anchor="middle" dominant-baseline="central">$badgeText</text>',
+        );
+      }
     }
     buf.writeln('  </g>');
     buf.writeln('</svg>');
@@ -353,6 +581,9 @@ class SceneExporter {
     final geometry = SceneGeometryBuilder.build(
       document: scopedDoc,
       nodeViewMode: options.nodeViewMode,
+      enablePedigreeAliases: options.enablePedigreeAliases,
+      forcedAliasCharacterIds: options.forcedAliasCharacterIds,
+      aliasPositions: options.aliasPositions,
     );
 
     final worldBounds = geometry.nodes.isEmpty || geometry.contentBounds == null
@@ -410,6 +641,8 @@ class SceneExporter {
         nodeViewMode: options.nodeViewMode,
         isDark: options.isDark,
         avatarCache: avatarCache,
+        enablePedigreeAliases: options.enablePedigreeAliases,
+        forcedAliasCharacterIds: options.forcedAliasCharacterIds,
       );
     }
     canvas.restore();
@@ -526,9 +759,11 @@ class SceneExporter {
   }
 
   static Color _genderAccentColor(String gender) {
-    if (gender.contains('男')) return AppColors.genderMale;
-    if (gender.contains('女')) return AppColors.genderFemale;
-    return AppColors.genderOther;
+    return switch (PedigreeGenderRules.classify(gender)) {
+      PedigreeGender.male => AppColors.genderMale,
+      PedigreeGender.female => AppColors.genderFemale,
+      PedigreeGender.other => AppColors.genderOther,
+    };
   }
 
   static Color _statusDotColor(int status) {

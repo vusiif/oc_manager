@@ -82,6 +82,65 @@ class EditorFilterState {
     });
   }
 
+  /// Encodes both filter criteria and manually adjusted alias coordinates into
+  /// `GraphCanvases.filterConfig` without requiring a DB schema bump.
+  static String? encodeCanvasConfigJson(
+    EditorFilterState filter,
+    Map<String, Offset> aliasPositions,
+  ) {
+    if (!filter.hasActiveFilter && aliasPositions.isEmpty) return null;
+    final map = <String, dynamic>{};
+    if (filter.groupId != null) {
+      map['selectedGroupId'] = filter.groupId;
+    }
+    if (filter.relationType != null) {
+      map['selectedRelationType'] = filter.relationType;
+    }
+    if (filter.status != null) {
+      map['selectedStatus'] = filter.status;
+    }
+    if (aliasPositions.isNotEmpty) {
+      map['aliasPositions'] = <String, List<double>>{
+        for (final entry in aliasPositions.entries)
+          if (entry.value.dx.isFinite && entry.value.dy.isFinite)
+            entry.key: [entry.value.dx, entry.value.dy],
+      };
+    }
+    return map.isEmpty ? null : jsonEncode(map);
+  }
+
+  /// Decodes manually positioned pedigree alias coordinates from `filterConfig`.
+  static Map<String, Offset> decodeAliasPositionsFromConfigJson(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return const {};
+      final rawAliases = decoded['aliasPositions'];
+      if (rawAliases is! Map) return const {};
+      final result = <String, Offset>{};
+      for (final entry in rawAliases.entries) {
+        final key = entry.key?.toString();
+        final coords = entry.value;
+        if (key == null ||
+            key.isEmpty ||
+            coords is! List ||
+            coords.length < 2) {
+          continue;
+        }
+        final x = coords[0];
+        final y = coords[1];
+        if (x is num && y is num && x.isFinite && y.isFinite) {
+          result[key] = Offset(x.toDouble(), y.toDouble());
+        }
+      }
+      return result.isEmpty
+          ? const {}
+          : Map<String, Offset>.unmodifiable(result);
+    } catch (_) {
+      return const {};
+    }
+  }
+
   factory EditorFilterState.fromFilterConfigJson(String? raw) {
     if (raw == null || raw.trim().isEmpty) {
       return const EditorFilterState.empty();
@@ -180,7 +239,7 @@ enum EditorToolMode { select, pan, connect }
 enum EditorNodeViewMode {
   standard('标准卡片', Size(164.0, 62.0)),
   compact('紧凑模式', Size(128.0, 42.0)),
-  pedigree('家谱视图', Size(76.0, 76.0));
+  pedigree('家谱视图', Size(68.0, 68.0));
 
   final String label;
   final Size cardSize;
@@ -210,6 +269,9 @@ class EditorSessionState {
   final EditorNodeViewMode nodeViewMode;
   final EditorFilterState filter;
   final bool isReadOnly;
+  final bool enablePedigreeAliases;
+  final Set<int> forcedAliasCharacterIds;
+  final Map<String, Offset> aliasPositions;
 
   EditorSessionState({
     Set<int> selectedNodeIds = const {},
@@ -221,8 +283,13 @@ class EditorSessionState {
     this.nodeViewMode = EditorNodeViewMode.standard,
     this.filter = const EditorFilterState.empty(),
     this.isReadOnly = false,
+    this.enablePedigreeAliases = false,
+    Set<int> forcedAliasCharacterIds = const {},
+    Map<String, Offset> aliasPositions = const {},
   }) : selectedNodeIds = Set<int>.unmodifiable(selectedNodeIds),
-       selectedEdgeIds = Set<int>.unmodifiable(selectedEdgeIds);
+       selectedEdgeIds = Set<int>.unmodifiable(selectedEdgeIds),
+       forcedAliasCharacterIds = Set<int>.unmodifiable(forcedAliasCharacterIds),
+       aliasPositions = Map<String, Offset>.unmodifiable(aliasPositions);
 
   EditorSessionState copyWith({
     Set<int>? selectedNodeIds,
@@ -237,6 +304,9 @@ class EditorSessionState {
     EditorNodeViewMode? nodeViewMode,
     EditorFilterState? filter,
     bool? isReadOnly,
+    bool? enablePedigreeAliases,
+    Set<int>? forcedAliasCharacterIds,
+    Map<String, Offset>? aliasPositions,
   }) {
     return EditorSessionState(
       selectedNodeIds: selectedNodeIds ?? this.selectedNodeIds,
@@ -254,6 +324,11 @@ class EditorSessionState {
       nodeViewMode: nodeViewMode ?? this.nodeViewMode,
       filter: filter ?? this.filter,
       isReadOnly: isReadOnly ?? this.isReadOnly,
+      enablePedigreeAliases:
+          enablePedigreeAliases ?? this.enablePedigreeAliases,
+      forcedAliasCharacterIds:
+          forcedAliasCharacterIds ?? this.forcedAliasCharacterIds,
+      aliasPositions: aliasPositions ?? this.aliasPositions,
     );
   }
 
@@ -269,7 +344,10 @@ class EditorSessionState {
         other.toolMode == toolMode &&
         other.nodeViewMode == nodeViewMode &&
         other.filter == filter &&
-        other.isReadOnly == isReadOnly;
+        other.isReadOnly == isReadOnly &&
+        other.enablePedigreeAliases == enablePedigreeAliases &&
+        setEquals(other.forcedAliasCharacterIds, forcedAliasCharacterIds) &&
+        mapEquals(other.aliasPositions, aliasPositions);
   }
 
   @override
@@ -283,6 +361,11 @@ class EditorSessionState {
     nodeViewMode,
     filter,
     isReadOnly,
+    enablePedigreeAliases,
+    Object.hashAllUnordered(forcedAliasCharacterIds),
+    Object.hashAllUnordered(
+      aliasPositions.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
   );
 }
 
@@ -294,6 +377,7 @@ class InteractionTransientState {
 
   final EditorInteractionKind kind;
   final Map<int, Offset> nodePositionOverrides;
+  final Map<String, Offset> aliasPositionOverrides;
   final Rect? selectionBoxWorld;
   final int? connectingFromNodeId;
   final PortSide? connectingSourcePort;
@@ -303,6 +387,7 @@ class InteractionTransientState {
   const InteractionTransientState._idle()
     : kind = EditorInteractionKind.idle,
       nodePositionOverrides = const {},
+      aliasPositionOverrides = const {},
       selectionBoxWorld = null,
       connectingFromNodeId = null,
       connectingSourcePort = null,
@@ -312,6 +397,7 @@ class InteractionTransientState {
   InteractionTransientState({
     this.kind = EditorInteractionKind.idle,
     Map<int, Offset> nodePositionOverrides = const {},
+    Map<String, Offset> aliasPositionOverrides = const {},
     this.selectionBoxWorld,
     this.connectingFromNodeId,
     this.connectingSourcePort,
@@ -319,11 +405,15 @@ class InteractionTransientState {
     this.connectingTargetNodeId,
   }) : nodePositionOverrides = Map<int, Offset>.unmodifiable(
          nodePositionOverrides,
+       ),
+       aliasPositionOverrides = Map<String, Offset>.unmodifiable(
+         aliasPositionOverrides,
        );
 
   InteractionTransientState copyWith({
     EditorInteractionKind? kind,
     Map<int, Offset>? nodePositionOverrides,
+    Map<String, Offset>? aliasPositionOverrides,
     Rect? selectionBoxWorld,
     bool clearSelectionBox = false,
     int? connectingFromNodeId,
@@ -337,6 +427,8 @@ class InteractionTransientState {
       kind: kind ?? this.kind,
       nodePositionOverrides:
           nodePositionOverrides ?? this.nodePositionOverrides,
+      aliasPositionOverrides:
+          aliasPositionOverrides ?? this.aliasPositionOverrides,
       selectionBoxWorld: clearSelectionBox
           ? null
           : (selectionBoxWorld ?? this.selectionBoxWorld),
@@ -361,6 +453,7 @@ class InteractionTransientState {
     return other is InteractionTransientState &&
         other.kind == kind &&
         mapEquals(other.nodePositionOverrides, nodePositionOverrides) &&
+        mapEquals(other.aliasPositionOverrides, aliasPositionOverrides) &&
         other.selectionBoxWorld == selectionBoxWorld &&
         other.connectingFromNodeId == connectingFromNodeId &&
         other.connectingSourcePort == connectingSourcePort &&
@@ -373,6 +466,9 @@ class InteractionTransientState {
     kind,
     Object.hashAllUnordered(
       nodePositionOverrides.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+    Object.hashAllUnordered(
+      aliasPositionOverrides.entries.map((e) => Object.hash(e.key, e.value)),
     ),
     selectionBoxWorld,
     connectingFromNodeId,

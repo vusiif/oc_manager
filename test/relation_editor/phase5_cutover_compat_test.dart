@@ -12,7 +12,6 @@ import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/relation_editor/application/graph_repository.dart';
 import 'package:oc_manager/features/relation_editor/application/relation_editor_controller.dart';
 import 'package:oc_manager/features/relation_editor/domain/editor_state.dart';
-import 'package:oc_manager/features/relation_editor/presentation/legacy_graph_readonly_page.dart';
 import 'package:oc_manager/features/relation_editor/presentation/relation_editor_page.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 
@@ -187,7 +186,7 @@ void main() {
     );
 
     testWidgets(
-      'read-only legacy fallback /graph-legacy warns on negative coordinates and blocks pointer edits',
+      'formal /world/:id/graph and redirected /graph-v2?canvasId= preserve negative coordinates across navigation',
       (tester) async {
         final db = AppDatabase.forTesting(NativeDatabase.memory());
         addTearDown(() async => db.close());
@@ -209,24 +208,22 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        GoRouter.of(rootNavigatorKey.currentContext!).push(
+          '/world/${ids.worldId}/graph-v2?canvasId=${ids.secondaryCanvasId}',
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(RelationEditorPage), findsOneWidget);
+        expect(find.text('支线画布'), findsOneWidget);
+        expect(find.text('150%'), findsOneWidget);
+
+        GoRouter.of(rootNavigatorKey.currentContext!).pop();
+        await tester.pumpAndSettle();
         GoRouter.of(
           rootNavigatorKey.currentContext!,
-        ).push('/world/${ids.worldId}/graph-legacy');
-        await tester.pumpAndSettle();
-
-        expect(find.byType(LegacyGraphReadOnlyPage), findsOneWidget);
-        expect(find.text('旧版关系图（只读回退预览）'), findsOneWidget);
-        expect(
-          find.text('当前为旧版只读回退预览，所有编辑交互已锁定。请前往新版关系工作台进行编辑。'),
-          findsOneWidget,
-        );
-        expect(find.textContaining('负坐标节点，旧版视口偏移可能与新版不一致'), findsOneWidget);
-
-        // Tap action button switches seamlessly to formal RelationEditorPage route
-        await tester.tap(find.text('前往新版工作台'));
+        ).push('/world/${ids.worldId}/graph');
         await tester.pumpAndSettle();
         expect(find.byType(RelationEditorPage), findsOneWidget);
-        expect(find.byType(LegacyGraphReadOnlyPage), findsNothing);
 
         final layoutsAfter = await db.canvasDao.getLayoutsByCanvas(
           ids.defaultCanvasId,

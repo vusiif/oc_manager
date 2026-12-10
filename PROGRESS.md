@@ -10,16 +10,21 @@
 ---
 
 ## 阶段性成果概览 (Milestones & Quality Bar)
-- **数据库架构与迁移保障**：Drift ORM 统一 Schema v16（含 31 个高频外键索引与画布级布局唯一约束），`safeAddColumn` 与 `safeCreateTable` 具备双模式列名比对 (`name` 与 `$name`) 及异常吸收，已验证 v1 / v6 / v15 到 v16 全路径迁移幂等无崩溃。
+- **数据库架构与迁移保障**：Drift ORM 统一 Schema v17（`graph_canvases.canvas_type` 隔离关系/家谱画布，含 31 个高频外键索引与画布级布局唯一约束），`safeAddColumn` 与 `safeCreateTable` 具备双模式列名比对 (`name` 与 `$name`) 及异常吸收，已验证 v1 / v6 / v15 / v16 到 v17 全路径迁移幂等无崩溃。
 - **无限动态画布与手势互斥锁**：关系图谱解除物理视口限制（`constrained: false`），引入 `_isNodeInteracting` 手势互斥锁彻底解决平移抢夺；三级 LOD (`full`, `medium`, `overview`) 全部支持桌面右键与触屏长按，平移缩放无边界限制。
 - **全工程单文件行数合规**：严格执行模块化拆分，保持高内聚低耦合；核心列表已全面虚拟化/分页。
 - **资源安全与无泄漏生命周期**：移除已 EOL 的 `sqlite3_flutter_libs` 直连 `sqlite3` 3.x；补齐世界观只读防误改锁与回收站/导出包全量百科与故事线覆盖。
-- **自动化测试套件**：全量 **365 项测试用例全部 100% 绿色通过**（含 Relation Studio 2.0 专项 55 项），`dart format` 0 变更，`flutter analyze` 保持 **0 issues**。
+- **自动化测试套件**：全量 **355 项测试用例全部 100% 绿色通过**，`dart format` 0 变更（329 个文件），`flutter analyze` 保持 **0 issues**。
 
-### Relation Studio 2.0 重构与正式入口切换 (最新进度)
-- [x] **纯 Dart Canvas 核心与统一几何 (`RS-001 ~ RS-025`)**：独立模块 `lib/features/relation_editor/` 落地世界/视口变换（支持负坐标）、`CommandEngine` 事务撤销重做、`WorldLockGuard` 只读保护、`SceneGeometry` 多边 lane + 家谱正交干支线路由与精准曲线命中；
+### Relation Studio 2.0 重构与关系/家谱双图分离 (最新进度)
+- [x] **家族谱系人性化设置重构 & 一键智能谱系整理（自然语言交互 / 行内建角 / 防交叉排布）**：[`PedigreeGenderRules`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/domain/pedigree_gender_rules.dart) 新增 `buildNaturalRelationOptions` / `describeNaturalEdge`；[`ContextInspectorPanel`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/presentation/widgets/context_inspector_panel.dart) 在严格保持 `relation` 关系工作台不变的前提下，将 `family` 检查器重构为极简“父母 / 配偶 / 子女”三张家庭卡片、点击切换的自然语言关系卡、未定向长幼一键提醒及默认折叠的“显示与图例 / 高级排布与诊断 / 筛选视图 / 特殊设定与高级”；[`relation_editor_dialogs.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/presentation/relation_editor_dialogs.dart) 与 [`RelationEditorController`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/application/relation_editor_controller.dart) 新增 `showQuickAddRelativeDialog` + `createCharacterAndPlace` 支持选人或原地新建角色并自动关联家庭与配偶；[`FamilyPedigreeLayoutEngine`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/analysis/family_pedigree_layout.dart) 新增 `computeFullLayout` 与相邻交换减交叉优化，`applyFamilyPedigreeLayout` 支持一键纳管未入图亲属并计算分身坐标，[`SceneGeometryBuilder`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/geometry/scene_geometry_builder.dart) 修复同对“配偶+性转”同居时的水平 `=` 婚姻线与上方拱形性转连线；
+- [x] **家族谱系设置逻辑重构（性别约束/同源性转多节点/性转自交/自回环）**：新增 [`PedigreeGenderRules`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/domain/pedigree_gender_rules.dart) 实现双性别语义分类、按两端点性别严格过滤亲子预设（男-男禁用 `母女/母子/父女`，但男-女保留 `母子/父女/性转` 并支持选择 `母子/父女` 时自动对齐父母→子女端点）及同名角色自动消歧；新增“一键生成性转形态”工作流（同源同名不同性别独立节点 + 双向 `性转` 同源连线）与“添加自回环”（支持 `A→A` 自繁衍及多节点 `A(男)+A(女)→A(男)` 性转自交、因果闭环）；升级 [`PedigreeAnalyzer`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/analysis/pedigree_analyzer.dart)、[`PedigreeAliasPlanner`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/analysis/pedigree_alias_planner.dart)（修复 Rule C 直接自环重定向目标节点）及 `SceneGeometryBuilder` / Painter / SVG 导出；升级 `showCreateFamilyGroupDialog` 家谱单元向导（搜索、允许自回环开关、自动配偶配对、实时谱系预览标签）；
+- [x] **家族谱系生物学性别形状框与关键人物分身节点 (`PedigreeAliasPlanner`)**：`family` 模式默认采用 68×68 居中生物学性别边框（`□` 男、`○` 女、`◇` 其他，内嵌头像与下方名字徽章）；新增确定性分身规划器 `PedigreeAliasPlanner`（自动识别跨代结合、多配偶高扇出中心人物与血缘回环，同时支持检查器“拆出分身简化连线 / 取消强制分身”和全局“关键人物分身简图”开关），主节点双层实线外框 + 实心 `①`、分身节点虚线外框 + 空心 `①` + 悬停/选中临时身份回响弧，Canvas 渲染与 SVG 导出同步支持且 `FamilyPedigreeLayoutEngine` 为分身预留独立槽位；
+- [x] **选线高亮辨识度与复杂血缘谱系全面升级**：`RelationStyleHelper` / `RelationCanvasPainter` 改用语义提亮/压暗与外柔光+高对比白描边及实心高对比徽章（选中边/组顶层渲染，不再整条变紫）；新增 `PedigreeAnalyzer`（确定性破环、`baseGen` 预先识别跨代结合、精确祖先交集判定近亲与血缘回环）；升级 `FamilyPedigreeLayoutEngine`（hub 居中的伴侣簇、4 轮双向重心扫描与 PAV 无重叠 X 求解、独立家族横向分区）；`SceneGeometryBuilder` / Painter / SVG 导出统一支持教材式婚姻中点直连出干、同代近亲双横线 `=`、跨代侧走廊正交旁路、非相邻配偶桥接及血缘环/未定向边隔离标注，检查器接入“谱系结构诊断”与四色图例；
+- [x] **关系图与家族谱系图双工作台分离（Schema v17）**：新增独立路由 `/world/:worldId/family-tree`、主壳顶栏与命令面板入口及顶栏互跳；通过 `graph_canvases.canvas_type` 隔离关系图（隐藏亲子线）与家族谱系图（聚焦父母/配偶/子女）；落地 `FamilyPedigreeLayoutEngine`（首次进图自动按代际分层 + 一键代际整理）、配偶婚姻连线、多走廊防穿卡家谱干支线以及选中节点“添加父母 / 添加配偶 / 添加子女”快捷操作；
+- [x] **纯 Dart Canvas 核心与统一几何 (`RS-001 ~ RS-025`)**：`lib/features/relation_editor/` 落地世界/视口变换（支持负坐标）、`CommandEngine` 事务撤销重做、`WorldLockGuard` 只读保护、`SceneGeometry` 多边 lane + 家谱正交干支线路由与精准曲线命中；
 - [x] **三栏响应式工作台、功能对等与性能优化 (`RS-030 ~ RS-045`)**：完成人物资源库（搜索/筛选/拖拽/定位）、三视图头像节点（`AvatarImageCache` LRU）、上下文检查器、可折叠小地图、多画布与 `filterConfig` 持久化、自动布局预览+单步撤销、最短路径高亮、PNG/SVG 统一场景导出及 1000 节点压测优化；
-- [-] **正式入口切换与兼容回退 (`RS-050 ~ RS-052`, `RS-054`)**：`/world/:worldId/graph` 已切换为 `RelationEditorPage`，保留 `/world/:worldId/graph-legacy` 只读回退与负坐标提示并完成实盘 SQLite 往返测试；剩余 `RS-053`（删除旧版 `lib/features/relation/` 死代码）待维护者确认后执行；
+- [x] **正式入口切换与旧模块清理 (`RS-050 ~ RS-054`)**：`/world/:worldId/graph` 已切换为唯一可写关系编辑器（`/graph-v2` 重定向兼容），迁出公共算法与样式模块并完成实盘 SQLite 往返测试，清理 `lib/features/relation/` 与废弃旧 UI 测试，Windows / Android Release 双端打包通过；
 - [x] **工作台 UX 与模板生态闭环**：完成 `UX-002`（最近访问与固定收藏）、`UX-003`（全应用快捷键与帮助面板）、`UX-004`（一键示例世界观）、`UX-006`（移动端 `Drawer` 抽屉、返回键分级回退与 APK 构建）及 `TPL-001/002`（纯字段模板导出导入与 5 套官方预设）。
 
 ---

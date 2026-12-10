@@ -8,6 +8,7 @@ import '../../../core/services/world_lock_guard.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/database_provider.dart';
 import '../domain/graph_document.dart';
+import '../domain/relation_constants.dart' show familyRelationTypes;
 import '../domain/viewport_state.dart';
 import 'graph_document_loader.dart';
 
@@ -17,9 +18,13 @@ abstract class GraphRepository {
     required int worldId,
     int? canvasId,
     bool ensureDefaultCanvasIfUnlocked = false,
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
   });
 
-  Future<List<GraphCanvas>> listCanvases(int worldId);
+  Future<List<GraphCanvas>> listCanvases(
+    int worldId, {
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
+  });
 
   Stream<void> watchExternalChanges(int worldId);
 
@@ -56,16 +61,19 @@ abstract class GraphRepository {
     required bool isBidirectional,
     String? note,
     String? relationGroupId,
+    bool allowSelfLoop = false,
   });
 
   Future<void> restoreRelations({
     required int worldId,
     required List<GraphEdgeData> relations,
+    bool allowSelfLoop = false,
   });
 
   Future<void> updateRelation({
     required int worldId,
     required GraphEdgeData relation,
+    bool allowSelfLoop = false,
   });
 
   Future<void> deleteRelations({
@@ -73,10 +81,19 @@ abstract class GraphRepository {
     required List<int> relationIds,
   });
 
+  Future<Character> createCharacter({
+    required int worldId,
+    required String name,
+    required String gender,
+    String? avatarPath,
+    int status = 0,
+  });
+
   Future<GraphCanvas> createCanvas({
     required int worldId,
     required String name,
     String? description,
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
   });
 
   Future<GraphCanvas> duplicateCanvas({
@@ -108,6 +125,7 @@ abstract class GraphRepository {
     required List<int> childIds,
     String relationType = '亲子',
     String? note,
+    bool allowSelfLoop = false,
   });
 }
 
@@ -127,6 +145,7 @@ class DriftGraphRepository implements GraphRepository {
     required int worldId,
     int? canvasId,
     bool ensureDefaultCanvasIfUnlocked = false,
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
   }) async {
     if (ensureDefaultCanvasIfUnlocked) {
       final world = await (_db.select(
@@ -135,18 +154,32 @@ class DriftGraphRepository implements GraphRepository {
       if (world != null && !world.isLocked) {
         final existingCanvases = await _db.canvasDao.getCanvasesByWorld(
           worldId,
+          canvasType: workspaceMode.canvasType,
         );
         if (existingCanvases.isEmpty) {
-          await _db.canvasDao.ensureDefaultCanvas(worldId);
+          await _db.canvasDao.ensureDefaultCanvas(
+            worldId,
+            canvasType: workspaceMode.canvasType,
+          );
         }
       }
     }
-    return _loader.load(worldId: worldId, canvasId: canvasId);
+    return _loader.load(
+      worldId: worldId,
+      canvasId: canvasId,
+      workspaceMode: workspaceMode,
+    );
   }
 
   @override
-  Future<List<GraphCanvas>> listCanvases(int worldId) {
-    return _db.canvasDao.getCanvasesByWorld(worldId);
+  Future<List<GraphCanvas>> listCanvases(
+    int worldId, {
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
+  }) {
+    return _db.canvasDao.getCanvasesByWorld(
+      worldId,
+      canvasType: workspaceMode.canvasType,
+    );
   }
 
   @override
@@ -291,12 +324,13 @@ class DriftGraphRepository implements GraphRepository {
     required bool isBidirectional,
     String? note,
     String? relationGroupId,
+    bool allowSelfLoop = false,
   }) async {
     final trimmedType = relationType.trim();
     if (trimmedType.isEmpty) {
       throw ArgumentError('Relation type must not be empty.');
     }
-    if (fromCharacterId == toCharacterId) {
+    if (!allowSelfLoop && fromCharacterId == toCharacterId) {
       throw ArgumentError(
         'Cannot create a relation from a character to themselves.',
       );
@@ -339,13 +373,16 @@ class DriftGraphRepository implements GraphRepository {
   Future<void> restoreRelations({
     required int worldId,
     required List<GraphEdgeData> relations,
+    bool allowSelfLoop = false,
   }) async {
     if (relations.isEmpty) return;
 
     await WorldLockGuard.assertUnlocked(_db, worldId);
     final charIds = <int>{};
     for (final rel in relations) {
-      if (rel.fromCharacterId == rel.toCharacterId) {
+      final canSelfLoop =
+          allowSelfLoop || familyRelationTypes.contains(rel.relationType);
+      if (!canSelfLoop && rel.fromCharacterId == rel.toCharacterId) {
         throw ArgumentError('Cannot restore a self-loop relation.');
       }
       charIds.add(rel.fromCharacterId);
@@ -377,12 +414,15 @@ class DriftGraphRepository implements GraphRepository {
   Future<void> updateRelation({
     required int worldId,
     required GraphEdgeData relation,
+    bool allowSelfLoop = false,
   }) async {
     final trimmedType = relation.relationType.trim();
     if (trimmedType.isEmpty) {
       throw ArgumentError('Relation type must not be empty.');
     }
-    if (relation.fromCharacterId == relation.toCharacterId) {
+    final canSelfLoop =
+        allowSelfLoop || familyRelationTypes.contains(trimmedType);
+    if (!canSelfLoop && relation.fromCharacterId == relation.toCharacterId) {
       throw ArgumentError('Cannot update a relation into a self-loop.');
     }
 
@@ -447,12 +487,38 @@ class DriftGraphRepository implements GraphRepository {
   }
 
   @override
+  Future<Character> createCharacter({
+    required int worldId,
+    required String name,
+    required String gender,
+    String? avatarPath,
+    int status = 0,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError('Character name must not be empty.');
+    }
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    final id = await _db.characterDao.createCharacter(
+      CharactersCompanion(
+        worldId: Value(worldId),
+        name: Value(trimmedName),
+        gender: Value(gender.trim()),
+        avatarPath: Value(avatarPath),
+        status: Value(status),
+      ),
+    );
+    return _db.characterDao.getCharacterById(id);
+  }
+
+  @override
   Future<List<GraphEdgeData>> createFamilyGroup({
     required int worldId,
     required List<int> parentIds,
     required List<int> childIds,
     String relationType = '亲子',
     String? note,
+    bool allowSelfLoop = false,
   }) async {
     final trimmedType = relationType.trim();
     if (trimmedType.isEmpty) {
@@ -465,7 +531,7 @@ class DriftGraphRepository implements GraphRepository {
         'Family group requires at least one parent and one child.',
       );
     }
-    if (parentSet.intersection(childSet).isNotEmpty) {
+    if (!allowSelfLoop && parentSet.intersection(childSet).isNotEmpty) {
       throw ArgumentError(
         'A character cannot be both parent and child in the same family group.',
       );
@@ -520,6 +586,7 @@ class DriftGraphRepository implements GraphRepository {
     required int worldId,
     required String name,
     String? description,
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
   }) async {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
@@ -532,6 +599,7 @@ class DriftGraphRepository implements GraphRepository {
       GraphCanvasesCompanion(
         worldId: Value(worldId),
         name: Value(trimmedName),
+        canvasType: Value(workspaceMode.canvasType),
         description: Value(
           trimmedDesc == null || trimmedDesc.isEmpty ? null : trimmedDesc,
         ),
@@ -614,8 +682,13 @@ class DriftGraphRepository implements GraphRepository {
   }) async {
     await WorldLockGuard.assertUnlocked(_db, worldId);
     await _assertCanvasBelongsToWorld(worldId: worldId, canvasId: canvasId);
-    final allCanvases = await _db.canvasDao.getCanvasesByWorld(worldId);
-    if (allCanvases.length <= 1) {
+    final target = await _db.canvasDao.getCanvasById(canvasId);
+    if (target == null) return;
+    final sameTypeCanvases = await _db.canvasDao.getCanvasesByWorld(
+      worldId,
+      canvasType: target.canvasType,
+    );
+    if (sameTypeCanvases.length <= 1) {
       throw StateError('不能删除唯一的画布');
     }
     await _db.canvasDao.deleteCanvas(canvasId);

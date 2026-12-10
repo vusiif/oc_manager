@@ -46,6 +46,7 @@ app.*.map.json
 
 # Release & installer binaries (distribute via GitHub Releases, never commit to source)
 /Output/
+/dist/
 *.apk
 *.aab
 *.exe

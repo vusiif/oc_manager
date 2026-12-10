@@ -545,5 +545,194 @@ void main() {
         expect(disambiguations.single.length, equals(2));
       },
     );
+
+    test(
+      'allows dragging pedigree alias nodes freely and freezes unpinned aliases when dragging anchor primary nodes',
+      () {
+        final aliasCommits = <Map<String, Offset>>[];
+        final familyDoc = GraphDocument(
+          worldId: 1,
+          worldName: '分身拖拽测试',
+          isWorldLocked: false,
+          canvasId: 2,
+          canvasName: '主家谱',
+          workspaceMode: GraphWorkspaceMode.family,
+          nodes: const {
+            1: GraphNodeData(characterId: 1, name: '父', position: Offset(0, 0)),
+            2: GraphNodeData(
+              characterId: 2,
+              name: '女',
+              position: Offset(0, 220),
+            ),
+            3: GraphNodeData(
+              characterId: 3,
+              name: '子',
+              position: Offset(100, 440),
+            ),
+          },
+          allCharacters: const [],
+          allEdges: const [
+            GraphEdgeData(
+              relationId: 1,
+              fromCharacterId: 1,
+              toCharacterId: 2,
+              relationType: '亲子',
+              isBidirectional: false,
+            ),
+            GraphEdgeData(
+              relationId: 2,
+              fromCharacterId: 1,
+              toCharacterId: 2,
+              relationType: '配偶',
+              isBidirectional: true,
+            ),
+            GraphEdgeData(
+              relationId: 3,
+              fromCharacterId: 1,
+              toCharacterId: 3,
+              relationType: '亲子',
+              isBidirectional: false,
+              relationGroupId: 'fg_drag',
+            ),
+            GraphEdgeData(
+              relationId: 4,
+              fromCharacterId: 2,
+              toCharacterId: 3,
+              relationType: '亲子',
+              isBidirectional: false,
+              relationGroupId: 'fg_drag',
+            ),
+          ],
+        );
+
+        final aliasRender = ValueNotifier<CanvasRenderState>(
+          CanvasRenderState(
+            document: familyDoc,
+            viewport: ViewportState.identity,
+            session: EditorSessionState(
+              nodeViewMode: EditorNodeViewMode.pedigree,
+              enablePedigreeAliases: true,
+            ),
+          ),
+        );
+        final aliasVp = ViewportController(
+          renderNotifier: aliasRender,
+          repository: repo,
+        );
+        final aliasCtrl = InteractionController(
+          renderNotifier: aliasRender,
+          viewportController: aliasVp,
+          onMoveNodesCommit: (prev, next) async =>
+              commits.add((prev: prev, next: next)),
+          onMoveAliasesCommit: (updates) async {
+            aliasCommits.add(updates);
+            aliasRender.value = aliasRender.value.copyWith(
+              session: aliasRender.value.session.copyWith(
+                aliasPositions: {
+                  ...aliasRender.value.session.aliasPositions,
+                  ...updates,
+                },
+              ),
+              transient: aliasRender.value.transient.copyWith(
+                aliasPositionOverrides: const {},
+              ),
+            );
+          },
+        );
+
+        final initialGeo = aliasCtrl.getSceneGeometry();
+        final alias = initialGeo.aliasNodes.single;
+        final initialAliasCenter = alias.center;
+
+        // 1. Drag alias node freely -> moves alias without moving primary node 1
+        aliasCtrl.onPointerDown(
+          PointerDownEvent(pointer: 30, position: initialAliasCenter),
+        );
+        aliasCtrl.onPointerMove(
+          PointerMoveEvent(
+            pointer: 30,
+            position: initialAliasCenter + const Offset(90, 40),
+          ),
+        );
+        expect(
+          aliasRender.value.transient.kind,
+          equals(EditorInteractionKind.draggingNodes),
+        );
+        expect(aliasRender.value.transient.nodePositionOverrides, isEmpty);
+        expect(
+          aliasRender.value.transient.aliasPositionOverrides[alias.nodeKey],
+          equals(initialAliasCenter + const Offset(90, 40)),
+        );
+        aliasCtrl.onPointerUp(
+          PointerUpEvent(
+            pointer: 30,
+            position: initialAliasCenter + const Offset(90, 40),
+          ),
+        );
+        expect(commits, isEmpty);
+        expect(aliasCommits.length, equals(1));
+        final expectedMovedAliasPos = initialAliasCenter + const Offset(90, 40);
+        expect(
+          aliasRender.value.session.aliasPositions[alias.nodeKey],
+          equals(expectedMovedAliasPos),
+        );
+
+        // 2. Drag anchor primary node 2 -> frozen unpinned/pinned aliases do NOT follow anchor
+        final aliasRenderFresh = ValueNotifier<CanvasRenderState>(
+          CanvasRenderState(
+            document: familyDoc,
+            viewport: ViewportState.identity,
+            session: EditorSessionState(
+              nodeViewMode: EditorNodeViewMode.pedigree,
+              enablePedigreeAliases: true,
+            ),
+          ),
+        );
+        final unpinnedFrozenCommits = <Map<String, Offset>>[];
+        final freshVp = ViewportController(
+          renderNotifier: aliasRenderFresh,
+          repository: repo,
+        );
+        final freshCtrl = InteractionController(
+          renderNotifier: aliasRenderFresh,
+          viewportController: freshVp,
+          onMoveNodesCommit: (prev, next) async {},
+          onMoveAliasesCommit: (updates) async {
+            unpinnedFrozenCommits.add(updates);
+          },
+        );
+        final freshGeo = freshCtrl.getSceneGeometry();
+        final freshAlias = freshGeo.aliasNodes.single;
+        final anchorCenter = freshGeo.nodes[2]!.center;
+        freshCtrl.onPointerDown(
+          PointerDownEvent(pointer: 31, position: anchorCenter),
+        );
+        freshCtrl.onPointerMove(
+          PointerMoveEvent(
+            pointer: 31,
+            position: anchorCenter + const Offset(-120, 60),
+          ),
+        );
+        expect(
+          freshCtrl.getSceneGeometry().nodesByKey[freshAlias.nodeKey]!.center,
+          equals(freshAlias.center),
+        );
+        freshCtrl.onPointerUp(
+          PointerUpEvent(
+            pointer: 31,
+            position: anchorCenter + const Offset(-120, 60),
+          ),
+        );
+        expect(unpinnedFrozenCommits.length, equals(1));
+        expect(
+          unpinnedFrozenCommits.single[freshAlias.nodeKey],
+          equals(freshAlias.center),
+        );
+        aliasVp.dispose();
+        freshVp.dispose();
+        aliasRender.dispose();
+        aliasRenderFresh.dispose();
+      },
+    );
   });
 }

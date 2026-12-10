@@ -192,18 +192,29 @@ class OcPackageV2Importer {
       final existingCanvases = await (db.select(
         db.graphCanvases,
       )..where((c) => c.worldId.equals(finalWorldId))).get();
-      final hasExistingDefault = existingCanvases.any((c) => c.isDefault);
+      final defaultTypesTaken = existingCanvases
+          .where((c) => c.isDefault)
+          .map((c) => c.canvasType)
+          .toSet();
       final takenCanvasNames = existingCanvases.map((c) => c.name).toSet();
 
       for (final cvJson in bundle.graphCanvases) {
         final oldCid = (cvJson['id'] as num).toInt();
-        final rawName = cvJson['name'] as String? ?? '关系画布';
+        final rawType = cvJson['canvasType'] as String?;
+        final canvasType = rawType == 'family' ? 'family' : 'relation';
+        final rawName =
+            cvJson['name'] as String? ??
+            (canvasType == 'family' ? '家谱画布' : '关系画布');
         final canvasName = takenCanvasNames.contains(rawName)
             ? resolveRenameCopy(rawName, takenCanvasNames)
             : rawName;
         takenCanvasNames.add(canvasName);
         final isDef =
-            (cvJson['isDefault'] as bool? ?? false) && !hasExistingDefault;
+            (cvJson['isDefault'] as bool? ?? false) &&
+            !defaultTypesTaken.contains(canvasType);
+        if (isDef) {
+          defaultTypesTaken.add(canvasType);
+        }
 
         final newCid = await db
             .into(db.graphCanvases)
@@ -211,6 +222,7 @@ class OcPackageV2Importer {
               GraphCanvasesCompanion.insert(
                 worldId: finalWorldId,
                 name: canvasName,
+                canvasType: Value(canvasType),
                 description: Value(cvJson['description'] as String?),
                 isDefault: Value(isDef),
                 viewportX: Value(

@@ -9,11 +9,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/design/design_tokens.dart';
 import '../../../data/database/app_database.dart';
-import '../../relation/widgets/relation_path_dialog.dart';
+import 'widgets/relation_path_dialog.dart';
+import '../analysis/family_pedigree_layout.dart' show RelativePlacement;
 import '../application/graph_repository.dart';
 import '../application/relation_editor_controller.dart';
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
+import '../domain/pedigree_gender_rules.dart';
 import '../export/scene_exporter.dart';
 import '../geometry/scene_hit_tester.dart';
 import '../rendering/avatar_image_cache.dart';
@@ -30,6 +32,7 @@ import 'widgets/zoom_control_bar.dart';
 class RelationEditorPage extends ConsumerStatefulWidget {
   final int worldId;
   final int? canvasId;
+  final GraphWorkspaceMode workspaceMode;
   final VoidCallback? onSurfaceBuild;
   final VoidCallback? onCanvasPaint;
 
@@ -37,6 +40,7 @@ class RelationEditorPage extends ConsumerStatefulWidget {
     super.key,
     required this.worldId,
     this.canvasId,
+    this.workspaceMode = GraphWorkspaceMode.relation,
     this.onSurfaceBuild,
     this.onCanvasPaint,
   });
@@ -70,6 +74,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
     _avatarCache = AvatarImageCache();
     _controller = RelationEditorController(
       repository: ref.read(graphRepositoryProvider),
+      workspaceMode: widget.workspaceMode,
       onFeedback: _showFeedback,
       onConnectionCompleted: (fromId, toId) =>
           unawaited(_handleConnectionCompleted(fromId, toId)),
@@ -140,21 +145,35 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       _showFeedback('世界观已开启只读锁定，请先解锁后再创建关系');
       return;
     }
-    final fromName = doc.nodes[fromId]?.name ?? '角色 #$fromId';
-    final toName = doc.nodes[toId]?.name ?? '角色 #$toId';
+    final charMap = PedigreeGenderRules.buildDisambiguatedNameMap(
+      doc.allCharacters,
+    );
+    final fromName =
+        charMap[fromId] ?? doc.nodes[fromId]?.name ?? '角色 #$fromId';
+    final toName = charMap[toId] ?? doc.nodes[toId]?.name ?? '角色 #$toId';
+    final fromGender = doc.nodes[fromId]?.gender ?? '';
+    final toGender = doc.nodes[toId]?.gender ?? '';
+    final isSelfLoop = fromId == toId;
     final input = await showQuickCreateRelationDialog(
       context: context,
       fromName: fromName,
       toName: toName,
+      fromGender: fromGender,
+      toGender: toGender,
+      isSelfLoop: isSelfLoop,
+      isFamilyMode: doc.workspaceMode == GraphWorkspaceMode.family,
     );
     if (!mounted || input == null) return;
 
+    final effectiveFrom = input.reversed ? toId : fromId;
+    final effectiveTo = input.reversed ? fromId : toId;
     await _controller.createRelation(
-      fromCharacterId: fromId,
-      toCharacterId: toId,
+      fromCharacterId: effectiveFrom,
+      toCharacterId: effectiveTo,
       relationType: input.relationType,
       isBidirectional: input.isBidirectional,
       note: input.note,
+      allowSelfLoop: isSelfLoop,
     );
   }
 
@@ -169,7 +188,9 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
     final globalPos = renderObj.localToGlobal(localPos);
     final doc = _controller.document;
     final edgeMap = {for (final e in doc.allEdges) e.relationId: e};
-    final charMap = {for (final c in doc.allCharacters) c.id: c.name};
+    final charMap = PedigreeGenderRules.buildDisambiguatedNameMap(
+      doc.allCharacters,
+    );
 
     final picked = await showMenu<HitTestCandidate>(
       context: context,
@@ -222,6 +243,13 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
         const PopupMenuItem(value: 'open_profile', child: Text('打开完整人物档案')),
         if (!isLocked) ...[
           const PopupMenuItem(value: 'connect_node', child: Text('以此为起点连线')),
+          if (doc.workspaceMode == GraphWorkspaceMode.family) ...[
+            const PopupMenuItem(
+              value: 'genderbend_node',
+              child: Text('生成性转形态'),
+            ),
+            const PopupMenuItem(value: 'self_loop_node', child: Text('添加自回环')),
+          ],
           const PopupMenuItem(value: 'remove_node', child: Text('从画布移出')),
         ],
       ]);
@@ -282,6 +310,14 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
         if (target?.nodeId != null) {
           _controller.startConnectFromNode(target!.nodeId!);
         }
+      case 'genderbend_node':
+        if (target?.nodeId != null) {
+          await _createGenderbendForm(target!.nodeId!);
+        }
+      case 'self_loop_node':
+        if (target?.nodeId != null) {
+          await _quickAddSelfLoop(target!.nodeId!);
+        }
       case 'remove_node':
         await _controller.removeSelectedNodes();
       case 'edit_edge':
@@ -321,12 +357,256 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
     final input = await showCreateFamilyGroupDialog(
       context: context,
       characters: doc.allCharacters,
+      existingEdges: doc.workspaceEdges,
     );
     if (!mounted || input == null) return;
 
     await _controller.createFamilyGroup(
       parentIds: input.parentIds,
       childIds: input.childIds,
+      note: input.note,
+      allowSelfLoop: input.allowSelfLoop,
+    );
+    if (input.alsoCreateSpouse && input.parentIds.length == 2) {
+      await _ensureSpouseLinkBetween(input.parentIds[0], input.parentIds[1]);
+    }
+  }
+
+  void _switchWorkspace() {
+    if (!mounted) return;
+    final router = GoRouter.maybeOf(context);
+    if (router == null) return;
+    final targetRoute = widget.workspaceMode == GraphWorkspaceMode.family
+        ? '/world/${widget.worldId}/graph'
+        : '/world/${widget.worldId}/family-tree';
+    router.pushReplacement(targetRoute);
+  }
+
+  Future<void> _autoFamilyLayout() async {
+    final res = await _controller.applyFamilyPedigreeLayout();
+    if (mounted && (res.succeeded || res.skippedNoOp)) {
+      _fitToContent();
+      _showFeedback('已一键整理谱系布图与走线（可 Ctrl+Z 撤销）');
+    }
+  }
+
+  Future<void> _quickAddParents(int childId) async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再编辑家谱');
+      return;
+    }
+    final child = doc.allCharacters.where((c) => c.id == childId).firstOrNull;
+    if (child == null) return;
+
+    final result = await showQuickAddRelativeDialog(
+      context: context,
+      role: RelativeRoleKind.parents,
+      anchorCharacter: child,
+      allCharacters: doc.allCharacters,
+      existingEdges: doc.workspaceEdges,
+    );
+    if (!mounted || result == null) return;
+
+    final parentIds = <int>[...result.selectedExistingIds];
+    if (result.newCharacter != null) {
+      final created = await _controller.createCharacterAndPlace(
+        name: result.newCharacter!.name,
+        gender: result.newCharacter!.gender,
+        anchorCharacterId: childId,
+        placement: RelativePlacement.above,
+      );
+      if (!mounted || created == null) return;
+      parentIds.add(created.id);
+    }
+    if (parentIds.isEmpty) return;
+
+    final singleType = parentIds.length == 1
+        ? PedigreeGenderRules.inferParentChildType(
+            parentGender:
+                _controller.document.allCharacters
+                    .where((c) => c.id == parentIds.single)
+                    .firstOrNull
+                    ?.gender ??
+                '',
+            childGender: child.gender,
+          )
+        : '亲子';
+
+    await _controller.quickAddParents(
+      childId: childId,
+      parentIds: parentIds,
+      relationType: singleType,
+      note: result.note,
+      allowSelfLoop: result.allowSelfLoop,
+    );
+    if (result.alsoCreateSpouse && parentIds.length == 2) {
+      await _ensureSpouseLinkBetween(parentIds[0], parentIds[1]);
+    }
+  }
+
+  Future<void> _quickAddSpouse(int characterId) async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再编辑家谱');
+      return;
+    }
+    final anchor = doc.allCharacters
+        .where((c) => c.id == characterId)
+        .firstOrNull;
+    if (anchor == null) return;
+
+    final result = await showQuickAddRelativeDialog(
+      context: context,
+      role: RelativeRoleKind.spouse,
+      anchorCharacter: anchor,
+      allCharacters: doc.allCharacters,
+      existingEdges: doc.workspaceEdges,
+    );
+    if (!mounted || result == null) return;
+
+    int? spouseId = result.selectedExistingIds.firstOrNull;
+    if (result.newCharacter != null) {
+      final created = await _controller.createCharacterAndPlace(
+        name: result.newCharacter!.name,
+        gender: result.newCharacter!.gender,
+        anchorCharacterId: characterId,
+        placement: RelativePlacement.beside,
+      );
+      if (!mounted || created == null) return;
+      spouseId = created.id;
+    }
+    if (spouseId == null || spouseId == characterId) return;
+
+    await _controller.quickAddSpouse(
+      characterId: characterId,
+      spouseId: spouseId,
+      relationType: '配偶',
+      note: result.note,
+    );
+  }
+
+  Future<void> _quickAddChildren(int parentId) async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再编辑家谱');
+      return;
+    }
+    final anchor = doc.allCharacters.where((c) => c.id == parentId).firstOrNull;
+    if (anchor == null) return;
+
+    final spouseIds = <int>{
+      for (final edge in doc.workspaceEdges)
+        if (edge.isSpouseEdge && edge.fromCharacterId == parentId)
+          edge.toCharacterId
+        else if (edge.isSpouseEdge && edge.toCharacterId == parentId)
+          edge.fromCharacterId,
+    }.toList()..sort();
+
+    final result = await showQuickAddRelativeDialog(
+      context: context,
+      role: RelativeRoleKind.children,
+      anchorCharacter: anchor,
+      allCharacters: doc.allCharacters,
+      existingEdges: doc.workspaceEdges,
+      initialCoParentIds: spouseIds.isNotEmpty ? [spouseIds.first] : const [],
+    );
+    if (!mounted || result == null) return;
+
+    final childIds = <int>[...result.selectedExistingIds];
+    if (result.newCharacter != null) {
+      final created = await _controller.createCharacterAndPlace(
+        name: result.newCharacter!.name,
+        gender: result.newCharacter!.gender,
+        anchorCharacterId: parentId,
+        placement: RelativePlacement.below,
+      );
+      if (!mounted || created == null) return;
+      childIds.add(created.id);
+    }
+    if (childIds.isEmpty) return;
+
+    final allParents = <int>{parentId, ...result.coParentIds}.toList();
+    final singleType = allParents.length == 1 && childIds.length == 1
+        ? PedigreeGenderRules.inferParentChildType(
+            parentGender: anchor.gender,
+            childGender:
+                _controller.document.allCharacters
+                    .where((c) => c.id == childIds.single)
+                    .firstOrNull
+                    ?.gender ??
+                '',
+          )
+        : '亲子';
+
+    await _controller.quickAddChildren(
+      parentIds: allParents,
+      childIds: childIds,
+      relationType: singleType,
+      note: result.note,
+      allowSelfLoop: result.allowSelfLoop,
+    );
+  }
+
+  Future<void> _ensureSpouseLinkBetween(int a, int b) async {
+    if (a == b || !mounted) return;
+    final doc = _controller.document;
+    final exists = doc.workspaceEdges.any(
+      (e) =>
+          e.isSpouseEdge &&
+          ((e.fromCharacterId == a && e.toCharacterId == b) ||
+              (e.fromCharacterId == b && e.toCharacterId == a)),
+    );
+    if (exists) return;
+    await _controller.createRelation(
+      fromCharacterId: a,
+      toCharacterId: b,
+      relationType: '配偶',
+      isBidirectional: true,
+    );
+  }
+
+  Future<void> _createGenderbendForm(int characterId) async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再生成性转节点');
+      return;
+    }
+    final source = doc.allCharacters
+        .where((c) => c.id == characterId)
+        .firstOrNull;
+    if (source == null) return;
+    final input = await showCreateGenderbendDialog(
+      context: context,
+      sourceCharacter: source,
+    );
+    if (!mounted || input == null) return;
+    await _controller.createGenderbendForm(
+      sourceCharacterId: characterId,
+      targetGender: input.targetGender,
+      customName: input.name,
+      copyAvatar: input.copyAvatar,
+    );
+  }
+
+  Future<void> _quickAddSelfLoop(int characterId) async {
+    final doc = _controller.document;
+    if (doc.isWorldLocked) {
+      _showFeedback('世界观已开启只读锁定，请先解锁后再添加自回环');
+      return;
+    }
+    final character = doc.allCharacters
+        .where((c) => c.id == characterId)
+        .firstOrNull;
+    if (character == null) return;
+    final input = await showCreateSelfLoopDialog(
+      context: context,
+      character: character,
+    );
+    if (!mounted || input == null) return;
+    await _controller.quickAddSelfLoop(
+      characterId: characterId,
+      relationType: input.relationType,
       note: input.note,
     );
   }
@@ -337,7 +617,10 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       _showFeedback('世界观已开启只读锁定，请先解锁后再编辑关系');
       return;
     }
-    final charMap = {for (final c in doc.allCharacters) c.id: c.name};
+    final charMap = PedigreeGenderRules.buildDisambiguatedNameMap(
+      doc.allCharacters,
+    );
+    final charById = {for (final c in doc.allCharacters) c.id: c};
     final fromName =
         charMap[edge.fromCharacterId] ?? '#${edge.fromCharacterId}';
     final toName = charMap[edge.toCharacterId] ?? '#${edge.toCharacterId}';
@@ -347,6 +630,9 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       edge: edge,
       fromName: fromName,
       toName: toName,
+      isFamilyMode: doc.workspaceMode == GraphWorkspaceMode.family,
+      fromGender: charById[edge.fromCharacterId]?.gender ?? '',
+      toGender: charById[edge.toCharacterId]?.gender ?? '',
     );
     if (!mounted || result == null) return;
 
@@ -527,7 +813,14 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       includeBackground: choice.includeBackground,
       isDark: isDark,
       nodeViewMode: state.session.nodeViewMode,
+      enablePedigreeAliases: state.session.enablePedigreeAliases,
+      forcedAliasCharacterIds: state.session.forcedAliasCharacterIds,
+      aliasPositions: state.session.aliasPositions,
     );
+
+    final filePrefix = state.document.workspaceMode == GraphWorkspaceMode.family
+        ? 'family_pedigree'
+        : 'relation_graph';
 
     try {
       if (choice.format == ExportFormat.svg) {
@@ -538,7 +831,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
         );
         final path = await FilePicker.platform.saveFile(
           dialogTitle: '选择导出矢量图保存位置',
-          fileName: 'relation_graph_$ts.svg',
+          fileName: '${filePrefix}_$ts.svg',
           type: FileType.custom,
           allowedExtensions: const ['svg'],
         );
@@ -559,7 +852,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
         );
         final path = await FilePicker.platform.saveFile(
           dialogTitle: '选择导出图片保存位置',
-          fileName: 'relation_graph_$ts.png',
+          fileName: '${filePrefix}_$ts.png',
           type: FileType.custom,
           allowedExtensions: const ['png'],
         );
@@ -699,8 +992,11 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
   }
 
   void _fitToContent() {
+    final bounds =
+        _controller.interactionController.getSceneGeometry().contentBounds ??
+        _controller.document.computeContentBounds();
     _controller.viewportController.fitToBounds(
-      contentBounds: _controller.document.computeContentBounds(),
+      contentBounds: bounds,
       viewportSize: _canvasViewportSize,
     );
   }
@@ -794,8 +1090,17 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       onUpdateFilter: (next) => unawaited(_controller.updateFilter(next)),
       onClearFilter: () => unawaited(_controller.clearFilter(clearPath: true)),
       onOpenAutoLayout: () => unawaited(_openAutoLayoutDialog()),
+      onAutoFamilyLayout: () => unawaited(_autoFamilyLayout()),
       onOpenPathFinder: () => unawaited(_openPathFinderDialog()),
       onOpenExport: () => unawaited(_openExportDialog()),
+      onSwitchWorkspace: _switchWorkspace,
+      onQuickAddParents: (id) => unawaited(_quickAddParents(id)),
+      onQuickAddSpouse: (id) => unawaited(_quickAddSpouse(id)),
+      onQuickAddChildren: (id) => unawaited(_quickAddChildren(id)),
+      onCreateGenderbendForm: (id) => unawaited(_createGenderbendForm(id)),
+      onQuickAddSelfLoop: (id) => unawaited(_quickAddSelfLoop(id)),
+      onTogglePedigreeAliases: _controller.setEnablePedigreeAliases,
+      onToggleForcedAlias: _controller.toggleForcedAliasCharacter,
     );
   }
 
@@ -806,7 +1111,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       builder: (context, isLoading, _) {
         if (isLoading) {
           return Scaffold(
-            appBar: AppBar(title: const Text('关系工作台')),
+            appBar: AppBar(title: Text(widget.workspaceMode.workspaceTitle)),
             body: const Center(child: CircularProgressIndicator()),
           );
         }
@@ -816,7 +1121,9 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
           builder: (context, error, _) {
             if (error != null) {
               return Scaffold(
-                appBar: AppBar(title: const Text('关系工作台')),
+                appBar: AppBar(
+                  title: Text(widget.workspaceMode.workspaceTitle),
+                ),
                 body: Center(
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.lg),
@@ -829,7 +1136,10 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                           color: AppColors.danger,
                         ),
                         const SizedBox(height: AppSpacing.sm),
-                        Text('加载关系图谱失败：$error', textAlign: TextAlign.center),
+                        Text(
+                          '加载${widget.workspaceMode.workspaceTitle}失败：$error',
+                          textAlign: TextAlign.center,
+                        ),
                         const SizedBox(height: AppSpacing.md),
                         FilledButton.icon(
                           onPressed: () => unawaited(
@@ -946,10 +1256,13 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                                   unawaited(_confirmAndDeleteCanvas(id)),
                               onOpenAutoLayout: () =>
                                   unawaited(_openAutoLayoutDialog()),
+                              onAutoFamilyLayout: () =>
+                                  unawaited(_autoFamilyLayout()),
                               onOpenPathFinder: () =>
                                   unawaited(_openPathFinderDialog()),
                               onOpenExport: () =>
                                   unawaited(_openExportDialog()),
+                              onSwitchWorkspace: _switchWorkspace,
                             ),
                       body: Row(
                         children: [

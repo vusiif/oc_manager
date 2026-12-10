@@ -113,6 +113,12 @@ class _MainShellState extends ConsumerState<MainShell> {
                 onPressed: () => context.push('/world/$_selectedWorldId/graph'),
               ),
               IconButton(
+                icon: const Icon(Icons.account_tree_outlined),
+                tooltip: '家族谱系图',
+                onPressed: () =>
+                    context.push('/world/$_selectedWorldId/family-tree'),
+              ),
+              IconButton(
                 icon: const Icon(Icons.insights_rounded),
                 tooltip: '全景数据大盘与网络分析',
                 onPressed: () {
@@ -218,6 +224,14 @@ class _MainShellState extends ConsumerState<MainShell> {
             ),
           ),
           const PopupMenuItem(
+            value: 'family_tree',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.account_tree_outlined),
+              title: Text('家族谱系图'),
+            ),
+          ),
+          const PopupMenuItem(
             value: 'chronicle',
             child: ListTile(
               dense: true,
@@ -282,6 +296,10 @@ class _MainShellState extends ConsumerState<MainShell> {
           case 'graph':
             if (_selectedWorldId != null) {
               context.push('/world/$_selectedWorldId/graph');
+            }
+          case 'family_tree':
+            if (_selectedWorldId != null) {
+              context.push('/world/$_selectedWorldId/family-tree');
             }
           case 'chronicle':
             if (_selectedWorldId != null) {

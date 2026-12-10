@@ -1,7 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 
-import '../../../core/design/design_tokens.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/util/graph_viewport_culling.dart';
 
@@ -17,14 +16,13 @@ class RelationStyleHelper {
     bool isSelected = false,
     bool isDimmed = false,
   }) {
-    if (isSelected) {
-      return AppColors.brand;
-    }
-
     final type = relationType.trim();
     Color baseColor;
 
-    if (type.contains('恋') ||
+    if (type.contains('性转') || type.contains('同源')) {
+      // 性转/同源: 灵动青蓝
+      baseColor = isDark ? const Color(0xFF22D3EE) : const Color(0xFF0891B2);
+    } else if (type.contains('恋') ||
         type.contains('爱') ||
         type.contains('情') ||
         type.contains('配偶') ||
@@ -88,6 +86,12 @@ class RelationStyleHelper {
     } else {
       // 通用单向: 活力暖橙
       baseColor = isDark ? const Color(0xFFFB923C) : const Color(0xFFEA580C);
+    }
+
+    if (isSelected) {
+      return isDark
+          ? Color.lerp(baseColor, Colors.white, 0.28)!
+          : Color.lerp(baseColor, Colors.black, 0.14)!;
     }
 
     if (isDimmed) {
@@ -205,28 +209,35 @@ class RelationStyleHelper {
     }
   }
 
-  /// Draws glowing halo layers for selected or highlighted paths.
-  static void drawGlow(Canvas canvas, Path path, Color color) {
-    // Outer atmospheric glow
+  /// Draws high-contrast halo layers for selected or highlighted paths.
+  static void drawGlow(
+    Canvas canvas,
+    Path path,
+    Color color, {
+    bool isDark = true,
+  }) {
+    // Outer soft semantic glow
     final outerHalo = Paint()
-      ..color = color.withValues(alpha: 0.22)
-      ..strokeWidth = 9.0
+      ..color = color.withValues(alpha: isDark ? 0.34 : 0.22)
+      ..strokeWidth = 10.5
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.5);
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
     canvas.drawPath(path, outerHalo);
 
-    // Inner focused neon core
-    final innerHalo = Paint()
-      ..color = color.withValues(alpha: 0.45)
-      ..strokeWidth = 5.0
+    // Inner crisp contrast casing so overlapping edges never swallow selection
+    final innerCasing = Paint()
+      ..color = isDark
+          ? Colors.white.withValues(alpha: 0.45)
+          : Colors.white.withValues(alpha: 0.88)
+      ..strokeWidth = 5.2
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..isAntiAlias = true;
-    canvas.drawPath(path, innerHalo);
+    canvas.drawPath(path, innerCasing);
   }
 
   /// Draws an elegant pill badge for the relation label.
@@ -249,10 +260,12 @@ class RelationStyleHelper {
     final alphaMultiplier = isDimmed ? 0.25 : 1.0;
     final textColor =
         (isSelected
-                ? AppColors.brand
+                ? (color.computeLuminance() > 0.42
+                      ? const Color(0xFF0F172A)
+                      : Colors.white)
                 : (isDark
                       ? Colors.white.withValues(alpha: 0.95)
-                      : AppColors.lightTextPrimary))
+                      : const Color(0xFF0F172A)))
             .withValues(alpha: alphaMultiplier);
 
     final bgBase = isDark
@@ -260,9 +273,7 @@ class RelationStyleHelper {
         : Colors.white.withValues(alpha: 0.96);
     final bgColor =
         (isSelected
-                ? (isDark
-                      ? AppColors.brand.withValues(alpha: 0.32)
-                      : AppColors.brandLight)
+                ? color
                 : Color.alphaBlend(
                     color.withValues(alpha: isDark ? 0.20 : 0.10),
                     bgBase,
@@ -271,7 +282,9 @@ class RelationStyleHelper {
 
     final borderColor =
         (isSelected
-                ? AppColors.brand
+                ? (isDark
+                      ? Colors.white.withValues(alpha: 0.90)
+                      : const Color(0xFF0F172A).withValues(alpha: 0.65))
                 : color.withValues(alpha: isDark ? 0.55 : 0.45))
             .withValues(alpha: alphaMultiplier);
 
@@ -296,7 +309,7 @@ class RelationStyleHelper {
     // Badge shadow
     if (!isDimmed) {
       final shadowColor = isSelected
-          ? AppColors.brand.withValues(alpha: 0.35)
+          ? color.withValues(alpha: 0.45)
           : (isDark
                 ? Colors.black.withValues(alpha: 0.5)
                 : color.withValues(alpha: 0.15));
@@ -320,7 +333,7 @@ class RelationStyleHelper {
       Paint()
         ..color = borderColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 1.6 : 1.0,
+        ..strokeWidth = isSelected ? 1.8 : 1.0,
     );
 
     // Label text

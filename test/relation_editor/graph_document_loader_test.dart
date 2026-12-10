@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/relation_editor/application/graph_document_loader.dart';
+import 'package:oc_manager/features/relation_editor/domain/graph_document.dart';
 
 import 'fixtures/relation_editor_fixtures.dart';
 
@@ -48,14 +49,23 @@ void main() {
           equals(const Offset(-480.0, 40.0)),
         );
 
-        // Multi-edges (3) + family group (4) = 7 placed edges
-        expect(doc.placedEdges.length, equals(7));
-        final familyEdges = doc.placedEdges
-            .where((e) => e.isFamilyEdge)
-            .toList();
-        expect(familyEdges.length, equals(4));
+        // Relation mode hides parent-child pedigree edges: 3 social multi-edges visible, 7 in allEdges
+        expect(doc.workspaceMode, equals(GraphWorkspaceMode.relation));
+        expect(doc.allEdges.length, equals(7));
+        expect(doc.placedEdges.length, equals(3));
+
+        // Family mode exposes only pedigree edges (the 4 parent-child relations)
+        final familyDoc = await loader.load(
+          worldId: ids.worldId,
+          workspaceMode: GraphWorkspaceMode.family,
+        );
+        expect(familyDoc.workspaceMode, equals(GraphWorkspaceMode.family));
+        expect(familyDoc.workspaceEdges.length, equals(4));
+        expect(familyDoc.workspaceEdges.every((e) => e.isFamilyEdge), isTrue);
         expect(
-          familyEdges.every((e) => e.relationGroupId == 'family_1001'),
+          familyDoc.workspaceEdges.every(
+            (e) => e.relationGroupId == 'family_1001',
+          ),
           isTrue,
         );
       },

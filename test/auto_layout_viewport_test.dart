@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/relation/relation_advanced_analysis.dart';
-import 'package:oc_manager/features/relation/relation_viewport_helper.dart';
+import 'package:oc_manager/features/relation_editor/analysis/relation_advanced_analysis.dart';
+import 'package:oc_manager/features/relation_editor/domain/viewport_state.dart';
 
 void main() {
   group('GraphAutoLayoutEngine Tests', () {
@@ -98,36 +98,44 @@ void main() {
       }
     });
 
-    test('computeFitCanvasMatrix contains all nodes within viewport', () {
-      const center = Offset(500, 400);
-      final layout = GraphAutoLayoutEngine.computeLayout(
-        mode: AutoLayoutMode.hierarchical,
-        characters: characters.sublist(0, 4),
-        relations: relations,
-        center: center,
-      );
-
-      const viewport = Size(1600, 900);
-      final matrix = RelationViewportHelper.computeFitCanvasMatrix(
-        viewportSize: viewport,
-        positions: layout,
-      );
-
-      final inv = Matrix4.inverted(matrix);
-      final tlWorld = MatrixUtils.transformPoint(inv, Offset.zero);
-      final brWorld = MatrixUtils.transformPoint(
-        inv,
-        Offset(viewport.width, viewport.height),
-      );
-      final visibleWorldRect = Rect.fromPoints(tlWorld, brWorld);
-
-      for (final pos in layout.values) {
-        expect(
-          visibleWorldRect.contains(pos),
-          isTrue,
-          reason: 'Node at $pos must be inside visible rect $visibleWorldRect',
+    test(
+      'ViewportState.fitBounds contains all auto-laid-out nodes within viewport',
+      () {
+        const center = Offset(500, 400);
+        final layout = GraphAutoLayoutEngine.computeLayout(
+          mode: AutoLayoutMode.hierarchical,
+          characters: characters.sublist(0, 4),
+          relations: relations,
+          center: center,
         );
-      }
-    });
+
+        double minX = double.infinity, maxX = -double.infinity;
+        double minY = double.infinity, maxY = -double.infinity;
+        for (final pos in layout.values) {
+          if (pos.dx < minX) minX = pos.dx;
+          if (pos.dx > maxX) maxX = pos.dx;
+          if (pos.dy < minY) minY = pos.dy;
+          if (pos.dy > maxY) maxY = pos.dy;
+        }
+
+        const viewportSize = Size(1600, 900);
+        final vp = ViewportState.fitBounds(
+          contentBounds: Rect.fromLTRB(minX, minY, maxX, maxY),
+          viewportSize: viewportSize,
+        );
+        final visibleWorldRect = vp.screenRectToWorldRect(
+          Offset.zero & viewportSize,
+        );
+
+        for (final pos in layout.values) {
+          expect(
+            visibleWorldRect.contains(pos),
+            isTrue,
+            reason:
+                'Node at $pos must be inside visible rect $visibleWorldRect',
+          );
+        }
+      },
+    );
   });
 }

@@ -7,6 +7,7 @@ class GraphCanvases extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get worldId => integer().references(Worlds, #id)();
   TextColumn get name => text().withLength(min: 1, max: 100)();
+  TextColumn get canvasType => text().withDefault(const Constant('relation'))();
   TextColumn get description => text().nullable()();
   BoolColumn get isDefault => boolean().withDefault(const Constant(false))();
   RealColumn get viewportX => real().withDefault(const Constant(0.0))();

@@ -2,9 +2,9 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import '../../data/database/app_database.dart';
+import '../../../data/database/app_database.dart';
 
-export 'widgets/relation_path_dialog.dart';
+export '../presentation/widgets/relation_path_dialog.dart';
 
 /// Represents a single hop in a relationship path.
 class PathEdge {

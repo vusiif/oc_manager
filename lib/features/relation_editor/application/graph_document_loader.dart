@@ -8,7 +8,11 @@ import '../../../providers/database_provider.dart';
 import '../domain/graph_document.dart';
 import '../domain/viewport_state.dart';
 
-typedef RelationEditorTarget = ({int worldId, int? canvasId});
+typedef RelationEditorTarget = ({
+  int worldId,
+  int? canvasId,
+  GraphWorkspaceMode workspaceMode,
+});
 
 /// Pure read-only loader projecting Drift tables into an immutable [GraphDocument].
 ///
@@ -19,7 +23,11 @@ class GraphDocumentLoader {
 
   const GraphDocumentLoader(this._db);
 
-  Future<GraphDocument> load({required int worldId, int? canvasId}) async {
+  Future<GraphDocument> load({
+    required int worldId,
+    int? canvasId,
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
+  }) async {
     final world = await (_db.select(
       _db.worlds,
     )..where((w) => w.id.equals(worldId))).getSingleOrNull();
@@ -34,7 +42,10 @@ class GraphDocumentLoader {
       for (final c in worldCharacters) c.id: c,
     };
 
-    final canvases = await _db.canvasDao.getCanvasesByWorld(worldId);
+    final canvases = await _db.canvasDao.getCanvasesByWorld(
+      worldId,
+      canvasType: workspaceMode.canvasType,
+    );
     GraphCanvas? activeCanvas;
     if (canvasId != null) {
       activeCanvas = canvases.where((c) => c.id == canvasId).firstOrNull;
@@ -54,13 +65,14 @@ class GraphDocumentLoader {
       for (final layout in canvasLayouts) {
         layoutByChar[layout.characterId] = layout;
       }
-      if (activeCanvas.isDefault) {
+      if (activeCanvas.isDefault &&
+          workspaceMode == GraphWorkspaceMode.relation) {
         final legacyLayouts = await _getLegacyUnlinkedLayouts(worldId);
         for (final entry in legacyLayouts.entries) {
           layoutByChar.putIfAbsent(entry.key, () => entry.value);
         }
       }
-    } else {
+    } else if (workspaceMode == GraphWorkspaceMode.relation) {
       layoutByChar.addAll(await _getLegacyUnlinkedLayouts(worldId));
     }
 
@@ -146,7 +158,8 @@ class GraphDocumentLoader {
       worldName: world.name,
       isWorldLocked: world.isLocked,
       canvasId: activeCanvas?.id ?? 0,
-      canvasName: activeCanvas?.name ?? '主画布',
+      canvasName: activeCanvas?.name ?? workspaceMode.defaultCanvasName,
+      workspaceMode: workspaceMode,
       nodes: nodes,
       allCharacters: worldCharacters,
       allEdges: edgeModels,
@@ -179,5 +192,9 @@ final relationEditorDocumentProvider =
     FutureProvider.family<GraphDocument, RelationEditorTarget>((ref, target) {
       return ref
           .watch(graphDocumentLoaderProvider)
-          .load(worldId: target.worldId, canvasId: target.canvasId);
+          .load(
+            worldId: target.worldId,
+            canvasId: target.canvasId,
+            workspaceMode: target.workspaceMode,
+          );
     });

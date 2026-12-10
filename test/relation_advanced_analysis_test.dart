@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/relation/relation_advanced_analysis.dart';
+import 'package:oc_manager/features/relation_editor/analysis/relation_advanced_analysis.dart';
 
 void main() {
   group('RelationPathFinder Tests', () {

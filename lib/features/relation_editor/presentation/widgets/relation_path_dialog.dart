@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../data/database/app_database.dart';
-import '../relation_advanced_analysis.dart';
+import '../../../../data/database/app_database.dart';
+import '../../analysis/relation_advanced_analysis.dart';
 
 /// Dialog allowing creators to pick two characters and analyze their shortest connection.
 class RelationPathDialog extends StatefulWidget {

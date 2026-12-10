@@ -206,6 +206,7 @@ class CreateRelationCommand extends GraphCommand {
   final bool isBidirectional;
   final String? note;
   final String? relationGroupId;
+  final bool allowSelfLoop;
 
   GraphEdgeData? _createdEdge;
 
@@ -218,6 +219,7 @@ class CreateRelationCommand extends GraphCommand {
     this.isBidirectional = true,
     this.note,
     this.relationGroupId,
+    this.allowSelfLoop = false,
   }) : super(label: '创建关系「$relationType」');
 
   GraphEdgeData? get createdEdge => _createdEdge;
@@ -233,9 +235,14 @@ class CreateRelationCommand extends GraphCommand {
         isBidirectional: isBidirectional,
         note: note,
         relationGroupId: relationGroupId,
+        allowSelfLoop: allowSelfLoop,
       );
     } else {
-      await repo.restoreRelations(worldId: worldId, relations: [_createdEdge!]);
+      await repo.restoreRelations(
+        worldId: worldId,
+        relations: [_createdEdge!],
+        allowSelfLoop: allowSelfLoop,
+      );
     }
   }
 
@@ -375,6 +382,7 @@ class CreateFamilyGroupCommand extends GraphCommand {
   final List<int> childIds;
   final String relationType;
   final String? note;
+  final bool allowSelfLoop;
 
   List<GraphEdgeData>? _createdEdges;
 
@@ -385,6 +393,7 @@ class CreateFamilyGroupCommand extends GraphCommand {
     required List<int> childIds,
     this.relationType = '亲子',
     this.note,
+    this.allowSelfLoop = false,
   }) : parentIds = List<int>.unmodifiable(parentIds),
        childIds = List<int>.unmodifiable(childIds),
        super(label: '创建家谱关系');
@@ -400,9 +409,14 @@ class CreateFamilyGroupCommand extends GraphCommand {
         childIds: childIds,
         relationType: relationType,
         note: note,
+        allowSelfLoop: allowSelfLoop,
       );
     } else {
-      await repo.restoreRelations(worldId: worldId, relations: _createdEdges!);
+      await repo.restoreRelations(
+        worldId: worldId,
+        relations: _createdEdges!,
+        allowSelfLoop: allowSelfLoop,
+      );
     }
   }
 

@@ -10,20 +10,52 @@
 | 维度 | 当前指标 / 状态 | 说明 |
 | :--- | :--- | :--- |
 | **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
-| **底层数据库** | Drift SQLite **Schema v16** | 26 张表、13 个 DAO、31 个高频外键索引与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **365 / 365 项全部通过 (100%)** | 包含 Relation Studio 2.0 专项 55 项（负坐标、统一几何、PNG/SVG 导出、1000 节点压测、磁盘 SQLite 往返与路由切换）及全库核心回归（回收站恢复、`.ocpkg` v2.0、Schema v16 迁移、深度检索、只读锁、无障碍等） |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test`（359 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
+| **测试套件状态** | **355 / 355 项全部通过 (100%)** | 包含 Relation Studio 2.0 双图、人性化家族卡片与自然语言交互、复杂谱系分析、生物学形状/分身自由拖拽与防粘连冻结及性别约束/性转/自回环专项（关系/家谱双工作区与 `canvasType` 隔离、自然语言 1 键关系选项、选人/原地新建亲属、一键整理谱系减交叉、`性转自交` 水平婚姻线、PNG/SVG 导出、1000 节点压测、磁盘 SQLite v1→v17 迁移往返）及全库核心回归（回收站恢复、`.ocpkg` v2.0、深度检索、只读锁、无障碍等） |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test`（329 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.47+ / Dart 3.13+ + Riverpod 2.6 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
 
-### [2026-12-06] 阶段 AU：Relation Studio 2.0 纯 Canvas 重构与正式入口切换 (`RS-001 ~ RS-052`, `RS-054`)
+### [2026-12-10] 阶段 AZ：家族谱系人性化设置流重构 & 一键智能谱系整理 (`Schema` 保持 v17 不变)
+- **自然语言关系语义层 (`PedigreeGenderRules`)**：新增 `PedigreeRelationOption`、`buildNaturalRelationOptions(...)` 与 `describeNaturalEdge(...)`，将“父母→子女 / 双向开关 / 反转方向”翻译为直白选项（如 `甲 是 乙 的父亲`、`丙 是 甲 的母亲`、`甲 与 乙 是配偶`、`甲 与 丙 是同一人（性转）`、`甲 是自己的父亲（自回环）`），同时按两端点性别严格隐藏不合法预设（如男-男不出现 `母女` / `性转`）。
+- **极简家族检查器 (`ContextInspectorPanel`)**：严格保持 `GraphWorkspaceMode.relation` 面板 UI 与行为 100% 不变，仅针对 `GraphWorkspaceMode.family` 重构：**概览**主推 `一键整理谱系`、保留精简三按钮及未分长幼提醒，将 `显示与图例` / `高级排布与诊断` / `筛选视图` 收进可折叠栏；**单节点**以 `父母` / `配偶 / 伴侣` / `子女` 三张 `_FamilyRoleCard` 呈现已有成员芯片与 `+ 添加` 入口，将双性别提示、`生成性转形态`、`添加自回环`、`拆出分身` 归入折叠 `特殊设定与高级`；**关系边**展示自然语言头部总结与一键切换选项卡。
+- **零门槛建角与建链弹窗 (`relation_editor_dialogs.dart` / `RelationEditorController` / `RelationEditorPage`)**：`showQuickCreateRelationDialog` 在家谱模式下改为卡片直选 + 折叠自定义称谓；新增 `showQuickAddRelativeDialog` 与 `createCharacterAndPlace`，支持“选择已有角色”或“原地新建角色并直接连入家族”（默认智能性别、可选共同另一半与自动配对配偶、自回环开关与实时谱系标签预览）。
+- **一键整理谱系与共线路由增强 (`FamilyPedigreeLayoutEngine` / `SceneGeometryBuilder`)**：新增 `computeFullLayout` 同步输出主节点坐标与分身初始坐标，增加相邻交换减交叉阶段（`_reduceCrossingsByAdjacentSwap`）并移除单主节点时跳过分身槽位的限制；`applyFamilyPedigreeLayout` 自动纳管画布外已关联亲属并持久化分身坐标；`SceneGeometryBuilder` 修复同一对人物并存 `配偶` + `性转` 时 `=` 婚姻线被弯成多线的问题，保持水平合流主干而让 `⚥ 性转` 上拱 44px 避让。
+- **验证与构建**：扩充 [`pedigree_gender_rules_test.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/test/relation_editor/pedigree_gender_rules_test.dart)、[`family_pedigree_layout_test.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/test/relation_editor/family_pedigree_layout_test.dart)、[`scene_geometry_test.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/test/relation_editor/scene_geometry_test.dart) 与 [`phase3_ui_layout_test.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/test/relation_editor/phase3_ui_layout_test.dart)；`dart format --output=none --set-exit-if-changed lib test`（329 文件 0 变更），`flutter analyze` **0 issues**，全量 `flutter test` **355 / 355** 通过；clean-asset `flutter build windows --release`（38.9s）构建成功并同步至 `dist/windows/`（本次未重编 Android APK）。
+
+### [2026-12-10] 阶段 AY：家族谱系设置逻辑重构（性别约束 / 同源性转多节点 / 性转自交 / 自回环全链路支持）
+- **性别语义规则与同名消歧 (`PedigreeGenderRules` / `relation_constants.dart` / `graph_document.dart`)**：将含 `男/女`、`双性`、`性转` 等双性别描述归为中性 `◇`，严格按两端点性别过滤家谱预设（例如 `男-男` 禁用 `母女/母子/父女`，`男-女` 支持 `母子/父女/性转` 并在选择 `母子`/`父女` 时自动校准父母→子女方向）；新增 `genderbendRelationTypes`（`性转`、`性转形态`、`同源`）纳入家谱与关系图共管；多处面板/弹窗/资源库自动以 `奶龙 (♂ 男)` 区分同名不同性别节点。
+- **同源性转多节点与自回环分析排版 (`PedigreeAnalyzer` / `PedigreeAliasPlanner` / `FamilyPedigreeLayoutEngine` / `SceneGeometryBuilder`)**：识别 `性转` 同源连线并自动让同源角色横向比邻排布；识别 `A(男)+A(女)→子代` 为 **`性转自交`**；显式识别直接自环 `selfLoopEdgeIds` 并修复 `PedigreeAliasPlanner` Rule C 使 `A → A` 保持主节点为父端、`below` 分身（`自环`）为子端；关闭分身模式时绘制右侧圆角正交自环弧；Canvas、SVG 与检查器诊断同步补齐 `⚥ 性转` 与 `↻ 自环`。
+- **仓储 `allowSelfLoop` 门控与一键性转交互重构 (`GraphRepository` / `GraphCommand` / `RelationEditorController` / Dialogs / Inspector)**：Schema 保持 v17 不变；保留默认自环防御校验，新增显式 `allowSelfLoop: true` 参数支持自繁衍 `A → A` 及因果闭环家谱组原子创建与 Undo/Redo；新增 `createGenderbendForm` 一键生成同源不同性别节点并自动落位连线；重塑家谱单元创建向导（搜索、允许自回环开关、两位亲代自动配对配偶勾选、实时 `同代近亲 / 跨代结合 / 性转自交 / 因果闭环` 预览标签）并在检查器与右键菜单提供“生成性转形态”和“添加自回环”入口。
+- **分身节点自由拖拽与反粘连冻结 (`InteractionController` / `EditorSessionState` / `SceneGeometryBuilder`)**：解除分身节点 `_pressedIsAlias` 拖拽拦截，支持任意自由拖拽并将自定义坐标编码保存至 `GraphCanvases.filterConfig`（无需升库 Schema，一键代际整理时自动重置）；拖动主节点时自动冻结关联未固定分身坐标，彻底消除“拖不动的分身”和“拖主节点时分身跟着跑”现象；导出器同步读取自定义分身坐标。
+- **验证与构建**：新增 [`test/relation_editor/pedigree_gender_rules_test.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/test/relation_editor/pedigree_gender_rules_test.dart) 并扩充 `pedigree_analyzer_test.dart`、`pedigree_alias_planner_test.dart`、`scene_geometry_test.dart`、`interaction_controller_test.dart`、`relation_commands_test.dart`、`phase3_ui_layout_test.dart`；`dart format --output=none --set-exit-if-changed lib test`（329 文件 0 变更），`flutter analyze` 0 issues，全量 `flutter test` **351 / 351** 通过；clean-asset `flutter build windows --release`（38.7s）构建成功并同步至 `dist/windows/`（本次未重编 Android APK）。
+
+### [2026-12-09] 阶段 AX：家族谱系生物学性别形状边框 & 关键人物多节点分身简图 (`PedigreeAliasPlanner`)
+- **生物学性别形状边框 (`EditorNodeViewMode.pedigree` 68×68)**：家族谱系模式默认启用以节点为中心的 68×68 生物学性别框（`□` 男、`○` 女、`◇` 其他），内嵌裁剪头像并在图形下方展示高对比角色名胶囊；Canvas 渲染（`RelationCanvasPainter`）与 SVG 导出（`SceneExporter`）样式一致。
+- **关键人物自动分身规划与布局槽位预留 (`PedigreeAliasPlanner` / `FamilyPedigreeLayoutEngine`)**：新增纯 Dart 规划器 `PedigreeAliasPlanner`（Schema 保持 v17 不变），自动在**跨代结合（同排重用代际锚点并合并子代树干）**、**多配偶/Secondary 近亲/高扇出 Hub**、**血缘回环**三类易乱连线场景生成关键人物分身节点；`FamilyPedigreeLayoutEngine` 为分身生成虚拟槽位避免与主图卡片叠压。
+- **分身视觉辨识度与交互控制 (`EditorSessionState` / `ContextInspectorPanel` / `InteractionController`)**：被拆分的主节点渲染双层实线外框 + 实心编号徽章 `①`，分身节点渲染虚线外框 + 浅色内底 + 空心编号徽章 `①`，选中或悬停任一实体时绘制临时虚线身份回响弧线指向其余分身；支持点击选中/连线联动、拒绝拖拽分身误移远端主节点，并在检查器提供“**关键人物分身简图**”开关、单节点“拆出分身简化连线 / 取消强制分身”以及 `□ / ○ / ◇ / ◌①` 图例。
+- **验证与构建**：新增 [`test/relation_editor/pedigree_alias_planner_test.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/test/relation_editor/pedigree_alias_planner_test.dart) 并扩充 `family_pedigree_layout_test.dart`、`scene_geometry_test.dart`、`phase4_export_test.dart`、`phase3_ui_layout_test.dart`；`dart format --output=none --set-exit-if-changed lib test`（327 文件 0 变更），`flutter analyze` 0 issues，全量 `flutter test` **339 / 339** 通过；clean-asset `flutter build windows --release`（42.1s）构建成功并同步至 `dist/windows/`（本次未重编 Android APK）。
+
+### [2026-12-09] 阶段 AW：关系图选线高亮可读性修复 & 家族谱系复杂血缘（近亲/跨代/多配偶/回环）全链路升级
+- **选线与家族组高亮可读性重构 (`RelationStyleHelper` / `RelationCanvasPainter`)**：取消选中态整条压扁为 `AppColors.brand` 紫色的做法，保留关系本身语义色并按明暗主题做高对比提亮/压暗；`drawGlow` 升级“外柔光 + 内白描边”，选中徽章改为语义实底与高对比文字/边框；画布绘制拆分为非选中底层与选中顶层两遍绘制，交叉处清晰可读。
+- **拓扑与近亲/跨代分析引擎 (`PedigreeAnalyzer`)**：新增纯 Dart 确定性分析器——Kahn 拓扑 + 环路打断、精确祖先集合交集计算、`baseGen` 期预先分离直系与跨代配偶避免代际坍塌或发散；准确区分标准结合、同代近亲（兄妹/表堂亲并定位最近共同祖先）、跨代结合（父女/叔侄/祖孙）、血缘回环与未定向亲子边。
+- **教科书级常规谱系 + 低交叉复杂谱系布局与走线**：升级 `FamilyPedigreeLayoutEngine`（连通分量横向隔离、多配偶 Hub 居中排列、4 轮双向重心扫描、同代/跨代加权及 PAV 无重叠单调解算）；升级 `SceneGeometryBuilder` / `RelationCanvasPainter` / `SceneExporter`（相邻配偶中点直落子代树干并隐藏冗余 `'配偶'` 徽章；同代近亲渲染双横线 `=` + 双层菱形汇合点 + `'近亲'` 标；跨代父母/配偶经无遮挡垂直侧走廊旁路虚线连接，零穿卡；非相邻同代配偶自动桥接越过中间卡片；血缘回环孤立标注）；检查器新增“谱系结构诊断”与四色图例并支持一键跳转修复问题边。
+- **验证与构建**：新增 [`test/relation_editor/pedigree_analyzer_test.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/test/relation_editor/pedigree_analyzer_test.dart) 并扩充 `relation_style_helper_test.dart`、`family_pedigree_layout_test.dart`、`scene_geometry_test.dart`；`dart format --output=none --set-exit-if-changed lib test` 325 文件 0 变更，`flutter analyze` 0 issues，全量 `flutter test` **333 / 333** 通过；clean-asset `flutter build windows --release`（39.6s）构建成功并同步至 `dist/windows/`（本次未重编 Android APK）。
+
+### [2026-12-09] 阶段 AV：人物关系图与家族谱系图彻底分离 (`Schema v17` · 双模式工作台 & 代际排布引擎)
+- **Schema v17 与 `.ocpkg` 双类画布支持**：`GraphCanvases` 新增 `canvasType`（`'relation'` | `'family'`），`AppDatabase` 升至 v17 并实现 v16→v17 安全加列迁移；`CanvasDao`、`GraphDocumentLoader`、`GraphRepository` 与 `.ocpkg` 导入导出均支持按类型隔离默认画布、复制与删除校验。
+- **双模式隔离与独立入口 (`/world/:worldId/graph` vs `/world/:worldId/family-tree`)**：新增 `GraphWorkspaceMode`（关系图屏蔽亲子连线专注羁绊网，家族谱系图聚焦父母/配偶/子女，底层共享 `Relations` 表）；主壳顶栏、紧凑菜单、命令面板与编辑器顶栏/检查器均接入“家族谱系图”直达入口与一键互跳。
+- **代际谱系排布、防穿卡干支线与快捷家族操作**：新建 `FamilyPedigreeLayoutEngine` 实现首次打开自动代际分层、一键代际整理及防碰撞相对定位；`SceneGeometryBuilder` 为家谱模式自动聚合未分组单向亲子边，提供多走廊防穿卡评分与徽章避让；Canvas/SVG 同步升级配偶双线婚姻条、父母锚环、菱形汇合点与方向徽章；检查器接入对称居中排版及“添加父母 / 添加配偶 / 添加子女”快捷操作；清理旧资源缓存重新生成 `MaterialIcons-Regular.otf`（43,248 B）并刷新至 `dist/windows/`。
+- **验证与构建**：`dart format --output=none --set-exit-if-changed lib test` 323 文件 0 变更，`flutter analyze` 0 issues，`flutter test test/relation_editor` 64/64 通过，全量 `flutter test` **325 / 325** 通过；`flutter build windows --release`（38.5s）构建成功并覆盖 `dist/windows/`（本次未重编 Android APK）。
+
+### [2026-12-06] 阶段 AU：Relation Studio 2.0 纯 Canvas 重构、正式入口切换与旧模块清理 (`RS-001 ~ RS-054`)
 - **隔离内核与命令引擎 (`lib/features/relation_editor/`)**：构建 `GraphDocument` / `EditorSessionState` / `InteractionTransientState` 状态所有权、`ViewportController` 负坐标与锚点缩放、统一 `InteractionController` 指针状态机与事务型 `CommandEngine`（失败保护历史栈与 `WorldLockGuard` 只读守卫）。
-- **统一场景几何与纯 Canvas 渲染**：实现 `SceneGeometryBuilder` / `SceneHitTester`（多边 lane、标签防碰撞、家谱正交干支线路由与真实曲线命中）、`RelationCanvasPainter`（纯自绘零重建、`standard`/`compact`/`pedigree` 三模式、`AvatarImageCache` LRU 头像缓存）与 `_RectSpatialGrid` + `updateMovedNodes` 增量拖拽优化（1000 节点 / 3000 边实测全量构图 `19–26ms`、增量拖拽 `4–10ms`、概览 LOD 绘制 `4–8ms`）。
-- **UI 交互、导出与正式入口切换**：落地三栏桌面与移动端 Drawer/BottomSheet 布局、人物资源库、上下文检查器、可折叠小地图、多画布管理与筛选持久化、自动布局预览+单步撤销、最短路径高亮及 `SceneExporter` 统一 PNG/SVG 导出；在 `lib/app.dart` 将正式入口 `/world/:worldId/graph` 切换为 `RelationEditorPage`，并保留只读回退路由 `/world/:worldId/graph-legacy`（`RS-053` 旧代码清理待维护者验收确认后执行）。
-- **验证与构建**：`dart format` 359 文件 0 变更，`flutter analyze` 0 issues，`flutter test test/relation_editor` 55/55 通过，全量 `flutter test` **365 / 365** 通过，`flutter build windows --release`（48.6s）构建成功；Android `flutter build apk --release` 于 Phase 4 实测通过（88.9s，未在 Phase 5 路由切换后重复打包）。
+- **统一场景几何与纯 Canvas 渲染**：实现 `SceneGeometryBuilder` / `SceneHitTester`（多边 lane、标签防碰撞、家谱正交干支线路由与真实曲线命中）、`RelationCanvasPainter`（纯自绘零重建、`standard`/`compact`/`pedigree` 三模式、`AvatarImageCache` LRU 头像缓存）与 `_RectSpatialGrid` + `updateMovedNodes` 增量拖拽优化（1000 节点 / 3000 边实测全量构图 `13–26ms`、增量拖拽 `4–10ms`、概览 LOD 绘制 `4–12ms`）。
+- **UI 交互、导出与旧模块清理**：落地三栏桌面与移动端 Drawer/BottomSheet 布局、人物资源库、上下文检查器、可折叠小地图、多画布管理与筛选持久化、自动布局预览+单步撤销、最短路径高亮及 `SceneExporter` 统一 PNG/SVG 导出；将正式入口 `/world/:worldId/graph` 切换至 `RelationEditorPage`（`/graph-v2` 重定向兼容），迁出公共样式与分析模块后清理旧版 `lib/features/relation/`、`legacy_graph_readonly_page.dart`、`/graph-legacy` 与 9 份废弃旧 UI 测试。
+- **验证与构建**：`dart format` 321 文件 0 变更，`flutter analyze` 0 issues，`flutter test test/relation_editor` 55/55 通过，全量 `flutter test` **315 / 315** 通过，`flutter build windows --release`（39.8s）与 `flutter build apk --release`（61.5s，67.8MB）双端构建均成功。
 
 ### [2026-12-06] 阶段 AT：全量架构加固与 TODO Next 阶段全面闭环 (REL-001, DATA-001~002, DOC-003, PERF-002, SEARCH-001, QA-003, DEP-001, UX-005, UX-007)
 - **REL-001**：重写 Git 历史移除 `Output/` 下 5 个历史 `.apk`/`.exe` 二进制产物，`.git` pack 体积由 `71.85 MiB` 缩减至 `1.10 MiB`；`.gitignore` 新增构建产物拦截规则。

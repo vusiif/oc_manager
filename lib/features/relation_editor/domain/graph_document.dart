@@ -3,8 +3,25 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../../../data/database/app_database.dart';
-import '../../relation/painters/relation_label_helper.dart';
+import 'relation_constants.dart';
 import 'viewport_state.dart';
+
+/// Workspace isolation mode separating the general character relationship
+/// graph (`relation`) from the dedicated family pedigree tree (`family`).
+enum GraphWorkspaceMode {
+  relation('relation', '关系工作台', '主画布'),
+  family('family', '家族谱系图', '主家谱');
+
+  final String canvasType;
+  final String workspaceTitle;
+  final String defaultCanvasName;
+
+  const GraphWorkspaceMode(
+    this.canvasType,
+    this.workspaceTitle,
+    this.defaultCanvasName,
+  );
+}
 
 /// Immutable node representation on a Relation Studio 2.0 canvas.
 ///
@@ -108,10 +125,18 @@ class GraphEdgeData {
     this.relationGroupId,
   });
 
-  bool get isFamilyEdge =>
-      relationGroupId != null &&
-      (familyRelationTypes.contains(relationType) ||
-          relationGroupId!.startsWith('family_'));
+  bool get isParentChildEdge =>
+      familyRelationTypes.contains(relationType) ||
+      (relationGroupId != null && relationGroupId!.startsWith('family_'));
+
+  bool get isSpouseEdge => spouseRelationTypes.contains(relationType);
+
+  bool get isGenderbendEdge => genderbendRelationTypes.contains(relationType);
+
+  bool get isPedigreeEdge =>
+      isParentChildEdge || isSpouseEdge || isGenderbendEdge;
+
+  bool get isFamilyEdge => isParentChildEdge;
 
   GraphEdgeData copyWith({
     int? fromCharacterId,
@@ -172,6 +197,7 @@ class GraphDocument {
   final bool isWorldLocked;
   final int canvasId;
   final String canvasName;
+  final GraphWorkspaceMode workspaceMode;
   final Map<int, GraphNodeData> nodes;
   final List<Character> allCharacters;
   final List<GraphEdgeData> allEdges;
@@ -187,6 +213,7 @@ class GraphDocument {
     required this.isWorldLocked,
     required this.canvasId,
     required this.canvasName,
+    this.workspaceMode = GraphWorkspaceMode.relation,
     required Map<int, GraphNodeData> nodes,
     required List<Character> allCharacters,
     required List<GraphEdgeData> allEdges,
@@ -209,14 +236,16 @@ class GraphDocument {
     String worldName = '',
     bool isWorldLocked = false,
     int canvasId = 0,
-    String canvasName = '主画布',
+    String? canvasName,
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
   }) {
     return GraphDocument(
       worldId: worldId,
       worldName: worldName,
       isWorldLocked: isWorldLocked,
       canvasId: canvasId,
-      canvasName: canvasName,
+      canvasName: canvasName ?? workspaceMode.defaultCanvasName,
+      workspaceMode: workspaceMode,
       nodes: const {},
       allCharacters: const [],
       allEdges: const [],
@@ -228,8 +257,20 @@ class GraphDocument {
       .where((c) => !nodes.containsKey(c.id))
       .toList(growable: false);
 
-  /// Edges whose both endpoints are currently placed on this canvas.
-  List<GraphEdgeData> get placedEdges => allEdges
+  /// Edges visible in the active [workspaceMode] across the world.
+  List<GraphEdgeData> get workspaceEdges {
+    switch (workspaceMode) {
+      case GraphWorkspaceMode.relation:
+        return allEdges
+            .where((e) => !e.isParentChildEdge)
+            .toList(growable: false);
+      case GraphWorkspaceMode.family:
+        return allEdges.where((e) => e.isPedigreeEdge).toList(growable: false);
+    }
+  }
+
+  /// Workspace-scoped edges whose both endpoints are currently placed on this canvas.
+  List<GraphEdgeData> get placedEdges => workspaceEdges
       .where(
         (e) =>
             nodes.containsKey(e.fromCharacterId) &&
@@ -252,6 +293,7 @@ class GraphDocument {
     bool? isWorldLocked,
     int? canvasId,
     String? canvasName,
+    GraphWorkspaceMode? workspaceMode,
     Map<int, GraphNodeData>? nodes,
     List<Character>? allCharacters,
     List<GraphEdgeData>? allEdges,
@@ -268,6 +310,7 @@ class GraphDocument {
       isWorldLocked: isWorldLocked ?? this.isWorldLocked,
       canvasId: canvasId ?? this.canvasId,
       canvasName: canvasName ?? this.canvasName,
+      workspaceMode: workspaceMode ?? this.workspaceMode,
       nodes: nodes ?? this.nodes,
       allCharacters: allCharacters ?? this.allCharacters,
       allEdges: allEdges ?? this.allEdges,

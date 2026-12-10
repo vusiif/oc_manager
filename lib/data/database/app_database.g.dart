@@ -8996,6 +8996,18 @@ class $GraphCanvasesTable extends GraphCanvases
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _canvasTypeMeta = const VerificationMeta(
+    'canvasType',
+  );
+  @override
+  late final GeneratedColumn<String> canvasType = GeneratedColumn<String>(
+    'canvas_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('relation'),
+  );
   static const VerificationMeta _descriptionMeta = const VerificationMeta(
     'description',
   );
@@ -9098,6 +9110,7 @@ class $GraphCanvasesTable extends GraphCanvases
     id,
     worldId,
     name,
+    canvasType,
     description,
     isDefault,
     viewportX,
@@ -9137,6 +9150,12 @@ class $GraphCanvasesTable extends GraphCanvases
       );
     } else if (isInserting) {
       context.missing(_nameMeta);
+    }
+    if (data.containsKey('canvas_type')) {
+      context.handle(
+        _canvasTypeMeta,
+        canvasType.isAcceptableOrUnknown(data['canvas_type']!, _canvasTypeMeta),
+      );
     }
     if (data.containsKey('description')) {
       context.handle(
@@ -9213,6 +9232,10 @@ class $GraphCanvasesTable extends GraphCanvases
         DriftSqlType.string,
         data['${effectivePrefix}name'],
       )!,
+      canvasType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}canvas_type'],
+      )!,
       description: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}description'],
@@ -9258,6 +9281,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
   final int id;
   final int worldId;
   final String name;
+  final String canvasType;
   final String? description;
   final bool isDefault;
   final double viewportX;
@@ -9270,6 +9294,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
     required this.id,
     required this.worldId,
     required this.name,
+    required this.canvasType,
     this.description,
     required this.isDefault,
     required this.viewportX,
@@ -9285,6 +9310,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
     map['id'] = Variable<int>(id);
     map['world_id'] = Variable<int>(worldId);
     map['name'] = Variable<String>(name);
+    map['canvas_type'] = Variable<String>(canvasType);
     if (!nullToAbsent || description != null) {
       map['description'] = Variable<String>(description);
     }
@@ -9305,6 +9331,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
       id: Value(id),
       worldId: Value(worldId),
       name: Value(name),
+      canvasType: Value(canvasType),
       description: description == null && nullToAbsent
           ? const Value.absent()
           : Value(description),
@@ -9329,6 +9356,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
       id: serializer.fromJson<int>(json['id']),
       worldId: serializer.fromJson<int>(json['worldId']),
       name: serializer.fromJson<String>(json['name']),
+      canvasType: serializer.fromJson<String>(json['canvasType']),
       description: serializer.fromJson<String?>(json['description']),
       isDefault: serializer.fromJson<bool>(json['isDefault']),
       viewportX: serializer.fromJson<double>(json['viewportX']),
@@ -9346,6 +9374,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
       'id': serializer.toJson<int>(id),
       'worldId': serializer.toJson<int>(worldId),
       'name': serializer.toJson<String>(name),
+      'canvasType': serializer.toJson<String>(canvasType),
       'description': serializer.toJson<String?>(description),
       'isDefault': serializer.toJson<bool>(isDefault),
       'viewportX': serializer.toJson<double>(viewportX),
@@ -9361,6 +9390,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
     int? id,
     int? worldId,
     String? name,
+    String? canvasType,
     Value<String?> description = const Value.absent(),
     bool? isDefault,
     double? viewportX,
@@ -9373,6 +9403,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
     id: id ?? this.id,
     worldId: worldId ?? this.worldId,
     name: name ?? this.name,
+    canvasType: canvasType ?? this.canvasType,
     description: description.present ? description.value : this.description,
     isDefault: isDefault ?? this.isDefault,
     viewportX: viewportX ?? this.viewportX,
@@ -9387,6 +9418,9 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
       id: data.id.present ? data.id.value : this.id,
       worldId: data.worldId.present ? data.worldId.value : this.worldId,
       name: data.name.present ? data.name.value : this.name,
+      canvasType: data.canvasType.present
+          ? data.canvasType.value
+          : this.canvasType,
       description: data.description.present
           ? data.description.value
           : this.description,
@@ -9408,6 +9442,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
           ..write('id: $id, ')
           ..write('worldId: $worldId, ')
           ..write('name: $name, ')
+          ..write('canvasType: $canvasType, ')
           ..write('description: $description, ')
           ..write('isDefault: $isDefault, ')
           ..write('viewportX: $viewportX, ')
@@ -9425,6 +9460,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
     id,
     worldId,
     name,
+    canvasType,
     description,
     isDefault,
     viewportX,
@@ -9441,6 +9477,7 @@ class GraphCanvas extends DataClass implements Insertable<GraphCanvas> {
           other.id == this.id &&
           other.worldId == this.worldId &&
           other.name == this.name &&
+          other.canvasType == this.canvasType &&
           other.description == this.description &&
           other.isDefault == this.isDefault &&
           other.viewportX == this.viewportX &&
@@ -9455,6 +9492,7 @@ class GraphCanvasesCompanion extends UpdateCompanion<GraphCanvas> {
   final Value<int> id;
   final Value<int> worldId;
   final Value<String> name;
+  final Value<String> canvasType;
   final Value<String?> description;
   final Value<bool> isDefault;
   final Value<double> viewportX;
@@ -9467,6 +9505,7 @@ class GraphCanvasesCompanion extends UpdateCompanion<GraphCanvas> {
     this.id = const Value.absent(),
     this.worldId = const Value.absent(),
     this.name = const Value.absent(),
+    this.canvasType = const Value.absent(),
     this.description = const Value.absent(),
     this.isDefault = const Value.absent(),
     this.viewportX = const Value.absent(),
@@ -9480,6 +9519,7 @@ class GraphCanvasesCompanion extends UpdateCompanion<GraphCanvas> {
     this.id = const Value.absent(),
     required int worldId,
     required String name,
+    this.canvasType = const Value.absent(),
     this.description = const Value.absent(),
     this.isDefault = const Value.absent(),
     this.viewportX = const Value.absent(),
@@ -9494,6 +9534,7 @@ class GraphCanvasesCompanion extends UpdateCompanion<GraphCanvas> {
     Expression<int>? id,
     Expression<int>? worldId,
     Expression<String>? name,
+    Expression<String>? canvasType,
     Expression<String>? description,
     Expression<bool>? isDefault,
     Expression<double>? viewportX,
@@ -9507,6 +9548,7 @@ class GraphCanvasesCompanion extends UpdateCompanion<GraphCanvas> {
       if (id != null) 'id': id,
       if (worldId != null) 'world_id': worldId,
       if (name != null) 'name': name,
+      if (canvasType != null) 'canvas_type': canvasType,
       if (description != null) 'description': description,
       if (isDefault != null) 'is_default': isDefault,
       if (viewportX != null) 'viewport_x': viewportX,
@@ -9522,6 +9564,7 @@ class GraphCanvasesCompanion extends UpdateCompanion<GraphCanvas> {
     Value<int>? id,
     Value<int>? worldId,
     Value<String>? name,
+    Value<String>? canvasType,
     Value<String?>? description,
     Value<bool>? isDefault,
     Value<double>? viewportX,
@@ -9535,6 +9578,7 @@ class GraphCanvasesCompanion extends UpdateCompanion<GraphCanvas> {
       id: id ?? this.id,
       worldId: worldId ?? this.worldId,
       name: name ?? this.name,
+      canvasType: canvasType ?? this.canvasType,
       description: description ?? this.description,
       isDefault: isDefault ?? this.isDefault,
       viewportX: viewportX ?? this.viewportX,
@@ -9557,6 +9601,9 @@ class GraphCanvasesCompanion extends UpdateCompanion<GraphCanvas> {
     }
     if (name.present) {
       map['name'] = Variable<String>(name.value);
+    }
+    if (canvasType.present) {
+      map['canvas_type'] = Variable<String>(canvasType.value);
     }
     if (description.present) {
       map['description'] = Variable<String>(description.value);
@@ -9591,6 +9638,7 @@ class GraphCanvasesCompanion extends UpdateCompanion<GraphCanvas> {
           ..write('id: $id, ')
           ..write('worldId: $worldId, ')
           ..write('name: $name, ')
+          ..write('canvasType: $canvasType, ')
           ..write('description: $description, ')
           ..write('isDefault: $isDefault, ')
           ..write('viewportX: $viewportX, ')
@@ -21304,6 +21352,7 @@ typedef $$GraphCanvasesTableCreateCompanionBuilder =
       Value<int> id,
       required int worldId,
       required String name,
+      Value<String> canvasType,
       Value<String?> description,
       Value<bool> isDefault,
       Value<double> viewportX,
@@ -21318,6 +21367,7 @@ typedef $$GraphCanvasesTableUpdateCompanionBuilder =
       Value<int> id,
       Value<int> worldId,
       Value<String> name,
+      Value<String> canvasType,
       Value<String?> description,
       Value<bool> isDefault,
       Value<double> viewportX,
@@ -21371,6 +21421,11 @@ class $$GraphCanvasesTableFilterComposer
 
   ColumnFilters<String> get name => $composableBuilder(
     column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get canvasType => $composableBuilder(
+    column: $table.canvasType,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -21457,6 +21512,11 @@ class $$GraphCanvasesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get canvasType => $composableBuilder(
+    column: $table.canvasType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get description => $composableBuilder(
     column: $table.description,
     builder: (column) => ColumnOrderings(column),
@@ -21535,6 +21595,11 @@ class $$GraphCanvasesTableAnnotationComposer
 
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get canvasType => $composableBuilder(
+    column: $table.canvasType,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get description => $composableBuilder(
     column: $table.description,
@@ -21619,6 +21684,7 @@ class $$GraphCanvasesTableTableManager
                 Value<int> id = const Value.absent(),
                 Value<int> worldId = const Value.absent(),
                 Value<String> name = const Value.absent(),
+                Value<String> canvasType = const Value.absent(),
                 Value<String?> description = const Value.absent(),
                 Value<bool> isDefault = const Value.absent(),
                 Value<double> viewportX = const Value.absent(),
@@ -21631,6 +21697,7 @@ class $$GraphCanvasesTableTableManager
                 id: id,
                 worldId: worldId,
                 name: name,
+                canvasType: canvasType,
                 description: description,
                 isDefault: isDefault,
                 viewportX: viewportX,
@@ -21645,6 +21712,7 @@ class $$GraphCanvasesTableTableManager
                 Value<int> id = const Value.absent(),
                 required int worldId,
                 required String name,
+                Value<String> canvasType = const Value.absent(),
                 Value<String?> description = const Value.absent(),
                 Value<bool> isDefault = const Value.absent(),
                 Value<double> viewportX = const Value.absent(),
@@ -21657,6 +21725,7 @@ class $$GraphCanvasesTableTableManager
                 id: id,
                 worldId: worldId,
                 name: name,
+                canvasType: canvasType,
                 description: description,
                 isDefault: isDefault,
                 viewportX: viewportX,

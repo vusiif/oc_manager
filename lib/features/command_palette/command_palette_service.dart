@@ -77,6 +77,18 @@ class CommandPaletteService {
         }),
       ),
       CommandPaletteItem(
+        id: 'cmd_open_family_tree',
+        title: '家族谱系图 (Family Tree)',
+        subtitle: '按代际排布家族父母、配偶与子女谱系',
+        category: CommandPaletteCategory.command,
+        icon: Icons.account_tree_rounded,
+        iconColor: const Color(0xFFF59E0B),
+        keywords: ['family', 'pedigree', 'tree', 'jiapu', 'puxi', 'qinzi'],
+        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
+          context.push('/world/${w.id}/family-tree');
+        }),
+      ),
+      CommandPaletteItem(
         id: 'cmd_open_lore',
         title: '世界观百科 (Encyclopedia)',
         subtitle: '地点、组织、种族、物品与规则设定库',

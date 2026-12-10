@@ -73,7 +73,7 @@ void main() {
         .getSingle();
     final newVersion = versionResult.data.values.first;
 
-    expect(newVersion, 16);
+    expect(newVersion, appDb.schemaVersion);
 
     // Verify tables exist
     final tablesResult = await appDb
@@ -151,7 +151,7 @@ void main() {
       final versionResult = await appDb
           .customSelect('PRAGMA user_version;')
           .getSingle();
-      expect(versionResult.data.values.first, 16);
+      expect(versionResult.data.values.first, appDb.schemaVersion);
 
       final worlds = await appDb.worldDao.getAllWorlds();
       expect(worlds.length, 1);
@@ -222,12 +222,12 @@ void main() {
       expect(dupBefore.first['cnt'], 2);
       await checkRaw.close();
 
-      // 2. Re-open with AppDatabase (v16) to trigger v15 -> v16 migration
+      // 2. Re-open with AppDatabase to trigger migration through latest schemaVersion
       final migratedDb = AppDatabase.forTesting(NativeDatabase(dbFile));
       final versionRow = await migratedDb
           .customSelect('PRAGMA user_version;')
           .getSingle();
-      expect(versionRow.data.values.first, 16);
+      expect(versionRow.data.values.first, migratedDb.schemaVersion);
 
       // Verify duplicates were collapsed keeping newest coordinates (99, 88)
       final layouts = await migratedDb.select(migratedDb.graphLayouts).get();
@@ -271,6 +271,68 @@ void main() {
           .get();
       final planText = planRows.map((r) => r.data.values.join(' ')).join('\n');
       expect(planText, contains('idx_characters_world_id'));
+
+      await migratedDb.close();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
+    'v16 to v17 migration adds graph_canvases.canvas_type defaulting to relation and isolates family canvases',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('v16_to_v17_');
+      final dbFile = File('${tempDir.path}/v16.db');
+
+      final seedDb = AppDatabase.forTesting(NativeDatabase(dbFile));
+      final worldId = await seedDb
+          .into(seedDb.worlds)
+          .insert(WorldsCompanion.insert(name: '双图分离迁移世界'));
+      final relationCanvasId = await seedDb
+          .into(seedDb.graphCanvases)
+          .insert(
+            GraphCanvasesCompanion.insert(
+              worldId: worldId,
+              name: '旧版关系画布',
+              isDefault: const Value(true),
+            ),
+          );
+      // Simulate pre-v17 graph_canvases table without canvas_type column.
+      await seedDb.customStatement(
+        'ALTER TABLE graph_canvases DROP COLUMN canvas_type;',
+      );
+      await seedDb.customStatement('PRAGMA user_version = 16;');
+      await seedDb.close();
+
+      final migratedDb = AppDatabase.forTesting(NativeDatabase(dbFile));
+      final versionRow = await migratedDb
+          .customSelect('PRAGMA user_version;')
+          .getSingle();
+      expect(versionRow.data.values.first, migratedDb.schemaVersion);
+
+      final relationCanvases = await migratedDb.canvasDao.getCanvasesByWorld(
+        worldId,
+        canvasType: 'relation',
+      );
+      expect(relationCanvases.length, 1);
+      expect(relationCanvases.single.id, relationCanvasId);
+      expect(relationCanvases.single.canvasType, 'relation');
+
+      final familyCanvas = await migratedDb.canvasDao.ensureDefaultCanvas(
+        worldId,
+        canvasType: 'family',
+      );
+      expect(familyCanvas.canvasType, 'family');
+      expect(familyCanvas.name, '主家谱');
+      expect(familyCanvas.isDefault, isTrue);
+
+      // Default relation canvas remains intact and isolated.
+      final relDefault = await migratedDb.canvasDao.getDefaultCanvas(
+        worldId,
+        canvasType: 'relation',
+      );
+      expect(relDefault?.id, relationCanvasId);
 
       await migratedDb.close();
       if (await tempDir.exists()) {

@@ -25,6 +25,8 @@ enum HitTargetKind {
 class HitTestCandidate {
   final HitTargetKind kind;
   final int? nodeId;
+  final String? nodeKey;
+  final bool isAliasNode;
   final PortSide? portSide;
   final int? relationId;
   final String? familyGroupKey;
@@ -35,6 +37,8 @@ class HitTestCandidate {
   const HitTestCandidate({
     required this.kind,
     this.nodeId,
+    this.nodeKey,
+    this.isAliasNode = false,
     this.portSide,
     this.relationId,
     this.familyGroupKey,
@@ -61,11 +65,13 @@ class SceneHitTester {
     final pathTol = pathTolerancePx / safeScale;
     final candidates = <HitTestCandidate>[];
 
-    // 1. Visible node connection ports (reverse z-order)
+    // 1. Visible node connection ports (reverse z-order; primary nodes only)
     if (portVisibleNodeIds.isNotEmpty) {
       for (int i = geometry.orderedNodes.length - 1; i >= 0; i--) {
         final node = geometry.orderedNodes[i];
-        if (!portVisibleNodeIds.contains(node.characterId)) continue;
+        if (node.isAlias || !portVisibleNodeIds.contains(node.characterId)) {
+          continue;
+        }
         for (final port in node.ports.values) {
           final dist = (worldPos - port.position).distance;
           if (dist <= portTol) {
@@ -73,6 +79,7 @@ class SceneHitTester {
               HitTestCandidate(
                 kind: HitTargetKind.nodePort,
                 nodeId: node.characterId,
+                nodeKey: node.nodeKey,
                 portSide: port.side,
                 distanceWorld: dist,
                 stableOrderKey: node.characterId * 10 + port.side.index,
@@ -91,6 +98,8 @@ class SceneHitTester {
           HitTestCandidate(
             kind: HitTargetKind.node,
             nodeId: node.characterId,
+            nodeKey: node.nodeKey,
+            isAliasNode: node.isAlias,
             distanceWorld: (worldPos - node.center).distance,
             stableOrderKey: -node.zOrder,
           ),
@@ -98,9 +107,11 @@ class SceneHitTester {
       }
     }
 
-    // 3. Edge labels & visible curved edge paths
+    // 3. Edge labels & visible curved/orthogonal edge paths
     for (final edge in geometry.edges) {
-      if (!edge.labelHiddenByCrowding && edge.labelBounds.contains(worldPos)) {
+      if (!edge.labelHiddenByCrowding &&
+          !edge.suppressDefaultBadge &&
+          edge.labelBounds.contains(worldPos)) {
         candidates.add(
           HitTestCandidate(
             kind: HitTargetKind.edgeLabel,

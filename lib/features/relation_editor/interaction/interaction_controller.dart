@@ -30,6 +30,8 @@ class InteractionController {
     Map<int, Offset> nextPositions,
   )?
   onMoveNodesCommit;
+  final Future<void> Function(Map<String, Offset> updatedAliasPositions)?
+  onMoveAliasesCommit;
   final void Function(int fromCharacterId, int toCharacterId)?
   onConnectionCompleted;
   final void Function(
@@ -48,10 +50,13 @@ class InteractionController {
   Offset? _downScreenPos;
   Offset? _lastScreenPos;
   int? _pressedNodeId;
+  String? _pressedAliasKey;
   DateTime? _lastTapAt;
   int? _lastTappedNodeId;
   Offset? _lastTapScreenPos;
   final Map<int, Offset> _dragOriginPositions = {};
+  final Map<String, Offset> _dragOriginAliasPositions = {};
+  final Map<String, Offset> _frozenAliasPositions = {};
   Offset? _boxSelectOriginWorld;
   Offset? _pinchLastMidpoint;
   double? _pinchLastDistance;
@@ -63,13 +68,18 @@ class InteractionController {
   SceneGeometry? _cachedGeometry;
   GraphDocument? _cachedDoc;
   Map<int, Offset>? _cachedOverrides;
+  Map<String, Offset>? _cachedAliasPositions;
+  Map<String, Offset>? _cachedTransientAliasOverrides;
   Set<int>? _cachedSelectedNodes;
   EditorNodeViewMode? _cachedViewMode;
+  bool? _cachedEnableAliases;
+  Set<int>? _cachedForcedAliasIds;
 
   InteractionController({
     required this.renderNotifier,
     required this.viewportController,
     this.onMoveNodesCommit,
+    this.onMoveAliasesCommit,
     this.onConnectionCompleted,
     this.onEdgeDisambiguationRequested,
     this.onNodeDoubleTapped,
@@ -87,36 +97,81 @@ class InteractionController {
     if (_cachedGeometry != null &&
         identical(_cachedDoc, state.document) &&
         mapEquals(_cachedOverrides, state.transient.nodePositionOverrides) &&
+        mapEquals(_cachedAliasPositions, state.session.aliasPositions) &&
+        mapEquals(
+          _cachedTransientAliasOverrides,
+          state.transient.aliasPositionOverrides,
+        ) &&
         setEquals(_cachedSelectedNodes, state.session.selectedNodeIds) &&
-        _cachedViewMode == state.session.nodeViewMode) {
+        _cachedViewMode == state.session.nodeViewMode &&
+        _cachedEnableAliases == state.session.enablePedigreeAliases &&
+        setEquals(
+          _cachedForcedAliasIds,
+          state.session.forcedAliasCharacterIds,
+        )) {
       return _cachedGeometry!;
     }
 
     if (_cachedBaseGeometry == null ||
         !identical(_cachedDoc, state.document) ||
+        !mapEquals(_cachedAliasPositions, state.session.aliasPositions) ||
         !setEquals(_cachedSelectedNodes, state.session.selectedNodeIds) ||
-        _cachedViewMode != state.session.nodeViewMode) {
+        _cachedViewMode != state.session.nodeViewMode ||
+        _cachedEnableAliases != state.session.enablePedigreeAliases ||
+        !setEquals(
+          _cachedForcedAliasIds,
+          state.session.forcedAliasCharacterIds,
+        )) {
       _cachedBaseGeometry = SceneGeometryBuilder.build(
         document: state.document,
         selectedNodeIds: state.session.selectedNodeIds,
         nodeViewMode: state.session.nodeViewMode,
+        enablePedigreeAliases: state.session.enablePedigreeAliases,
+        forcedAliasCharacterIds: state.session.forcedAliasCharacterIds,
+        aliasPositions: state.session.aliasPositions,
       );
     }
 
-    final built = state.transient.nodePositionOverrides.isEmpty
-        ? _cachedBaseGeometry!
-        : SceneGeometryBuilder.updateMovedNodes(
-            base: _cachedBaseGeometry!,
-            document: state.document,
-            positionOverrides: state.transient.nodePositionOverrides,
-            selectedNodeIds: state.session.selectedNodeIds,
-            nodeViewMode: state.session.nodeViewMode,
-          );
+    final overrides = state.transient.nodePositionOverrides;
+    final aliasOverrides = state.transient.aliasPositionOverrides;
+    final effectiveAliases = aliasOverrides.isEmpty
+        ? state.session.aliasPositions
+        : <String, Offset>{...state.session.aliasPositions, ...aliasOverrides};
+
+    final SceneGeometry built;
+    if (overrides.isEmpty && aliasOverrides.isEmpty) {
+      built = _cachedBaseGeometry!;
+    } else if (overrides.isEmpty) {
+      built = SceneGeometryBuilder.build(
+        document: state.document,
+        selectedNodeIds: state.session.selectedNodeIds,
+        nodeViewMode: state.session.nodeViewMode,
+        enablePedigreeAliases: state.session.enablePedigreeAliases,
+        forcedAliasCharacterIds: state.session.forcedAliasCharacterIds,
+        aliasPositions: effectiveAliases,
+      );
+    } else {
+      built = SceneGeometryBuilder.updateMovedNodes(
+        base: _cachedBaseGeometry!,
+        document: state.document,
+        positionOverrides: overrides,
+        selectedNodeIds: state.session.selectedNodeIds,
+        nodeViewMode: state.session.nodeViewMode,
+        enablePedigreeAliases: state.session.enablePedigreeAliases,
+        forcedAliasCharacterIds: state.session.forcedAliasCharacterIds,
+        aliasPositions: effectiveAliases,
+      );
+    }
+
     _cachedGeometry = built;
     _cachedDoc = state.document;
-    _cachedOverrides = state.transient.nodePositionOverrides;
+    _cachedOverrides = overrides;
+    _cachedAliasPositions = state.session.aliasPositions;
+    _cachedTransientAliasOverrides = aliasOverrides;
     _cachedSelectedNodes = state.session.selectedNodeIds;
     _cachedViewMode = state.session.nodeViewMode;
+    _cachedEnableAliases = state.session.enablePedigreeAliases;
+    _cachedForcedAliasIds = state.session.forcedAliasCharacterIds;
     return built;
   }
 
@@ -277,6 +332,7 @@ class InteractionController {
     _downScreenPos = event.localPosition;
     _lastScreenPos = event.localPosition;
     _pressedNodeId = null;
+    _pressedAliasKey = null;
 
     final current = renderNotifier.value;
     final isMiddleMouse = (event.buttons & kMiddleMouseButton) != 0;
@@ -353,6 +409,9 @@ class InteractionController {
     }
 
     _pressedNodeId = nodeHit?.nodeId;
+    _pressedAliasKey = (nodeHit != null && nodeHit.isAliasNode)
+        ? nodeHit.nodeKey
+        : null;
     renderNotifier.value = current.copyWith(
       transient: current.transient.copyWith(
         kind: EditorInteractionKind.pressed,
@@ -451,6 +510,7 @@ class InteractionController {
     }
     _downScreenPos = null;
     _pressedNodeId = null;
+    _pressedAliasKey = null;
   }
 
   void onPointerCancel(PointerCancelEvent event) {
@@ -479,7 +539,10 @@ class InteractionController {
     _downScreenPos = null;
     _lastScreenPos = null;
     _pressedNodeId = null;
+    _pressedAliasKey = null;
     _dragOriginPositions.clear();
+    _dragOriginAliasPositions.clear();
+    _frozenAliasPositions.clear();
     _boxSelectOriginWorld = null;
     _pinchLastMidpoint = null;
     _pinchLastDistance = null;
@@ -570,6 +633,45 @@ class InteractionController {
         cancelActiveInteraction();
         return;
       }
+
+      if (_pressedAliasKey != null) {
+        final aliasGeo = getSceneGeometry().nodesByKey[_pressedAliasKey!];
+        if (aliasGeo == null) {
+          cancelActiveInteraction();
+          return;
+        }
+        _dragOriginPositions.clear();
+        _dragOriginAliasPositions.clear();
+        _frozenAliasPositions.clear();
+        _dragOriginAliasPositions[_pressedAliasKey!] = aliasGeo.center;
+
+        final worldDelta = current.viewport.screenDeltaToWorldDelta(
+          localPosition - downPos,
+        );
+        final aliasOverrides = {
+          _pressedAliasKey!: aliasGeo.center + worldDelta,
+        };
+        final nodeId = _pressedNodeId!;
+        final alreadySelected = current.session.selectedNodeIds.contains(
+          nodeId,
+        );
+
+        renderNotifier.value = current.copyWith(
+          session: alreadySelected
+              ? current.session
+              : current.session.copyWith(
+                  selectedNodeIds: {nodeId},
+                  selectedEdgeIds: const {},
+                  clearSelectedFamilyGroup: true,
+                ),
+          transient: InteractionTransientState(
+            kind: EditorInteractionKind.draggingNodes,
+            aliasPositionOverrides: aliasOverrides,
+          ),
+        );
+        return;
+      }
+
       final nodeId = _pressedNodeId!;
       final alreadySelected = current.session.selectedNodeIds.contains(nodeId);
       final movingIds = alreadySelected
@@ -577,6 +679,8 @@ class InteractionController {
           : {nodeId};
 
       _dragOriginPositions.clear();
+      _dragOriginAliasPositions.clear();
+      _frozenAliasPositions.clear();
       for (final id in movingIds) {
         final node = current.document.nodes[id];
         if (node != null) {
@@ -586,6 +690,14 @@ class InteractionController {
       if (_dragOriginPositions.isEmpty) {
         cancelActiveInteraction();
         return;
+      }
+
+      // Freeze every visible unpinned alias at its current world coordinate so
+      // moving an anchor primary node never pulls alias nodes along.
+      for (final aliasGeo in getSceneGeometry().aliasNodes) {
+        if (!current.session.aliasPositions.containsKey(aliasGeo.nodeKey)) {
+          _frozenAliasPositions[aliasGeo.nodeKey] = aliasGeo.center;
+        }
       }
 
       final worldDelta = current.viewport.screenDeltaToWorldDelta(
@@ -607,6 +719,7 @@ class InteractionController {
         transient: InteractionTransientState(
           kind: EditorInteractionKind.draggingNodes,
           nodePositionOverrides: overrides,
+          aliasPositionOverrides: _frozenAliasPositions,
         ),
       );
       return;
@@ -625,7 +738,10 @@ class InteractionController {
 
   void _handleDraggingNodesMove(Offset localPosition) {
     final downPos = _downScreenPos;
-    if (downPos == null || _dragOriginPositions.isEmpty) return;
+    if (downPos == null ||
+        (_dragOriginPositions.isEmpty && _dragOriginAliasPositions.isEmpty)) {
+      return;
+    }
     final current = renderNotifier.value;
     final worldDelta = current.viewport.screenDeltaToWorldDelta(
       localPosition - downPos,
@@ -634,8 +750,16 @@ class InteractionController {
       for (final entry in _dragOriginPositions.entries)
         entry.key: entry.value + worldDelta,
     };
+    final aliasOverrides = <String, Offset>{
+      ..._frozenAliasPositions,
+      for (final entry in _dragOriginAliasPositions.entries)
+        entry.key: entry.value + worldDelta,
+    };
     renderNotifier.value = current.copyWith(
-      transient: current.transient.copyWith(nodePositionOverrides: overrides),
+      transient: current.transient.copyWith(
+        nodePositionOverrides: overrides,
+        aliasPositionOverrides: aliasOverrides,
+      ),
     );
   }
 
@@ -845,18 +969,36 @@ class InteractionController {
     final current = renderNotifier.value;
     final previous = Map<int, Offset>.from(_dragOriginPositions);
     final next = Map<int, Offset>.from(current.transient.nodePositionOverrides);
+    final nextAliases = Map<String, Offset>.from(
+      current.transient.aliasPositionOverrides,
+    );
     _dragOriginPositions.clear();
+    _dragOriginAliasPositions.clear();
+    _frozenAliasPositions.clear();
 
-    if (onMoveNodesCommit == null || next.isEmpty) {
+    if (next.isEmpty && nextAliases.isEmpty) {
       renderNotifier.value = current.copyWith(
         transient: InteractionTransientState.idle,
       );
       return;
     }
 
+    if (next.isEmpty || onMoveNodesCommit == null) {
+      renderNotifier.value = current.copyWith(
+        transient: InteractionTransientState.idle,
+      );
+      if (nextAliases.isNotEmpty && onMoveAliasesCommit != null) {
+        unawaited(onMoveAliasesCommit!(nextAliases));
+      }
+      return;
+    }
+
     renderNotifier.value = current.copyWith(
       transient: current.transient.copyWith(kind: EditorInteractionKind.idle),
     );
+    if (nextAliases.isNotEmpty && onMoveAliasesCommit != null) {
+      unawaited(onMoveAliasesCommit!(nextAliases));
+    }
     unawaited(onMoveNodesCommit!(previous, next));
   }
 

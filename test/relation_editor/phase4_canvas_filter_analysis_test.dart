@@ -3,7 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/services/world_lock_guard.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/relation/relation_advanced_analysis.dart';
+import 'package:oc_manager/features/relation_editor/analysis/relation_advanced_analysis.dart';
 import 'package:oc_manager/features/relation_editor/application/graph_repository.dart';
 import 'package:oc_manager/features/relation_editor/application/relation_editor_controller.dart';
 import 'package:oc_manager/features/relation_editor/domain/editor_state.dart';
@@ -25,15 +25,19 @@ class _FailingWriteRepository implements GraphRepository {
     required int worldId,
     int? canvasId,
     bool ensureDefaultCanvasIfUnlocked = false,
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
   }) => inner.loadDocument(
     worldId: worldId,
     canvasId: canvasId,
     ensureDefaultCanvasIfUnlocked: ensureDefaultCanvasIfUnlocked,
+    workspaceMode: workspaceMode,
   );
 
   @override
-  Future<List<GraphCanvas>> listCanvases(int worldId) =>
-      inner.listCanvases(worldId);
+  Future<List<GraphCanvas>> listCanvases(
+    int worldId, {
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
+  }) => inner.listCanvases(worldId, workspaceMode: workspaceMode);
 
   @override
   Stream<void> watchExternalChanges(int worldId) =>
@@ -100,6 +104,7 @@ class _FailingWriteRepository implements GraphRepository {
     required bool isBidirectional,
     String? note,
     String? relationGroupId,
+    bool allowSelfLoop = false,
   }) => inner.createRelation(
     worldId: worldId,
     fromCharacterId: fromCharacterId,
@@ -108,19 +113,30 @@ class _FailingWriteRepository implements GraphRepository {
     isBidirectional: isBidirectional,
     note: note,
     relationGroupId: relationGroupId,
+    allowSelfLoop: allowSelfLoop,
   );
 
   @override
   Future<void> restoreRelations({
     required int worldId,
     required List<GraphEdgeData> relations,
-  }) => inner.restoreRelations(worldId: worldId, relations: relations);
+    bool allowSelfLoop = false,
+  }) => inner.restoreRelations(
+    worldId: worldId,
+    relations: relations,
+    allowSelfLoop: allowSelfLoop,
+  );
 
   @override
   Future<void> updateRelation({
     required int worldId,
     required GraphEdgeData relation,
-  }) => inner.updateRelation(worldId: worldId, relation: relation);
+    bool allowSelfLoop = false,
+  }) => inner.updateRelation(
+    worldId: worldId,
+    relation: relation,
+    allowSelfLoop: allowSelfLoop,
+  );
 
   @override
   Future<void> deleteRelations({
@@ -129,18 +145,35 @@ class _FailingWriteRepository implements GraphRepository {
   }) => inner.deleteRelations(worldId: worldId, relationIds: relationIds);
 
   @override
+  Future<Character> createCharacter({
+    required int worldId,
+    required String name,
+    required String gender,
+    String? avatarPath,
+    int status = 0,
+  }) => inner.createCharacter(
+    worldId: worldId,
+    name: name,
+    gender: gender,
+    avatarPath: avatarPath,
+    status: status,
+  );
+
+  @override
   Future<List<GraphEdgeData>> createFamilyGroup({
     required int worldId,
     required List<int> parentIds,
     required List<int> childIds,
     String relationType = '亲子',
     String? note,
+    bool allowSelfLoop = false,
   }) => inner.createFamilyGroup(
     worldId: worldId,
     parentIds: parentIds,
     childIds: childIds,
     relationType: relationType,
     note: note,
+    allowSelfLoop: allowSelfLoop,
   );
 
   @override
@@ -148,10 +181,12 @@ class _FailingWriteRepository implements GraphRepository {
     required int worldId,
     required String name,
     String? description,
+    GraphWorkspaceMode workspaceMode = GraphWorkspaceMode.relation,
   }) => inner.createCanvas(
     worldId: worldId,
     name: name,
     description: description,
+    workspaceMode: workspaceMode,
   );
 
   @override
@@ -405,6 +440,12 @@ void main() {
       'shortest path analysis highlights edges & nodes and clears cleanly',
       () async {
         await controller.initialize(worldId: ids.worldId);
+        await controller.createRelation(
+          fromCharacterId: ids.charB,
+          toCharacterId: ids.charE,
+          relationType: '师徒',
+          isBidirectional: false,
+        );
         final pathResult = RelationPathFinder.findShortestPath(
           startId: ids.charA,
           targetId: ids.charE,

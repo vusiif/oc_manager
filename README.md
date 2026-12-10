@@ -5,15 +5,15 @@
   <img src="https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white&style=flat-square" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white&style=flat-square" alt="Dart" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-4CAF50?style=flat-square" alt="Platform" />
-  <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v16-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Tests-365%2F365%20Passed-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v17-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
+  <img src="https://img.shields.io/badge/Tests-325%2F325%20Passed-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(Atomic%20%26%20Isolation)-orange?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
 </p>
 
 **OC Manager** 是一款专为小说创作者、漫画家、跑团（TRPG）玩家及二创爱好者打造的**本地优先、隐私安全、高颜值**的角色人设（Original Character）与世界观设定管理工作台。
 
-界面深度参考 **AppFlowy** 式现代桌面三栏信息架构（移动端自适应抽屉），人物卡片汲取 **Milanote** 视觉展示语言，关系图谱对齐 **Obsidian Canvas** 交互体验，结合 **Notion** 多维矩阵与出版级设定集编译引擎，采用 **SQLite + Drift (Schema v16)** 强类型数据库保障数据底座的绝对安全。
+界面深度参考 **AppFlowy** 式现代桌面三栏信息架构（移动端自适应抽屉），人物卡片汲取 **Milanote** 视觉展示语言，关系图谱对齐 **Obsidian Canvas** 交互体验，结合 **Notion** 多维矩阵与出版级设定集编译引擎，采用 **SQLite + Drift (Schema v17)** 强类型数据库保障数据底座的绝对安全。
 
 ---
 
@@ -38,19 +38,22 @@
   - 内置 4 套高保真视觉排版主题（**现代杂志 / 古典传奇 / 赛博霓虹 / 绝密档案**），智能聚合档案、六维雷达、生平轨迹与画廊切片；
   - 支持 **1x / 2x / 3x** 级无损高清 PNG 海报一键导出并支持打开目录定位。
 
-### 3. 可视化人物关系与家谱工作台 (Relation Studio 2.0)
-- **纯 Dart Canvas 单画布引擎 (`/world/:worldId/graph`)**：
+### 3. 可视化人物关系图与家族谱系图工作台 (Relation Studio 2.0)
+- **双图独立工作台 (`/world/:worldId/graph` & `/world/:worldId/family-tree`)**：
+  - 共享底层 `Relations` 关系真源并由 `GraphCanvases.canvasType`（`relation` / `family`，Schema v17）隔离双图多命名画布、坐标与视口状态，支持顶部一键互跳；
+  - **人物关系图 (`/graph`)**：聚焦社交/情感/阵营羁绊网络（自动屏蔽亲子连线保持画面清爽），支持环形/分层/网格布局预览、最短人脉寻径与单步撤销；
+  - **家族谱系图 (`/family-tree`)**：聚焦父母、配偶（双线婚姻连线）与子女正交干支线谱系，首次进入自动按代际拓扑分层排布涉亲角色，支持“一键代际整理”及选中角色快捷添加父母/配偶/子女；
+- **纯 Dart Canvas 单画布引擎**：
   - 统一世界坐标与视口缩放变换，全面支持负坐标节点、鼠标滚轮以光标为中心缩放、双指捏合与高刷新率拖动预览，拖拽与平移不触发 Widget 树重建；
   - 配备自适应三栏响应式桌面布局（`< 720px` 自动切换为移动端 `Drawer` 人物资源库 + `BottomSheet` 检查器）、可折叠导览小地图、缩放控制条与全屏画布模式；
 - **多形态卡片与统一几何路由 (`SceneGeometry`)**：
   - 支持 **标准头像卡片**（异步 `ui.Image` LRU 缓存 + 状态点）、**紧凑模式** 与 **家谱视图** 三种展示形态，及按缩放比例切换的细节层次（LOD）与视口裁剪；
   - 同对人物多重关系自动分流走弧线（lane）并智能防遮挡避让标签，重叠连线支持点击消歧菜单；
-  - **家谱正交干支线树**：单亲/双亲到多子女自动计算正交干支路由，干线命中整组、分支命中单个子女关系；
+  - **家谱正交干支线树**：单亲/双亲到多子女自动多走廊避让防穿卡、父母锚环 + 菱形汇合点 + 方向微标（`↓/↑/→/←`），干线命中整组、分支命中单个子女关系；
 - **命令化编辑、分析与统一场景导出**：
   - 支持端口拖出吸附连线、连线模式两端点选、框选多节点及六向对齐/分布、单步撤销/重做（`Ctrl+Z` / `Ctrl+Y`）与世界观只读锁定守卫；
-  - 支持多命名画布全生命周期与分画布筛选条件（分组/关系类型/状态）持久化、环形/分层/网格自动布局实时预览与单步撤销、BFS 最短关系寻径与画布高亮；
-  - **PNG / SVG 统一场景导出**：共享画布几何路由导出 PNG 与 W3C SVG（支持负坐标 `viewBox`、全部/当前筛选范围、透明/纯色背景切换与超大图像素预算自动降采样）；
-  - > **兼容提示**：正式入口已切换至 Relation Studio 2.0；若需临时对照旧版布局，可通过 `/world/:worldId/graph-legacy` 打开只读回退预览（在旧版查看包含负坐标的画布时视口偏移可能与新版不同）。建议在大规模调整画布前通过“项目备份”保留快照。
+  - 支持分类型多命名画布与分画布筛选条件（分组/关系类型/状态）持久化，以及 **PNG / SVG** 统一场景导出（支持负坐标 `viewBox`、全部/当前筛选范围、透明/纯色背景切换与超大图像素预算自动降采样）；
+  - > **兼容提示**：正式入口 `/world/:worldId/graph` 已切换至 Relation Studio 2.0，无损读取历史遗留无 `canvasId` 布局、命名画布与筛选配置（`/world/:worldId/family-tree` 独立承接家族谱系）。建议在大规模重构画布前通过“项目备份”保留快照。
 
 ### 4. 纪元编年史与生平时间轴 (World Chronicle & Timeline)
 - **世界观全景编年史大厅 (`ChroniclePage`)**：
@@ -165,7 +168,7 @@
 | :--- | :--- | :--- |
 | **UI 框架** | Flutter 3.x (Stable) | 深度适配 Windows 桌面端，兼顾 Android |
 | **状态管理** | Flutter Riverpod 2.6+ | 声明式响应流与全局依赖解耦 |
-| **数据持久化** | Drift 2.22+ & SQLite3 | 强类型 ORM，支持异步事务、DAO 模块化、高频外键索引与安全迁移 (Schema v16) |
+| **数据持久化** | Drift 2.22+ & SQLite3 | 强类型 ORM，支持异步事务、DAO 模块化、高频外键索引与安全迁移 (Schema v17) |
 | **路由导航** | GoRouter 14.8+ | 声明式路由（支持深链直达人物详情、编年史等） |
 | **文件归档与互通** | Archive 4.5+ | 纯 Dart 实现的无损 ZIP 压缩与解压引擎（零 C++ 依赖风险） |
 | **系统交互** | FilePicker & ImagePicker | 跨平台文件导出、数据库备份与立绘安全沙盒存储 |
@@ -190,14 +193,14 @@ lib/
 │   ├── storage/                 # 本地资产沙盒与防越界管理 (ImageStorageService)
 │   ├── theme/                   # 全局浅色/深色主题与字体链配置 (AppTheme)
 │   └── util/                    # 调色盘提取器 (PaletteExtractor)、维基链接解析 (WikiLinkParser)
-├── data/database/               # 数据持久层 (Drift Schema v16)
+├── data/database/               # 数据持久层 (Drift Schema v17)
 │   ├── app_database.dart        # Drift SQLite 核心实例与迁移逻辑
 │   ├── daos/                    # 业务数据访问对象 (Character, World, Group, Relation, Timeline, etc.)
 │   └── tables/                  # 数据库表结构定义
 ├── features/                    # 业务功能模块
 │   ├── character/               # 人物详情、小传维基双链、画廊切片、雷达图卡片、海报导出
 │   ├── main_shell.dart          # 桌面三栏工作台架构、动效侧边栏与动态面包屑
-│   ├── relation/                # 关系图谱画布、外框几何算法 (GraphGeometry)、PNG 导出
+│   ├── relation_editor/         # 关系图谱与家族谱系双图 Canvas 工作台 (SceneGeometry, FamilyPedigreeLayout)
 │   ├── settings/                # 主题偏好、SQLite 在线备份、恢复与数据分享包导入
 │   ├── sidebar/                 # 树状层级导航与跨世界观防穿透拖拽 (TreeSidebar)
 │   ├── tag/                     # 标签管理与颜色选择器
@@ -233,7 +236,7 @@ dart run build_runner build --delete-conflicting-outputs
 # 4. 运行静态代码检查（保证 0 issues）
 flutter analyze
 
-# 5. 运行完整自动化测试套件（全量 365 项全部通过）
+# 5. 运行完整自动化测试套件（全量 325 项全部通过）
 flutter test
 
 # 6. 本地 Windows 桌面端调试运行
@@ -263,17 +266,15 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 
 ---
 
-## 🧪 自动化测试验证 (365 项全绿)
+## 🧪 自动化测试验证 (325 项全绿)
 
 项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据：
 
-- **`test/relation_editor/` (55 项专项测试)**：**Relation Studio 2.0 全链路套件**，覆盖视口与负坐标往返、纯 Canvas 零重建交互、事务化 `CommandEngine` 与失败回滚、统一 `SceneGeometry` 多边/家谱干支线路由及精确曲线命中、响应式三栏与移动端布局、多画布生命周期与 `filterConfig` 持久化、自动布局预览/单步撤销与最短路径、PNG/SVG 统一场景导出、100/500/1000 节点规模压测以及磁盘 SQLite 文件多轮升级往返验证；
+- **`test/relation_editor/` (64 项专项测试)**：**Relation Studio 2.0 双图工作台全链路套件**，覆盖关系图/家族谱系双图工作区过滤与画布隔离、`FamilyPedigreeLayoutEngine` 代际拓扑排版与相对防重定位、视口与负坐标往返、纯 Canvas 零重建交互、事务化 `CommandEngine` 与失败回滚、统一 `SceneGeometry` 多边/防穿卡家谱干支线/双线配偶条及精确曲线命中、响应式三栏与移动端布局、多画布生命周期与 `filterConfig` 持久化、自动布局预览/单步撤销与最短路径、PNG/SVG 统一场景导出、100/500/1000 节点规模压测以及磁盘 SQLite 文件多轮升级往返验证；
 
 - **`test/consistency_timeline_age_test.dart`**：**时间与年龄一致性检查 (CONSIST-002)**，验证 `TimelineDateParser` 正负数与公元前/BCE/星历解析、模糊词条（太古/未知）安全避让不误断言、生卒年时序矛盾诊断、出生前事件与逝世后事件时序交叉验证（放行先祖开天与追思追封纪念类事件）、存活人设状态与死亡事件记录矛盾、以及凡人极端寿命提示；
 - **`test/consistency_rule_engine_test.dart`**：**设定一致性规则引擎基础 (CONSIST-001)**，验证 `ConsistencyRule` 抽象规则契约、`ConsistencyRuleRegistry` 规则注册与动态启停过滤、纯内存 `ConsistencyContext` 零依赖评估、修复建议与依据数据生成、以及 `checkCharacter` 单角色精准定向诊断；
-- **`test/graph_navigation_export_test.dart`**：**关系图全局导览与矢量导出 (GRAPH-005)**，验证纯 Dart W3C SVG 矢量图谱渲染、XML 转义防注入、单线与多重贝塞尔弧线、有向箭头与双向线断言、性别图形与已故状态颜色渲染、小地图折叠展开状态切换、以及单击/拖动坐标映射到视口中心平移逻辑；
-- **`test/graph_history_test.dart`**：**关系图撤销与重做 (GRAPH-002)**，验证单节点移动坐标回滚与重做、自动排版全量节点批量恢复、画布放置/移回双向栈还原、关系增删改与家谱亲子创建逆向事务回溯、历史栈上限修剪、切画布/切世界观历史安全隔离、以及顶部工具栏 Undo/Redo 按钮动态响应断言；
-- **`test/graph_canvas_test.dart`**：**关系图多命名画布管理 (GRAPH-001)**，验证默认画布自动创建、无 `canvasId` 历史数据迁移归并、画布间节点独立隔离排版、视口平移缩放与过滤状态持久化、画布克隆完整复制、级联删除保护不伤及角色与关系实体、默认画布动态推举与选择器组件树断言；
+- **`test/graph_canvas_test.dart`**：**关系图多命名画布管理 (GRAPH-001)**，验证默认画布自动创建、无 `canvasId` 历史数据迁移归并、画布间节点独立隔离排版、视口平移缩放与过滤状态持久化、画布克隆完整复制、级联删除保护不伤及角色与关系实体、默认画布动态推举与 `RelationEditorPage` 多画布选择器断言；
 - **`test/consistency_checker_test.dart`**：**设定一致性检查器 (P2-02)**，验证生卒年时序矛盾诊断、事件超出生存区间告警、自环与矛盾关系识别、坏链断链检测与健康分数；
 - **`test/character_revision_history_test.dart`**：**设定版本历史与全维度差异恢复 (HISTORY-001 ~ HISTORY-003)**，验证全量结构化快照、里程碑修剪保护、全字段与小传行级 Diff 引擎、选择性恢复与回滚前强制自动备份；
 - **`test/revision_history_test.dart`**：**设定版本历史与快照回滚 (P2-03)**，验证快照 CRUD、内容去重、滚动修剪与恢复；

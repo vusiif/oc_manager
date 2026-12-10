@@ -258,5 +258,68 @@ void main() {
         );
       },
     );
+
+    test(
+      'allowSelfLoop supports direct self-loop, overlapping family group Undo/Redo, and duplicate-named genderbend createCharacter',
+      () async {
+        final genderbend = await repo.createCharacter(
+          worldId: ids.worldId,
+          name: '角色A',
+          gender: '女',
+        );
+        expect(genderbend.name, equals('角色A'));
+        expect(genderbend.gender, equals('女'));
+
+        final selfLoopCmd = CreateRelationCommand(
+          worldId: ids.worldId,
+          canvasId: ids.defaultCanvasId,
+          fromCharacterId: ids.charA,
+          toCharacterId: ids.charA,
+          relationType: '父子',
+          isBidirectional: false,
+          allowSelfLoop: true,
+        );
+        final res1 = await engine.dispatch(
+          command: selfLoopCmd,
+          sessionGeneration: 1,
+          readDocument: () => doc,
+          onCommit: (nextDoc) => doc = nextDoc,
+        );
+        expect(res1.succeeded, isTrue);
+        final loopId = selfLoopCmd.createdEdge!.relationId;
+        expect(doc.allEdges.any((e) => e.relationId == loopId), isTrue);
+
+        await engine.undo(
+          sessionGeneration: 1,
+          readDocument: () => doc,
+          onCommit: (nextDoc) => doc = nextDoc,
+        );
+        expect(doc.allEdges.any((e) => e.relationId == loopId), isFalse);
+
+        await engine.redo(
+          sessionGeneration: 1,
+          readDocument: () => doc,
+          onCommit: (nextDoc) => doc = nextDoc,
+        );
+        expect(doc.allEdges.any((e) => e.relationId == loopId), isTrue);
+
+        // Genderbend self-union producing original character: [A, genderbend] -> [A]
+        final overlapFamilyCmd = CreateFamilyGroupCommand(
+          worldId: ids.worldId,
+          canvasId: ids.defaultCanvasId,
+          parentIds: [ids.charA, genderbend.id],
+          childIds: [ids.charA],
+          allowSelfLoop: true,
+        );
+        final res2 = await engine.dispatch(
+          command: overlapFamilyCmd,
+          sessionGeneration: 1,
+          readDocument: () => doc,
+          onCommit: (nextDoc) => doc = nextDoc,
+        );
+        expect(res2.succeeded, isTrue);
+        expect(overlapFamilyCmd.createdEdges.length, equals(2));
+      },
+    );
   });
 }

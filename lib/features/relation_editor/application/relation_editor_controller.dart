@@ -5,10 +5,10 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../../../data/database/app_database.dart';
-import '../../relation/relation_advanced_analysis.dart'
+import '../../relation_editor/analysis/family_pedigree_layout.dart';
+import '../../relation_editor/analysis/relation_advanced_analysis.dart'
     show AutoLayoutMode, GraphAutoLayoutEngine, ShortestPathResult;
-import '../../relation/widgets/relation_selection_helper.dart'
-    show NodeAlignMode;
+import '../domain/relation_constants.dart' show NodeAlignMode;
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
 import '../domain/viewport_state.dart';
@@ -26,6 +26,7 @@ import 'viewport_controller.dart';
 /// and bridges [InteractionController] intents to [CommandEngine].
 class RelationEditorController {
   final GraphRepository repository;
+  final GraphWorkspaceMode workspaceMode;
   final void Function(String message, {bool isError})? onFeedback;
   final void Function(int fromCharacterId, int toCharacterId)?
   onConnectionCompleted;
@@ -59,6 +60,7 @@ class RelationEditorController {
 
   RelationEditorController({
     required this.repository,
+    this.workspaceMode = GraphWorkspaceMode.relation,
     this.onFeedback,
     this.onConnectionCompleted,
     this.onEdgeDisambiguationRequested,
@@ -66,12 +68,20 @@ class RelationEditorController {
     this.onContextMenuRequested,
     Duration viewportSaveDebounce = const Duration(milliseconds: 350),
   }) {
-    final initialDoc = GraphDocument.empty(worldId: 0);
+    final initialDoc = GraphDocument.empty(
+      worldId: 0,
+      workspaceMode: workspaceMode,
+    );
     renderNotifier = ValueNotifier<CanvasRenderState>(
       CanvasRenderState(
         document: initialDoc,
         viewport: ViewportState.identity,
-        session: EditorSessionState(),
+        session: EditorSessionState(
+          nodeViewMode: workspaceMode == GraphWorkspaceMode.family
+              ? EditorNodeViewMode.pedigree
+              : EditorNodeViewMode.standard,
+          enablePedigreeAliases: workspaceMode == GraphWorkspaceMode.family,
+        ),
       ),
     );
     viewportController = ViewportController(
@@ -84,6 +94,7 @@ class RelationEditorController {
       renderNotifier: renderNotifier,
       viewportController: viewportController,
       onMoveNodesCommit: _handleMoveNodesCommit,
+      onMoveAliasesCommit: _handleMoveAliasesCommit,
       onConnectionCompleted: (fromId, toId) =>
           onConnectionCompleted?.call(fromId, toId),
       onEdgeDisambiguationRequested: (candidates, pos) =>
@@ -115,12 +126,25 @@ class RelationEditorController {
     _externalDebounceTimer?.cancel();
 
     try {
-      final doc = await repository.loadDocument(
+      var doc = await repository.loadDocument(
         worldId: worldId,
         canvasId: canvasId,
         ensureDefaultCanvasIfUnlocked: true,
+        workspaceMode: workspaceMode,
       );
-      final canvases = await repository.listCanvases(worldId);
+      if (_isDisposed || gen != _sessionGeneration) return;
+
+      if (workspaceMode == GraphWorkspaceMode.family &&
+          doc.nodes.isEmpty &&
+          doc.workspaceEdges.isNotEmpty) {
+        doc = await _populateInitialFamilyCanvas(doc);
+        if (_isDisposed || gen != _sessionGeneration) return;
+      }
+
+      final canvases = await repository.listCanvases(
+        worldId,
+        workspaceMode: workspaceMode,
+      );
       if (_isDisposed || gen != _sessionGeneration) return;
 
       _canvasId = doc.canvasId;
@@ -145,10 +169,17 @@ class RelationEditorController {
           toolMode: doc.isWorldLocked
               ? EditorToolMode.pan
               : EditorToolMode.select,
+          nodeViewMode: workspaceMode == GraphWorkspaceMode.family
+              ? EditorNodeViewMode.pedigree
+              : EditorNodeViewMode.standard,
           filter: EditorFilterState.fromFilterConfigJson(
             doc.initialFilterConfigJson,
           ),
           isReadOnly: doc.isWorldLocked,
+          enablePedigreeAliases: workspaceMode == GraphWorkspaceMode.family,
+          aliasPositions: EditorFilterState.decodeAliasPositionsFromConfigJson(
+            doc.initialFilterConfigJson,
+          ),
         ),
       );
 
@@ -176,8 +207,12 @@ class RelationEditorController {
       final doc = await repository.loadDocument(
         worldId: _worldId,
         canvasId: targetCanvasId,
+        workspaceMode: workspaceMode,
       );
-      final canvases = await repository.listCanvases(_worldId);
+      final canvases = await repository.listCanvases(
+        _worldId,
+        workspaceMode: workspaceMode,
+      );
       if (_isDisposed || gen != _sessionGeneration) return;
 
       _canvasId = doc.canvasId;
@@ -207,6 +242,13 @@ class RelationEditorController {
             doc.initialFilterConfigJson,
           ),
           isReadOnly: doc.isWorldLocked,
+          enablePedigreeAliases:
+              renderNotifier.value.session.enablePedigreeAliases,
+          forcedAliasCharacterIds:
+              renderNotifier.value.session.forcedAliasCharacterIds,
+          aliasPositions: EditorFilterState.decodeAliasPositionsFromConfigJson(
+            doc.initialFilterConfigJson,
+          ),
         ),
       );
     } catch (e) {
@@ -243,6 +285,7 @@ class RelationEditorController {
         worldId: _worldId,
         name: trimmed,
         description: description,
+        workspaceMode: workspaceMode,
       );
       if (!_isDisposed) {
         await switchCanvas(created.id);
@@ -306,7 +349,10 @@ class RelationEditorController {
         description: description,
       );
       if (!_isDisposed) {
-        final canvases = await repository.listCanvases(_worldId);
+        final canvases = await repository.listCanvases(
+          _worldId,
+          workspaceMode: workspaceMode,
+        );
         canvasesNotifier.value = List<GraphCanvas>.unmodifiable(canvases);
         final current = renderNotifier.value;
         renderNotifier.value = current.copyWith(
@@ -334,7 +380,10 @@ class RelationEditorController {
     try {
       await repository.setDefaultCanvas(worldId: _worldId, canvasId: _canvasId);
       if (!_isDisposed) {
-        final canvases = await repository.listCanvases(_worldId);
+        final canvases = await repository.listCanvases(
+          _worldId,
+          workspaceMode: workspaceMode,
+        );
         canvasesNotifier.value = List<GraphCanvas>.unmodifiable(canvases);
       }
       return true;
@@ -366,7 +415,10 @@ class RelationEditorController {
       );
       if (_isDisposed) return false;
 
-      final remaining = await repository.listCanvases(_worldId);
+      final remaining = await repository.listCanvases(
+        _worldId,
+        workspaceMode: workspaceMode,
+      );
       canvasesNotifier.value = List<GraphCanvas>.unmodifiable(remaining);
       if (targetCanvasId == _canvasId && remaining.isNotEmpty) {
         final fallback =
@@ -398,7 +450,10 @@ class RelationEditorController {
       await repository.saveFilterConfig(
         worldId: _worldId,
         canvasId: _canvasId,
-        filterConfigJson: nextFilter.toFilterConfigJson(),
+        filterConfigJson: EditorFilterState.encodeCanvasConfigJson(
+          nextFilter,
+          current.session.aliasPositions,
+        ),
       );
     } catch (e) {
       onFeedback?.call('保存画布筛选状态失败：$e', isError: true);
@@ -420,7 +475,7 @@ class RelationEditorController {
 
   List<Relation> toLegacyRelations({bool placedOnly = false}) {
     final doc = renderNotifier.value.document;
-    final source = placedOnly ? doc.placedEdges : doc.allEdges;
+    final source = placedOnly ? doc.placedEdges : doc.workspaceEdges;
     return [
       for (final edge in source)
         Relation(
@@ -506,6 +561,191 @@ class RelationEditorController {
         label: '自动布局：${mode.label}',
       ),
     );
+  }
+
+  /// Organizes all placed nodes on the family canvas into clean top-down
+  /// generations with spouses side-by-side (undoable via [MoveNodesCommand]).
+  void setEnablePedigreeAliases(bool enabled) {
+    if (_isDisposed) return;
+    final current = renderNotifier.value;
+    if (current.session.enablePedigreeAliases == enabled) return;
+    renderNotifier.value = current.copyWith(
+      session: current.session.copyWith(enablePedigreeAliases: enabled),
+    );
+  }
+
+  void toggleForcedAliasCharacter(int characterId) {
+    if (_isDisposed) return;
+    final current = renderNotifier.value;
+    final nextForced = Set<int>.from(current.session.forcedAliasCharacterIds);
+    if (!nextForced.remove(characterId)) {
+      nextForced.add(characterId);
+    }
+    renderNotifier.value = current.copyWith(
+      session: current.session.copyWith(
+        forcedAliasCharacterIds: nextForced,
+        enablePedigreeAliases: nextForced.isNotEmpty
+            ? true
+            : current.session.enablePedigreeAliases,
+      ),
+    );
+  }
+
+  Future<CommandResult> applyFamilyPedigreeLayout() async {
+    if (_isDisposed || !_ensureWritableCanvas()) {
+      return const CommandResult.noOp();
+    }
+
+    final current = renderNotifier.value;
+    final doc = current.document;
+    final session = current.session;
+
+    final targetIds = <int>{...doc.nodes.keys};
+    if (workspaceMode == GraphWorkspaceMode.family) {
+      for (final edge in doc.workspaceEdges) {
+        targetIds.add(edge.fromCharacterId);
+        targetIds.add(edge.toCharacterId);
+      }
+    }
+    final charMap = {for (final c in doc.allCharacters) c.id: c};
+    final targetChars = <Character>[
+      for (final id in targetIds)
+        if (charMap[id] != null) charMap[id]!,
+    ];
+    if (targetChars.isEmpty) return const CommandResult.noOp();
+
+    final targetEdges = doc.workspaceEdges
+        .where(
+          (e) =>
+              targetIds.contains(e.fromCharacterId) &&
+              targetIds.contains(e.toCharacterId),
+        )
+        .toList(growable: false);
+
+    final currentCenter =
+        doc.computeContentBounds()?.center ?? const Offset(600.0, 260.0);
+    final fullLayout = FamilyPedigreeLayoutEngine.computeFullLayout(
+      characters: targetChars,
+      edges: targetEdges,
+      origin: Offset(currentCenter.dx, 260.0),
+      enablePedigreeAliases: session.enablePedigreeAliases,
+      forcedAliasCharacterIds: session.forcedAliasCharacterIds,
+    );
+
+    for (final c in targetChars) {
+      if (_isDisposed) return const CommandResult.noOp();
+      if (!renderNotifier.value.document.nodes.containsKey(c.id) &&
+          fullLayout.nodePositions[c.id] != null) {
+        await placeCharacter(c, worldPosition: fullLayout.nodePositions[c.id]!);
+      }
+    }
+    if (_isDisposed) return const CommandResult.noOp();
+
+    final latestDoc = renderNotifier.value.document;
+    final next = <int, Offset>{};
+    final previous = <int, Offset>{};
+    for (final entry in fullLayout.nodePositions.entries) {
+      final existing = latestDoc.nodes[entry.key];
+      if (existing != null) {
+        previous[entry.key] = existing.position;
+        next[entry.key] = entry.value;
+      }
+    }
+    if (next.isEmpty) return const CommandResult.noOp();
+
+    final res = await _dispatchCommand(
+      MoveNodesCommand(
+        worldId: _worldId,
+        canvasId: _canvasId,
+        previousPositions: previous,
+        nextPositions: next,
+        label: '一键代际整理',
+      ),
+    );
+    if ((res.succeeded || res.skippedNoOp) && !_isDisposed) {
+      final after = renderNotifier.value;
+      if (!mapEquals(after.session.aliasPositions, fullLayout.aliasPositions)) {
+        renderNotifier.value = after.copyWith(
+          session: after.session.copyWith(
+            aliasPositions: fullLayout.aliasPositions,
+          ),
+        );
+        if (_canvasId > 0 &&
+            !after.document.isWorldLocked &&
+            !after.session.isReadOnly) {
+          _internalWriteDepth++;
+          try {
+            await repository.saveFilterConfig(
+              worldId: _worldId,
+              canvasId: _canvasId,
+              filterConfigJson: EditorFilterState.encodeCanvasConfigJson(
+                after.session.filter,
+                fullLayout.aliasPositions,
+              ),
+            );
+          } finally {
+            _internalWriteDepth--;
+          }
+        }
+      }
+    }
+    return res;
+  }
+
+  Future<GraphDocument> _populateInitialFamilyCanvas(GraphDocument doc) async {
+    final involvedIds = <int>{};
+    for (final edge in doc.workspaceEdges) {
+      involvedIds.add(edge.fromCharacterId);
+      involvedIds.add(edge.toCharacterId);
+    }
+    final involvedChars = doc.allCharacters
+        .where((c) => involvedIds.contains(c.id))
+        .toList(growable: false);
+    if (involvedChars.isEmpty) return doc;
+
+    final fullLayout = FamilyPedigreeLayoutEngine.computeFullLayout(
+      characters: involvedChars,
+      edges: doc.workspaceEdges,
+      enablePedigreeAliases: true,
+    );
+    final positions = fullLayout.nodePositions;
+
+    if (!doc.isWorldLocked && doc.canvasId > 0) {
+      await repository.batchUpsertNodePositions(
+        worldId: doc.worldId,
+        canvasId: doc.canvasId,
+        positions: positions,
+      );
+      if (fullLayout.aliasPositions.isNotEmpty) {
+        await repository.saveFilterConfig(
+          worldId: doc.worldId,
+          canvasId: doc.canvasId,
+          filterConfigJson: EditorFilterState.encodeCanvasConfigJson(
+            EditorFilterState.fromFilterConfigJson(doc.initialFilterConfigJson),
+            fullLayout.aliasPositions,
+          ),
+        );
+      }
+      return repository.loadDocument(
+        worldId: doc.worldId,
+        canvasId: doc.canvasId,
+        workspaceMode: workspaceMode,
+      );
+    }
+
+    final injectedNodes = <int, GraphNodeData>{
+      for (final c in involvedChars)
+        if (positions[c.id] != null)
+          c.id: GraphNodeData(
+            characterId: c.id,
+            name: c.name,
+            gender: c.gender,
+            avatarPath: c.avatarPath,
+            status: c.status,
+            position: positions[c.id]!,
+          ),
+    };
+    return doc.copyWith(nodes: injectedNodes);
   }
 
   void highlightShortestPath(ShortestPathResult result, {Size? viewportSize}) {
@@ -651,6 +891,7 @@ class RelationEditorController {
     required String relationType,
     bool isBidirectional = true,
     String? note,
+    bool allowSelfLoop = false,
   }) async {
     final cmd = CreateRelationCommand(
       worldId: _worldId,
@@ -660,6 +901,7 @@ class RelationEditorController {
       relationType: relationType,
       isBidirectional: isBidirectional,
       note: note,
+      allowSelfLoop: allowSelfLoop,
     );
     final res = await _dispatchCommand(cmd);
     if (res.succeeded && cmd.createdEdge != null && !_isDisposed) {
@@ -708,6 +950,7 @@ class RelationEditorController {
     required List<int> childIds,
     String relationType = '亲子',
     String? note,
+    bool allowSelfLoop = false,
   }) async {
     final cmd = CreateFamilyGroupCommand(
       worldId: _worldId,
@@ -716,6 +959,7 @@ class RelationEditorController {
       childIds: childIds,
       relationType: relationType,
       note: note,
+      allowSelfLoop: allowSelfLoop,
     );
     final res = await _dispatchCommand(cmd);
     if (res.succeeded && cmd.createdEdges.isNotEmpty && !_isDisposed) {
@@ -729,6 +973,277 @@ class RelationEditorController {
       );
     }
     return res;
+  }
+
+  /// Auto-places any unplaced characters cleanly above [childId] and creates a
+  /// parent-child family group linking [parentIds] -> [childId].
+  Future<CommandResult> quickAddParents({
+    required int childId,
+    required List<int> parentIds,
+    String relationType = '亲子',
+    String? note,
+    bool allowSelfLoop = false,
+  }) async {
+    if (_isDisposed || !_ensureWritableCanvas()) {
+      return const CommandResult.noOp();
+    }
+    final anchor =
+        renderNotifier.value.document.nodes[childId]?.position ??
+        const Offset(600.0, 260.0);
+    await _autoPlaceUnplacedCharacters(
+      parentIds,
+      anchor: anchor,
+      placement: RelativePlacement.above,
+    );
+    return createFamilyGroup(
+      parentIds: parentIds,
+      childIds: [childId],
+      relationType: relationType,
+      note: note,
+      allowSelfLoop: allowSelfLoop,
+    );
+  }
+
+  /// Auto-places any unplaced children cleanly below [parentIds] and creates a
+  /// parent-child family group.
+  Future<CommandResult> quickAddChildren({
+    required List<int> parentIds,
+    required List<int> childIds,
+    String relationType = '亲子',
+    String? note,
+    bool allowSelfLoop = false,
+  }) async {
+    if (_isDisposed || !_ensureWritableCanvas()) {
+      return const CommandResult.noOp();
+    }
+    final doc = renderNotifier.value.document;
+    final placedParentPositions = [
+      for (final pid in parentIds)
+        if (doc.nodes[pid] != null) doc.nodes[pid]!.position,
+    ];
+    final anchor = placedParentPositions.isEmpty
+        ? const Offset(600.0, 260.0)
+        : placedParentPositions.reduce((a, b) => a + b) /
+              placedParentPositions.length.toDouble();
+    await _autoPlaceUnplacedCharacters(
+      childIds,
+      anchor: anchor,
+      placement: RelativePlacement.below,
+    );
+    return createFamilyGroup(
+      parentIds: parentIds,
+      childIds: childIds,
+      relationType: relationType,
+      note: note,
+      allowSelfLoop: allowSelfLoop,
+    );
+  }
+
+  /// Creates a new character directly from the pedigree editor and places it
+  /// at a collision-free position relative to [anchorCharacterId].
+  Future<Character?> createCharacterAndPlace({
+    required String name,
+    required String gender,
+    required int anchorCharacterId,
+    required RelativePlacement placement,
+  }) async {
+    if (_isDisposed || !_ensureWritableCanvas()) return null;
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) return null;
+
+    late final Character created;
+    _internalWriteDepth++;
+    try {
+      created = await repository.createCharacter(
+        worldId: _worldId,
+        name: trimmedName,
+        gender: gender.trim(),
+      );
+    } finally {
+      _internalWriteDepth--;
+    }
+    if (_isDisposed) return null;
+
+    final latest = renderNotifier.value;
+    final updatedChars = [
+      for (final c in latest.document.allCharacters)
+        if (c.id != created.id) c,
+      created,
+    ];
+    renderNotifier.value = latest.copyWith(
+      document: latest.document.copyWith(
+        allCharacters: updatedChars,
+        revision: latest.document.revision + 1,
+      ),
+    );
+
+    final anchor =
+        latest.document.nodes[anchorCharacterId]?.position ??
+        const Offset(600.0, 260.0);
+    final pos = FamilyPedigreeLayoutEngine.suggestRelativePositions(
+      anchor: anchor,
+      count: 1,
+      placement: placement,
+      existingPositions: renderNotifier.value.document.nodes.values.map(
+        (n) => n.position,
+      ),
+    ).first;
+
+    await placeCharacter(created, worldPosition: pos);
+    return created;
+  }
+
+  /// Creates a distinct gendered form node sharing the character's identity
+  /// via a bidirectional `性转` edge and places it beside [sourceCharacterId].
+  Future<Character?> createGenderbendForm({
+    required int sourceCharacterId,
+    required String targetGender,
+    String? customName,
+    bool copyAvatar = false,
+  }) async {
+    if (_isDisposed || !_ensureWritableCanvas()) return null;
+    final currentDoc = renderNotifier.value.document;
+    final source = currentDoc.allCharacters
+        .where((c) => c.id == sourceCharacterId)
+        .firstOrNull;
+    if (source == null) return null;
+
+    final effectiveName = (customName != null && customName.trim().isNotEmpty)
+        ? customName.trim()
+        : source.name;
+
+    late final Character created;
+    _internalWriteDepth++;
+    try {
+      created = await repository.createCharacter(
+        worldId: _worldId,
+        name: effectiveName,
+        gender: targetGender.trim(),
+        avatarPath: copyAvatar ? source.avatarPath : null,
+        status: source.status,
+      );
+    } finally {
+      _internalWriteDepth--;
+    }
+    if (_isDisposed) return null;
+
+    final latest = renderNotifier.value;
+    final updatedChars = [
+      for (final c in latest.document.allCharacters)
+        if (c.id != created.id) c,
+      created,
+    ];
+    renderNotifier.value = latest.copyWith(
+      document: latest.document.copyWith(
+        allCharacters: updatedChars,
+        revision: latest.document.revision + 1,
+      ),
+    );
+
+    final anchor =
+        latest.document.nodes[sourceCharacterId]?.position ??
+        const Offset(600.0, 260.0);
+    final pos = FamilyPedigreeLayoutEngine.suggestRelativePositions(
+      anchor: anchor,
+      count: 1,
+      placement: RelativePlacement.beside,
+      existingPositions: renderNotifier.value.document.nodes.values.map(
+        (n) => n.position,
+      ),
+    ).first;
+
+    await placeCharacter(created, worldPosition: pos);
+    await createRelation(
+      fromCharacterId: sourceCharacterId,
+      toCharacterId: created.id,
+      relationType: '性转',
+      isBidirectional: true,
+    );
+
+    if (!_isDisposed) {
+      final afterRel = renderNotifier.value;
+      renderNotifier.value = afterRel.copyWith(
+        session: afterRel.session.copyWith(
+          selectedNodeIds: {created.id},
+          selectedEdgeIds: const {},
+          clearSelectedFamilyGroup: true,
+        ),
+      );
+      onFeedback?.call(
+        '已生成同源性转节点「${created.name}${created.gender.isNotEmpty ? " (${created.gender})" : ""}」',
+      );
+    }
+    return created;
+  }
+
+  /// Creates a direct self-loop parent-child relation (`A → A`).
+  Future<CommandResult> quickAddSelfLoop({
+    required int characterId,
+    required String relationType,
+    String? note,
+  }) {
+    return createRelation(
+      fromCharacterId: characterId,
+      toCharacterId: characterId,
+      relationType: relationType,
+      isBidirectional: false,
+      note: note,
+      allowSelfLoop: true,
+    );
+  }
+
+  /// Auto-places an unplaced spouse next to [characterId] and creates a
+  /// bidirectional spouse relation.
+  Future<CommandResult> quickAddSpouse({
+    required int characterId,
+    required int spouseId,
+    String relationType = '配偶',
+    String? note,
+  }) async {
+    if (_isDisposed || !_ensureWritableCanvas()) {
+      return const CommandResult.noOp();
+    }
+    final anchor =
+        renderNotifier.value.document.nodes[characterId]?.position ??
+        const Offset(600.0, 260.0);
+    await _autoPlaceUnplacedCharacters(
+      [spouseId],
+      anchor: anchor,
+      placement: RelativePlacement.beside,
+    );
+    return createRelation(
+      fromCharacterId: characterId,
+      toCharacterId: spouseId,
+      relationType: relationType,
+      isBidirectional: true,
+      note: note,
+    );
+  }
+
+  Future<void> _autoPlaceUnplacedCharacters(
+    List<int> characterIds, {
+    required Offset anchor,
+    required RelativePlacement placement,
+  }) async {
+    final doc = renderNotifier.value.document;
+    final charMap = {for (final c in doc.allCharacters) c.id: c};
+    final toPlace = <Character>[];
+    for (final id in characterIds.toSet()) {
+      if (!doc.nodes.containsKey(id) && charMap[id] != null) {
+        toPlace.add(charMap[id]!);
+      }
+    }
+    if (toPlace.isEmpty) return;
+
+    final positions = FamilyPedigreeLayoutEngine.suggestRelativePositions(
+      anchor: anchor,
+      count: toPlace.length,
+      placement: placement,
+      existingPositions: doc.nodes.values.map((n) => n.position),
+    );
+    for (int i = 0; i < toPlace.length; i++) {
+      await placeCharacter(toPlace[i], worldPosition: positions[i]);
+    }
   }
 
   void focusOnCharacter(int characterId, Size viewportSize) {
@@ -905,6 +1420,40 @@ class RelationEditorController {
     );
   }
 
+  Future<void> _handleMoveAliasesCommit(Map<String, Offset> updates) async {
+    if (_isDisposed || updates.isEmpty) return;
+    final current = renderNotifier.value;
+    final merged = <String, Offset>{
+      ...current.session.aliasPositions,
+      ...updates,
+    };
+    final nextSession = current.session.copyWith(aliasPositions: merged);
+    renderNotifier.value = current.copyWith(
+      session: nextSession,
+      transient: current.transient.copyWith(aliasPositionOverrides: const {}),
+    );
+    if (_canvasId <= 0 ||
+        current.document.isWorldLocked ||
+        current.session.isReadOnly) {
+      return;
+    }
+    _internalWriteDepth++;
+    try {
+      await repository.saveFilterConfig(
+        worldId: _worldId,
+        canvasId: _canvasId,
+        filterConfigJson: EditorFilterState.encodeCanvasConfigJson(
+          nextSession.filter,
+          nextSession.aliasPositions,
+        ),
+      );
+    } catch (e) {
+      onFeedback?.call('保存分身节点位置失败：$e', isError: true);
+    } finally {
+      _internalWriteDepth--;
+    }
+  }
+
   Future<CommandResult> _dispatchCommand(
     GraphCommand command, {
     Set<int>? selectIdsAfterCommit,
@@ -1004,8 +1553,12 @@ class RelationEditorController {
       final refreshed = await repository.loadDocument(
         worldId: _worldId,
         canvasId: targetCanvasId,
+        workspaceMode: workspaceMode,
       );
-      final canvases = await repository.listCanvases(_worldId);
+      final canvases = await repository.listCanvases(
+        _worldId,
+        workspaceMode: workspaceMode,
+      );
       if (_isDisposed || gen != _sessionGeneration || _internalWriteDepth > 0) {
         return;
       }

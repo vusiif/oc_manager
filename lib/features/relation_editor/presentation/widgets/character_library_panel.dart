@@ -4,6 +4,7 @@ import '../../../../core/design/components/oc_avatar.dart';
 import '../../../../core/design/design_tokens.dart';
 import '../../../../data/database/app_database.dart';
 import '../../domain/editor_state.dart';
+import '../../domain/pedigree_gender_rules.dart';
 
 enum CharacterLibraryFilter { all, unplaced, placed }
 
@@ -356,7 +357,15 @@ class _CharacterAssetTile extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      isPlaced ? '已在画布' : '未放置',
+                      () {
+                        final status = isPlaced ? '已在画布' : '未放置';
+                        final g = character.gender.trim();
+                        if (g.isEmpty) return status;
+                        final sym = PedigreeGenderRules.symbol(g);
+                        return sym.isEmpty
+                            ? '$status · $g'
+                            : '$status · $sym $g';
+                      }(),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: isPlaced
                             ? AppColors.success
