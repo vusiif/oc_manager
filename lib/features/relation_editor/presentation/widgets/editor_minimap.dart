@@ -30,31 +30,37 @@ class EditorMinimap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = (isDark ? AppColors.darkSurface : AppColors.lightSurface)
-        .withValues(alpha: 0.94);
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final bgColor = AppColors.surfaceElevated(isDark).withValues(alpha: 0.96);
+    final borderColor = AppColors.borderStrong(isDark);
 
     if (!expanded) {
       return Material(
-        elevation: 3,
-        borderRadius: AppRadius.radiusFull,
+        elevation: 0,
+        borderRadius: AppRadius.radiusMd,
         color: bgColor,
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: AppRadius.radiusFull,
+            borderRadius: AppRadius.radiusMd,
             border: Border.all(color: borderColor),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: IconButton(
             tooltip: '展开导览小地图',
             onPressed: onToggleExpanded,
-            icon: const Icon(Icons.map_outlined, size: 20),
+            icon: const Icon(Icons.map_outlined, size: 19),
           ),
         ),
       );
     }
 
     return Material(
-      elevation: 4,
+      elevation: 0,
       borderRadius: AppRadius.radiusMd,
       color: bgColor,
       clipBehavior: Clip.antiAlias,
@@ -63,6 +69,13 @@ class EditorMinimap extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: AppRadius.radiusMd,
           border: Border.all(color: borderColor),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

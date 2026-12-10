@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/design/design_tokens.dart';
 import '../../providers/world_provider.dart';
 import 'widgets/world_tree_node.dart';
 
@@ -32,32 +33,44 @@ class _TreeSidebarState extends ConsumerState<TreeSidebar> {
   @override
   Widget build(BuildContext context) {
     final worldsAsync = ref.watch(worldsProvider);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       width: 260,
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: Border(
-          right: BorderSide(color: Theme.of(context).dividerColor),
-        ),
+        color: AppColors.sidebar(isDark),
+        border: Border(right: BorderSide(color: AppColors.border(isDark))),
       ),
       child: Column(
         children: [
           Container(
-            height: 56,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            height: 48,
+            padding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
             alignment: Alignment.centerLeft,
             child: Row(
               children: [
-                const Icon(Icons.account_tree, size: 20),
+                Icon(
+                  Icons.layers_outlined,
+                  size: 16,
+                  color: AppColors.textSecondary(isDark),
+                ),
                 const SizedBox(width: 8),
-                const Text(
-                  '导航',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                Text(
+                  '工作区',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary(isDark),
+                    letterSpacing: 0.2,
+                  ),
                 ),
                 const Spacer(),
                 IconButton(
-                  icon: const Icon(Icons.add, size: 20),
+                  icon: Icon(
+                    Icons.add_rounded,
+                    size: 18,
+                    color: AppColors.textSecondary(isDark),
+                  ),
                   tooltip: '新建世界观',
                   onPressed: () => _showCreateWorldDialog(context),
                 ),
@@ -69,16 +82,23 @@ class _TreeSidebarState extends ConsumerState<TreeSidebar> {
             child: worldsAsync.when(
               data: (worlds) {
                 if (worlds.isEmpty) {
-                  return const Center(
+                  return Center(
                     child: Text(
-                      '还没有世界观\n点击上方 + 创建',
+                      '还没有世界观\n点击右上角 + 创建',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.5,
+                        color: AppColors.textMuted(isDark),
+                      ),
                     ),
                   );
                 }
                 return ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
                   children: worlds.map((world) {
                     return WorldTreeNode(
                       world: world,
@@ -145,7 +165,7 @@ class _TreeSidebarState extends ConsumerState<TreeSidebar> {
             onPressed: () => Navigator.pop(context),
             child: const Text('取消'),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () {
               final name = controller.text.trim();
               if (name.isNotEmpty) {

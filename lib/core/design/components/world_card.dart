@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../data/database/app_database.dart';
 import '../design_tokens.dart';
 
-/// Unified AppFlowy-inspired card component for world overview hubs.
+/// Unified Modern Studio card component for world overview hubs.
 class WorldCard extends StatefulWidget {
   final World world;
   final VoidCallback onTap;
@@ -27,26 +27,20 @@ class _WorldCardState extends State<WorldCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final world = widget.world;
 
     final isHighlighted = _isHovered || _isFocused;
-    final cardBg = isDark
-        ? (isHighlighted ? AppColors.darkBorder : AppColors.darkSurface)
-        : (isHighlighted
-              ? AppColors.brandLight.withValues(alpha: 0.3)
-              : AppColors.lightSurface);
+    final accent = AppColors.accent(isDark);
+    final cardBg = isHighlighted
+        ? AppColors.surfaceHover(isDark)
+        : AppColors.surface(isDark);
 
     final borderColor = _isFocused
-        ? AppColors.brand
-        : (isDark
-              ? (_isHovered
-                    ? AppColors.brand.withValues(alpha: 0.55)
-                    : AppColors.darkBorder)
-              : (_isHovered
-                    ? AppColors.brand.withValues(alpha: 0.4)
-                    : AppColors.lightBorder));
+        ? accent
+        : (_isHovered
+              ? AppColors.borderStrong(isDark)
+              : AppColors.border(isDark));
 
     final semanticLabel =
         '世界观卡片：${world.name}${world.isLocked ? '，已只读锁定' : ''}';
@@ -60,20 +54,18 @@ class _WorldCardState extends State<WorldCard> {
         onExit: (_) => setState(() => _isHovered = false),
         cursor: SystemMouseCursors.click,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+          duration: const Duration(milliseconds: 140),
           decoration: BoxDecoration(
             color: cardBg,
-            borderRadius: AppRadius.radiusLg,
+            borderRadius: AppRadius.radiusMd,
             border: Border.all(
               color: borderColor,
-              width: _isFocused ? 2.0 : (_isHovered ? 1.2 : 1.0),
+              width: _isFocused ? 1.5 : 1.0,
             ),
-            boxShadow: isHighlighted
+            boxShadow: isHighlighted && !isDark
                 ? [
                     BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDark ? 0.25 : 0.05,
-                      ),
+                      color: Colors.black.withValues(alpha: 0.04),
                       blurRadius: 10,
                       offset: const Offset(0, 3),
                     ),
@@ -81,7 +73,7 @@ class _WorldCardState extends State<WorldCard> {
                 : null,
           ),
           child: InkWell(
-            borderRadius: AppRadius.radiusLg,
+            borderRadius: AppRadius.radiusMd,
             onTap: widget.onTap,
             onFocusChange: (focused) => setState(() => _isFocused = focused),
             child: Padding(
@@ -92,18 +84,21 @@ class _WorldCardState extends State<WorldCard> {
                   Row(
                     children: [
                       Container(
-                        width: 40,
-                        height: 40,
+                        width: 36,
+                        height: 36,
                         decoration: BoxDecoration(
-                          color: AppColors.brand.withValues(
-                            alpha: isDark ? 0.22 : 0.12,
-                          ),
+                          color: AppColors.accentTint(isDark),
                           borderRadius: AppRadius.radiusMd,
+                          border: Border.all(
+                            color: accent.withValues(
+                              alpha: isDark ? 0.28 : 0.16,
+                            ),
+                          ),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.public_rounded,
-                          color: AppColors.brand,
-                          size: 22,
+                          color: accent,
+                          size: 19,
                         ),
                       ),
                       const SizedBox(width: AppSpacing.sm + 4),
@@ -114,11 +109,9 @@ class _WorldCardState extends State<WorldCard> {
                               child: Text(
                                 world.name,
                                 style: TextStyle(
-                                  fontSize: 16,
+                                  fontSize: 15,
                                   fontWeight: FontWeight.w600,
-                                  color: isDark
-                                      ? AppColors.darkTextPrimary
-                                      : AppColors.lightTextPrimary,
+                                  color: AppColors.textPrimary(isDark),
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -128,10 +121,19 @@ class _WorldCardState extends State<WorldCard> {
                               const SizedBox(width: 6),
                               Tooltip(
                                 message: '已锁定',
-                                child: Icon(
-                                  Icons.lock_rounded,
-                                  size: 15,
-                                  color: AppColors.warning,
+                                child: Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.warning.withValues(
+                                      alpha: isDark ? 0.16 : 0.12,
+                                    ),
+                                    borderRadius: AppRadius.radiusXs,
+                                  ),
+                                  child: const Icon(
+                                    Icons.lock_rounded,
+                                    size: 13,
+                                    color: AppColors.warning,
+                                  ),
                                 ),
                               ),
                             ],
@@ -140,24 +142,29 @@ class _WorldCardState extends State<WorldCard> {
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        iconSize: 18,
+                        iconSize: 17,
                         tooltip: '编辑世界观',
-                        icon: const Icon(Icons.edit_outlined),
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          color: AppColors.textSecondary(isDark),
+                        ),
                         onPressed: widget.onEdit,
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        iconSize: 18,
+                        iconSize: 17,
                         tooltip: '删除世界观',
                         icon: Icon(
                           Icons.delete_outline,
-                          color: _isHovered ? AppColors.danger : null,
+                          color: _isHovered
+                              ? AppColors.danger
+                              : AppColors.textMuted(isDark),
                         ),
                         onPressed: widget.onDelete,
                       ),
                     ],
                   ),
-                  const SizedBox(height: AppSpacing.sm + 2),
+                  const SizedBox(height: AppSpacing.sm),
                   Expanded(
                     child: Text(
                       (world.description != null &&
@@ -165,17 +172,13 @@ class _WorldCardState extends State<WorldCard> {
                           ? world.description!
                           : '暂无世界观简介，点击进入编辑人物、百科与关系图谱。',
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         height: 1.45,
                         color:
                             (world.description != null &&
                                 world.description!.trim().isNotEmpty)
-                            ? (isDark
-                                  ? AppColors.darkTextSecondary
-                                  : AppColors.lightTextSecondary)
-                            : (isDark
-                                  ? AppColors.darkTextMuted
-                                  : AppColors.lightTextMuted),
+                            ? AppColors.textSecondary(isDark)
+                            : AppColors.textMuted(isDark),
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,

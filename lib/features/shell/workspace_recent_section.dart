@@ -77,14 +77,19 @@ class WorkspaceRecentSection extends ConsumerWidget {
     required String title,
     Color? iconColor,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 17, color: iconColor ?? AppColors.brand),
+        Icon(icon, size: 16, color: iconColor ?? AppColors.accent(isDark)),
         const SizedBox(width: AppSpacing.xs + 2),
         Text(
           title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary(isDark),
+          ),
         ),
       ],
     );
@@ -97,8 +102,10 @@ class WorkspaceRecentSection extends ConsumerWidget {
     bool isDark,
   ) {
     final isWorld = item.type == RecentItemType.world;
-    final bg = isDark ? AppColors.darkSurface : AppColors.lightSurface;
-    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final accent = AppColors.accent(isDark);
+    final bg = AppColors.surface(isDark);
+    final border = AppColors.border(isDark);
+    final iconColor = isWorld ? accent : AppColors.info;
 
     return Material(
       color: bg,
@@ -107,26 +114,32 @@ class WorkspaceRecentSection extends ConsumerWidget {
         borderRadius: AppRadius.radiusMd,
         onTap: () => onOpenItem(item),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 240),
+          constraints: const BoxConstraints(maxWidth: 248),
           padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm + 4,
+            horizontal: AppSpacing.sm + 2,
             vertical: AppSpacing.sm,
           ),
           decoration: BoxDecoration(
             borderRadius: AppRadius.radiusMd,
             border: Border.all(
-              color: item.isPinned
-                  ? AppColors.brand.withValues(alpha: 0.45)
-                  : border,
+              color: item.isPinned ? accent.withValues(alpha: 0.45) : border,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                isWorld ? Icons.public_rounded : Icons.person_outline_rounded,
-                size: 16,
-                color: isWorld ? AppColors.brand : AppColors.info,
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: isDark ? 0.16 : 0.1),
+                  borderRadius: AppRadius.radiusSm,
+                ),
+                child: Icon(
+                  isWorld ? Icons.public_rounded : Icons.person_outline_rounded,
+                  size: 14,
+                  color: iconColor,
+                ),
               ),
               const SizedBox(width: AppSpacing.sm),
               Flexible(
@@ -136,9 +149,10 @@ class WorkspaceRecentSection extends ConsumerWidget {
                   children: [
                     Text(
                       item.title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary(isDark),
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -148,9 +162,7 @@ class WorkspaceRecentSection extends ConsumerWidget {
                         item.subtitle,
                         style: TextStyle(
                           fontSize: 11,
-                          color: isDark
-                              ? AppColors.darkTextMuted
-                              : AppColors.lightTextMuted,
+                          color: AppColors.textMuted(isDark),
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -160,22 +172,18 @@ class WorkspaceRecentSection extends ConsumerWidget {
               ),
               const SizedBox(width: 4),
               InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: AppRadius.radiusXs,
                 onTap: () => ref
                     .read(recentItemsProvider.notifier)
                     .togglePin(item.uniqueKey),
                 child: Padding(
-                  padding: const EdgeInsets.all(2),
+                  padding: const EdgeInsets.all(3),
                   child: Icon(
                     item.isPinned
                         ? Icons.push_pin_rounded
                         : Icons.push_pin_outlined,
-                    size: 14,
-                    color: item.isPinned
-                        ? AppColors.brand
-                        : (isDark
-                              ? AppColors.darkTextMuted
-                              : AppColors.lightTextMuted),
+                    size: 13,
+                    color: item.isPinned ? accent : AppColors.textMuted(isDark),
                   ),
                 ),
               ),
@@ -197,10 +205,12 @@ class RecentQuickSwitchButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final items = ref.watch(recentItemsProvider);
     if (items.isEmpty) return const SizedBox.shrink();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppColors.accent(isDark);
 
     return PopupMenuButton<RecentItem>(
       tooltip: '最近访问与快速切换',
-      icon: const Icon(Icons.history_rounded),
+      icon: const Icon(Icons.history_rounded, size: 19),
       onSelected: onOpenItem,
       itemBuilder: (context) => items.take(10).map((item) {
         final isWorld = item.type == RecentItemType.world;
@@ -210,8 +220,8 @@ class RecentQuickSwitchButton extends ConsumerWidget {
             children: [
               Icon(
                 isWorld ? Icons.public_rounded : Icons.person_outline_rounded,
-                size: 18,
-                color: isWorld ? AppColors.brand : AppColors.info,
+                size: 17,
+                color: isWorld ? accent : AppColors.info,
               ),
               const SizedBox(width: 10),
               Flexible(
@@ -223,11 +233,7 @@ class RecentQuickSwitchButton extends ConsumerWidget {
               ),
               if (item.isPinned) ...[
                 const SizedBox(width: 6),
-                const Icon(
-                  Icons.push_pin_rounded,
-                  size: 13,
-                  color: AppColors.brand,
-                ),
+                Icon(Icons.push_pin_rounded, size: 13, color: accent),
               ],
             ],
           ),

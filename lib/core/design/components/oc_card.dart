@@ -26,11 +26,11 @@ class _OcCardState extends State<OcCard> {
   bool _isHovered = false;
   bool _isFocused = false;
 
-  Color _getGenderColor(String gender) {
+  Color _getGenderColor(String gender, bool isDark) {
     if (gender == '男') return AppColors.genderMale;
     if (gender == '女') return AppColors.genderFemale;
     if (gender.isNotEmpty) return AppColors.genderOther;
-    return Colors.grey;
+    return AppColors.textMuted(isDark);
   }
 
   @override
@@ -41,21 +41,16 @@ class _OcCardState extends State<OcCard> {
     final isDraft = character.status == 1;
 
     final isHighlighted = _isHovered || _isFocused;
-    final cardBg = isDark
-        ? (isHighlighted ? AppColors.darkBorder : AppColors.darkSurface)
-        : (isHighlighted
-              ? AppColors.brandLight.withValues(alpha: 0.3)
-              : AppColors.lightSurface);
+    final accent = AppColors.accent(isDark);
+    final cardBg = isHighlighted
+        ? AppColors.surfaceHover(isDark)
+        : AppColors.surface(isDark);
 
     final borderColor = _isFocused
-        ? AppColors.brand
-        : (isDark
-              ? (_isHovered
-                    ? AppColors.brand.withValues(alpha: 0.5)
-                    : AppColors.darkBorder)
-              : (_isHovered
-                    ? AppColors.brand.withValues(alpha: 0.35)
-                    : AppColors.lightBorder));
+        ? accent
+        : (_isHovered
+              ? AppColors.borderStrong(isDark)
+              : AppColors.border(isDark));
 
     final semanticParts = <String>[
       character.name,
@@ -83,12 +78,10 @@ class _OcCardState extends State<OcCard> {
               color: borderColor,
               width: _isFocused ? 2.0 : (_isHovered ? 1.2 : 1.0),
             ),
-            boxShadow: isHighlighted
+            boxShadow: isHighlighted && !isDark
                 ? [
                     BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDark ? 0.25 : 0.04,
-                      ),
+                      color: Colors.black.withValues(alpha: 0.03),
                       blurRadius: 8,
                       offset: const Offset(0, 2),
                     ),
@@ -136,7 +129,7 @@ class _OcCardState extends State<OcCard> {
                                         ? Icons.female
                                         : Icons.transgender),
                               size: 13,
-                              color: _getGenderColor(character.gender),
+                              color: _getGenderColor(character.gender, isDark),
                             ),
                           ),
                         ),
@@ -171,14 +164,17 @@ class _OcCardState extends State<OcCard> {
                                   vertical: 1,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.grey.withValues(alpha: 0.2),
-                                  borderRadius: AppRadius.radiusSm,
+                                  color: AppColors.bg(isDark),
+                                  borderRadius: AppRadius.radiusXs,
+                                  border: Border.all(
+                                    color: AppColors.border(isDark),
+                                  ),
                                 ),
                                 child: Text(
                                   '草稿',
                                   style: TextStyle(
                                     fontSize: 10,
-                                    color: theme.colorScheme.onSurfaceVariant,
+                                    color: AppColors.textSecondary(isDark),
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -216,8 +212,8 @@ class _OcCardState extends State<OcCard> {
                                 ? Icons.star_rounded
                                 : Icons.star_outline_rounded,
                             color: character.isFavorite
-                                ? Colors.amber
-                                : Colors.grey,
+                                ? AppColors.warning
+                                : AppColors.textMuted(isDark),
                           ),
                           tooltip: character.isFavorite ? '取消收藏' : '收藏',
                           onPressed: widget.onFavoriteToggle,
@@ -231,8 +227,8 @@ class _OcCardState extends State<OcCard> {
                                 ? Icons.push_pin_rounded
                                 : Icons.push_pin_outlined,
                             color: character.isPinned
-                                ? AppColors.brand
-                                : Colors.grey,
+                                ? accent
+                                : AppColors.textMuted(isDark),
                           ),
                           tooltip: character.isPinned ? '取消置顶' : '置顶',
                           onPressed: widget.onPinToggle,

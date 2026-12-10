@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../design_tokens.dart';
 
-/// 统一空状态组件
+/// Unified Modern Studio empty state component.
 class EmptyStateView extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -21,13 +21,14 @@ class EmptyStateView extends StatelessWidget {
     this.onPrimaryAction,
     this.secondaryActionLabel,
     this.onSecondaryAction,
-    this.iconSize = 56.0,
+    this.iconSize = 40.0,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final accent = AppColors.accent(isDark);
 
     return Semantics(
       container: true,
@@ -41,31 +42,23 @@ class EmptyStateView extends StatelessWidget {
             children: [
               ExcludeSemantics(
                 child: Container(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: isDark
-                        ? AppColors.darkSurface
-                        : AppColors.brandLight.withValues(alpha: 0.6),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isDark
-                          ? AppColors.darkBorder
-                          : AppColors.brand.withValues(alpha: 0.15),
-                    ),
+                    color: AppColors.surface(isDark),
+                    borderRadius: AppRadius.radiusLg,
+                    border: Border.all(color: AppColors.border(isDark)),
                   ),
-                  child: Icon(icon, size: iconSize, color: AppColors.brand),
+                  child: Icon(icon, size: iconSize, color: accent),
                 ),
               ),
-              const SizedBox(height: AppSpacing.lg),
+              const SizedBox(height: AppSpacing.md + 4),
               Semantics(
                 header: true,
                 child: Text(
                   title,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? AppColors.darkTextPrimary
-                        : AppColors.lightTextPrimary,
+                    color: AppColors.textPrimary(isDark),
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -77,9 +70,7 @@ class EmptyStateView extends StatelessWidget {
                   child: Text(
                     description!,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      color: isDark
-                          ? AppColors.darkTextSecondary
-                          : AppColors.lightTextSecondary,
+                      color: AppColors.textSecondary(isDark),
                       height: 1.5,
                     ),
                     textAlign: TextAlign.center,
@@ -96,33 +87,13 @@ class EmptyStateView extends StatelessWidget {
                   children: [
                     if (secondaryActionLabel != null)
                       OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md,
-                            vertical: AppSpacing.sm,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: AppRadius.radiusMd,
-                          ),
-                        ),
                         onPressed: onSecondaryAction,
                         child: Text(secondaryActionLabel!),
                       ),
                     if (primaryActionLabel != null)
                       FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.brand,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.lg,
-                            vertical: AppSpacing.sm,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: AppRadius.radiusMd,
-                          ),
-                        ),
                         onPressed: onPrimaryAction,
-                        icon: const Icon(Icons.add, size: 18),
+                        icon: const Icon(Icons.add, size: 17),
                         label: Text(primaryActionLabel!),
                       ),
                   ],

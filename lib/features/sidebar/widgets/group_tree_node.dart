@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/design/design_tokens.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/group_provider.dart';
 import '../group_dialog.dart';
@@ -66,57 +67,80 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
         }
       },
       builder: (context, candidateData, rejectedData) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final accent = AppColors.accent(isDark);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             InkWell(
+              borderRadius: AppRadius.radiusSm,
               onTap: widget.onGroupTap,
               child: Container(
-                height: 32,
-                padding: const EdgeInsets.only(left: 32, right: 8),
-                color: _isDragOver
-                    ? Colors.green.withValues(alpha: 0.2)
-                    : widget.isSelected
-                    ? Theme.of(
-                        context,
-                      ).colorScheme.primaryContainer.withValues(alpha: 0.3)
-                    : null,
+                height: 30,
+                padding: const EdgeInsets.only(left: 18, right: 6),
+                decoration: BoxDecoration(
+                  borderRadius: AppRadius.radiusSm,
+                  color: _isDragOver
+                      ? AppColors.success.withValues(alpha: 0.14)
+                      : widget.isSelected
+                      ? AppColors.accentTint(isDark)
+                      : null,
+                  border: _isDragOver
+                      ? Border.all(
+                          color: AppColors.success.withValues(alpha: 0.5),
+                        )
+                      : null,
+                ),
                 child: Row(
                   children: [
                     GestureDetector(
                       onTap: widget.onToggle,
                       child: Icon(
                         widget.isExpanded
-                            ? Icons.keyboard_arrow_down
-                            : Icons.keyboard_arrow_right,
-                        size: 16,
-                        color: Colors.grey,
+                            ? Icons.keyboard_arrow_down_rounded
+                            : Icons.keyboard_arrow_right_rounded,
+                        size: 15,
+                        color: AppColors.textMuted(isDark),
                       ),
                     ),
+                    const SizedBox(width: 4),
                     Icon(
-                      Icons.folder,
-                      size: 16,
-                      color: _isDragOver ? Colors.green : Colors.amber,
+                      Icons.folder_outlined,
+                      size: 15,
+                      color: _isDragOver
+                          ? AppColors.success
+                          : (widget.isSelected ? accent : AppColors.warning),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         widget.group.name,
-                        style: const TextStyle(fontSize: 13),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: widget.isSelected
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                          color: AppColors.textPrimary(isDark),
+                        ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     // 右键菜单
                     PopupMenuButton<String>(
                       padding: EdgeInsets.zero,
-                      iconSize: 16,
+                      iconSize: 15,
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 15,
+                        color: AppColors.textMuted(isDark),
+                      ),
                       itemBuilder: (context) => [
                         const PopupMenuItem(value: 'edit', child: Text('编辑分组')),
                         const PopupMenuItem(
                           value: 'delete',
                           child: Text(
                             '删除分组',
-                            style: TextStyle(color: Colors.red),
+                            style: TextStyle(color: AppColors.danger),
                           ),
                         ),
                       ],
@@ -148,49 +172,67 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
                       return Draggable<int>(
                         data: character.id,
                         feedback: Material(
-                          elevation: 4,
+                          elevation: 6,
+                          borderRadius: AppRadius.radiusSm,
+                          color: Colors.transparent,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
+                              horizontal: 10,
+                              vertical: 5,
                             ),
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.primaryContainer,
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceElevated(isDark),
+                              borderRadius: AppRadius.radiusSm,
+                              border: Border.all(
+                                color: AppColors.borderStrong(isDark),
+                              ),
+                            ),
                             child: Text(
                               character.name,
-                              style: const TextStyle(fontSize: 12),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary(isDark),
+                              ),
                             ),
                           ),
                         ),
                         child: InkWell(
+                          borderRadius: AppRadius.radiusSm,
                           onTap: () => widget.onCharacterSelected(
                             character.id,
                             widget.group.id,
                           ),
                           child: Container(
-                            height: 32,
-                            padding: const EdgeInsets.only(left: 56, right: 8),
-                            color: isSelected
-                                ? Theme.of(context).colorScheme.primaryContainer
-                                      .withValues(alpha: 0.3)
-                                : null,
+                            height: 30,
+                            padding: const EdgeInsets.only(left: 40, right: 6),
+                            decoration: BoxDecoration(
+                              borderRadius: AppRadius.radiusSm,
+                              color: isSelected
+                                  ? AppColors.accentTint(isDark)
+                                  : null,
+                            ),
                             child: Row(
                               children: [
-                                CircleAvatar(
-                                  radius: 10,
-                                  backgroundColor: Theme.of(
-                                    context,
-                                  ).colorScheme.primaryContainer,
+                                Container(
+                                  width: 20,
+                                  height: 20,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.accentTint(isDark),
+                                    borderRadius: AppRadius.radiusXs,
+                                    border: Border.all(
+                                      color: accent.withValues(alpha: 0.22),
+                                    ),
+                                  ),
                                   child: Text(
                                     character.name.isNotEmpty
                                         ? character.name[0]
                                         : '?',
                                     style: TextStyle(
                                       fontSize: 10,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onPrimaryContainer,
+                                      fontWeight: FontWeight.w600,
+                                      color: accent,
                                     ),
                                   ),
                                 ),
@@ -198,7 +240,15 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
                                 Expanded(
                                   child: Text(
                                     character.name,
-                                    style: const TextStyle(fontSize: 12),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : FontWeight.normal,
+                                      color: isSelected
+                                          ? AppColors.textPrimary(isDark)
+                                          : AppColors.textSecondary(isDark),
+                                    ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -212,10 +262,10 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
                                           widget.group.id,
                                         );
                                   },
-                                  child: const Icon(
-                                    Icons.close,
+                                  child: Icon(
+                                    Icons.close_rounded,
                                     size: 14,
-                                    color: Colors.grey,
+                                    color: AppColors.textMuted(isDark),
                                   ),
                                 ),
                               ],
@@ -251,7 +301,7 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
               ref.read(groupActionsProvider).delete(widget.group.id);
               Navigator.pop(context);
             },
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
+            child: const Text('删除', style: TextStyle(color: AppColors.danger)),
           ),
         ],
       ),

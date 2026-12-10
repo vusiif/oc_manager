@@ -61,12 +61,45 @@ class WorkspaceHubView extends ConsumerWidget {
                       _buildWelcomeBanner(context, worlds.length, isNarrow),
                       const SizedBox(height: AppSpacing.xl),
                       WorkspaceRecentSection(onOpenItem: onOpenRecentItem),
-                      const Text(
-                        '我的世界观',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      Builder(
+                        builder: (context) {
+                          final isDark =
+                              Theme.of(context).brightness == Brightness.dark;
+                          return Row(
+                            children: [
+                              Text(
+                                '我的世界观',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary(isDark),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surface(isDark),
+                                  borderRadius: AppRadius.radiusXs,
+                                  border: Border.all(
+                                    color: AppColors.border(isDark),
+                                  ),
+                                ),
+                                child: Text(
+                                  '${worlds.length}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textSecondary(isDark),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: AppSpacing.md),
                       GridView.builder(
@@ -76,7 +109,7 @@ class WorkspaceHubView extends ConsumerWidget {
                           crossAxisCount: crossAxisCount,
                           crossAxisSpacing: AppSpacing.md,
                           mainAxisSpacing: AppSpacing.md,
-                          mainAxisExtent: 126,
+                          mainAxisExtent: 132,
                         ),
                         itemCount: worlds.length,
                         itemBuilder: (context, index) {
@@ -113,75 +146,123 @@ class WorkspaceHubView extends ConsumerWidget {
     int worldCount,
     bool isNarrow,
   ) {
-    final textBlock = Column(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppColors.accent(isDark);
+
+    final textBlock = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          '欢迎回到 OC Manager 2.0',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: AppColors.accentTint(isDark),
+            borderRadius: AppRadius.radiusMd,
+            border: Border.all(
+              color: accent.withValues(alpha: isDark ? 0.3 : 0.18),
+            ),
           ),
+          child: Icon(Icons.workspaces_rounded, size: 20, color: accent),
         ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          '当前共有 $worldCount 个世界观。请在侧栏或从下方卡片选择进入。',
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.9),
-            fontSize: 13,
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '欢迎回到 OC Manager 2.0',
+                    style: TextStyle(
+                      color: AppColors.textPrimary(isDark),
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.bg(isDark),
+                      borderRadius: AppRadius.radiusSm,
+                      border: Border.all(color: AppColors.border(isDark)),
+                    ),
+                    child: Text(
+                      '$worldCount 个世界观',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary(isDark),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '桌面本地优先设定工坊 · 请在侧栏或从下方世界观卡片进入编辑人物、百科与族谱。',
+                style: TextStyle(
+                  color: AppColors.textSecondary(isDark),
+                  fontSize: 13,
+                  height: 1.45,
+                ),
+              ),
+            ],
           ),
         ),
       ],
     );
 
     final createBtn = FilledButton.icon(
-      style: FilledButton.styleFrom(
-        backgroundColor: Colors.white,
-        foregroundColor: AppColors.brand,
-        shape: RoundedRectangleBorder(borderRadius: AppRadius.radiusMd),
-      ),
       onPressed: () => _showCreateWorldDialog(context),
-      icon: const Icon(Icons.add, size: 18),
+      icon: const Icon(Icons.add_rounded, size: 17),
       label: const Text('新建世界观'),
     );
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            AppColors.brand.withValues(alpha: 0.85),
-            AppColors.brandHover,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: AppColors.surface(isDark),
         borderRadius: AppRadius.radiusLg,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.brand.withValues(alpha: 0.25),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(color: AppColors.border(isDark)),
       ),
-      child: isNarrow
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                textBlock,
-                const SizedBox(height: AppSpacing.md),
-                createBtn,
-              ],
-            )
-          : Row(
-              children: [
-                Expanded(child: textBlock),
-                const SizedBox(width: AppSpacing.md),
-                createBtn,
-              ],
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 3.5, color: accent),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.all(
+                  isNarrow ? AppSpacing.md : AppSpacing.lg,
+                ),
+                child: isNarrow
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          textBlock,
+                          const SizedBox(height: AppSpacing.md),
+                          createBtn,
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(child: textBlock),
+                          const SizedBox(width: AppSpacing.md),
+                          createBtn,
+                        ],
+                      ),
+              ),
             ),
+          ],
+        ),
+      ),
     );
   }
 

@@ -52,17 +52,49 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
     final allCharacters = charactersAsync.valueOrNull ?? [];
     final allGroups = groupsAsync.valueOrNull ?? [];
     final isWide = MediaQuery.sizeOf(context).width >= 880;
+    final isCompactTitle = MediaQuery.sizeOf(context).width < 540;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppColors.accent(isDark);
 
     return Scaffold(
       appBar: AppBar(
         title: worldAsync.when(
-          data: (world) => Text(world.name),
+          data: (world) => Row(
+            children: [
+              Flexible(
+                child: Text(world.name, overflow: TextOverflow.ellipsis),
+              ),
+              if (!isCompactTitle && allCharacters.isNotEmpty) ...[
+                const SizedBox(width: AppSpacing.sm),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.bg(isDark),
+                    borderRadius: AppRadius.radiusXs,
+                    border: Border.all(color: AppColors.border(isDark)),
+                  ),
+                  child: Text(
+                    '${allCharacters.length} 角色',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary(isDark),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
           loading: () => const Text('加载中'),
           error: (err, stack) => const Text('错误'),
         ),
         actions: [
           if (widget.selectedGroupId == null) ...[
             SegmentedButton<WorldViewMode>(
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment(
                   value: WorldViewMode.cards,
@@ -83,36 +115,60 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
               selected: {_viewMode},
               onSelectionChanged: (set) =>
                   setState(() => _viewMode = set.first),
-              style: const ButtonStyle(
+              style: SegmentedButton.styleFrom(
                 visualDensity: VisualDensity.compact,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                backgroundColor: AppColors.bg(isDark),
+                selectedBackgroundColor: AppColors.accentTint(isDark),
+                selectedForegroundColor: accent,
+                foregroundColor: AppColors.textSecondary(isDark),
+                side: BorderSide(color: AppColors.border(isDark)),
+                shape: RoundedRectangleBorder(borderRadius: AppRadius.radiusMd),
               ),
             ),
             const SizedBox(width: 8),
           ],
           if (isWide) ...[
-            IconButton(
-              icon: const Icon(Icons.history_edu_rounded),
-              tooltip: '编年史大事件',
-              onPressed: () =>
-                  context.push('/world/${widget.worldId}/chronicle'),
+            Container(
+              margin: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.bg(isDark),
+                borderRadius: AppRadius.radiusMd,
+                border: Border.all(color: AppColors.border(isDark)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _WorldHeaderAction(
+                    icon: Icons.history_edu_rounded,
+                    tooltip: '编年史大事件',
+                    onPressed: () =>
+                        context.push('/world/${widget.worldId}/chronicle'),
+                  ),
+                  _WorldHeaderAction(
+                    icon: Icons.movie_creation_outlined,
+                    tooltip: '故事创作与场景分镜 (Story & Scenes)',
+                    onPressed: () =>
+                        context.push('/world/${widget.worldId}/story'),
+                  ),
+                  _WorldHeaderAction(
+                    icon: Icons.auto_stories_rounded,
+                    tooltip: '世界百科 (Lore)',
+                    onPressed: () =>
+                        context.push('/world/${widget.worldId}/lore'),
+                  ),
+                  _WorldHeaderAction(
+                    icon: Icons.hub_outlined,
+                    tooltip: '知识网络视图 (Knowledge Network)',
+                    onPressed: () => context.push(
+                      '/world/${widget.worldId}/knowledge-network',
+                    ),
+                  ),
+                ],
+              ),
             ),
-            IconButton(
-              icon: const Icon(Icons.movie_creation_outlined),
-              tooltip: '故事创作与场景分镜 (Story & Scenes)',
-              onPressed: () => context.push('/world/${widget.worldId}/story'),
-            ),
-            IconButton(
-              icon: const Icon(Icons.auto_stories_rounded),
-              tooltip: '世界百科 (Lore)',
-              onPressed: () => context.push('/world/${widget.worldId}/lore'),
-            ),
-            IconButton(
-              icon: const Icon(Icons.hub_outlined),
-              tooltip: '知识网络视图 (Knowledge Network)',
-              onPressed: () =>
-                  context.push('/world/${widget.worldId}/knowledge-network'),
-            ),
+            const SizedBox(width: 4),
           ],
           _buildToolsMenu(context, worldAsync.valueOrNull, isWide),
           const SizedBox(width: 8),
@@ -135,11 +191,18 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.radiusMd,
+          side: worldAsync.valueOrNull?.isLocked == true
+              ? BorderSide(color: AppColors.borderStrong(isDark))
+              : BorderSide.none,
+        ),
         backgroundColor: worldAsync.valueOrNull?.isLocked == true
-            ? Theme.of(context).colorScheme.surfaceContainerHighest
-            : AppColors.brand,
+            ? AppColors.surfaceElevated(isDark)
+            : accent,
         foregroundColor: worldAsync.valueOrNull?.isLocked == true
-            ? Theme.of(context).colorScheme.onSurfaceVariant
+            ? AppColors.textSecondary(isDark)
             : Colors.white,
         onPressed: () {
           final currentWorld = worldAsync.valueOrNull;
@@ -152,7 +215,8 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
         icon: Icon(
           worldAsync.valueOrNull?.isLocked == true
               ? Icons.lock_outline_rounded
-              : Icons.add,
+              : Icons.add_rounded,
+          size: 19,
         ),
         label: Text(
           worldAsync.valueOrNull?.isLocked == true ? '已只读锁定' : '新建人物',
@@ -247,36 +311,39 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
   }
 
   Widget _buildLockedBanner(BuildContext context, World world) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Material(
-      color: Colors.amber.withValues(alpha: 0.14),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          children: [
-            Icon(
-              Icons.lock_outline_rounded,
-              size: 18,
-              color: Colors.amber.shade800,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '当前世界观已开启只读防误改锁定，编辑与删除操作已被保护拦截。',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  color: colorScheme.onSurface,
-                  fontWeight: FontWeight.w500,
-                ),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: isDark ? 0.14 : 0.1),
+        border: Border(
+          bottom: BorderSide(color: AppColors.warning.withValues(alpha: 0.35)),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.lock_outline_rounded,
+            size: 16,
+            color: AppColors.warning,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '当前世界观已开启只读防误改锁定，编辑与删除操作已被保护拦截。',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textPrimary(isDark),
+                fontWeight: FontWeight.w500,
               ),
             ),
-            TextButton.icon(
-              onPressed: () => _toggleWorldLock(context, world),
-              icon: const Icon(Icons.lock_open_rounded, size: 16),
-              label: const Text('一键解锁'),
-            ),
-          ],
-        ),
+          ),
+          TextButton.icon(
+            onPressed: () => _toggleWorldLock(context, world),
+            icon: const Icon(Icons.lock_open_rounded, size: 15),
+            label: const Text('一键解锁'),
+          ),
+        ],
       ),
     );
   }
@@ -427,6 +494,7 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
       return const SizedBox(height: AppSpacing.sm);
     }
     if (item.headerTitle != null) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       return Padding(
         padding: const EdgeInsets.only(bottom: AppSpacing.sm),
         child: Row(
@@ -434,18 +502,22 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
             if (item.headerIcon != null) ...[
               Icon(
                 item.headerIcon,
-                size: 16,
-                color: item.headerColor ?? Colors.grey,
+                size: 15,
+                color: item.headerColor ?? AppColors.textSecondary(isDark),
               ),
               const SizedBox(width: AppSpacing.xs),
             ],
             Text(
               item.headerTitle!,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Colors.grey,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textSecondary(isDark),
               ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Divider(height: 1, color: AppColors.border(isDark)),
             ),
           ],
         ),
@@ -559,4 +631,29 @@ class _CardListRow {
       first = null,
       second = null,
       isSpacer = true;
+}
+
+class _WorldHeaderAction extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  const _WorldHeaderAction({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 30, minHeight: 28),
+      icon: Icon(icon, size: 17, color: AppColors.textSecondary(isDark)),
+      onPressed: onPressed,
+    );
+  }
 }

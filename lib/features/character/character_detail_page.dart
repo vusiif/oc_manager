@@ -70,17 +70,46 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     final characterAsync = ref.watch(characterByIdProvider(widget.characterId));
     final fieldsAsync = ref.watch(characterFieldsProvider(widget.characterId));
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = AppColors.accent(isDark);
 
     return Scaffold(
       appBar: AppBar(
         title: characterAsync.when(
-          data: (c) => Text(c.name),
+          data: (c) {
+            final status = CharacterCreationStatus.find(c.status);
+            return Row(
+              children: [
+                Flexible(child: Text(c.name, overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: AppSpacing.sm),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.bg(isDark),
+                    borderRadius: AppRadius.radiusXs,
+                    border: Border.all(color: AppColors.border(isDark)),
+                  ),
+                  child: Text(
+                    status.label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary(isDark),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
           loading: () => const Text('加载中'),
           error: (err, stack) => const Text('错误'),
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.art_track_rounded),
+            icon: const Icon(Icons.art_track_rounded, size: 19),
             tooltip: '生成人设长图海报',
             onPressed: () {
               final character = characterAsync.valueOrNull;
@@ -96,7 +125,8 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.edit),
+            icon: const Icon(Icons.edit_outlined, size: 19),
+            tooltip: '编辑人物',
             onPressed: () {
               final character = characterAsync.valueOrNull;
               if (character != null) {
@@ -138,7 +168,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
               const PopupMenuItem(value: 'add_field', child: Text('添加字段')),
               const PopupMenuItem(
                 value: 'delete',
-                child: Text('删除人物', style: TextStyle(color: Colors.red)),
+                child: Text('删除人物', style: TextStyle(color: AppColors.danger)),
               ),
             ],
             onSelected: (value) {
@@ -191,153 +221,249 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // === 基本信息 + 自定义字段 ===
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.lg),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
+                    // === 基本信息 + 自定义字段（Studio Dossier Card）===
+                    Builder(
+                      builder: (context) {
+                        final genderAccent = character.gender == '男'
+                            ? AppColors.genderMale
+                            : (character.gender == '女'
+                                  ? AppColors.genderFemale
+                                  : (character.gender.isNotEmpty
+                                        ? AppColors.genderOther
+                                        : accent));
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: AppColors.surface(isDark),
+                            borderRadius: AppRadius.radiusLg,
+                            border: Border.all(color: AppColors.border(isDark)),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Stack(
-                                  children: [
-                                    InkWell(
-                                      onTap: () =>
-                                          _pickAndChangeAvatar(character),
-                                      borderRadius: BorderRadius.circular(44),
-                                      child: OcAvatar(
-                                        avatarPath: character.avatarPath,
-                                        name: character.name,
-                                        gender: character.gender,
-                                        size: 88,
-                                        isDraft: character.status == 1,
-                                      ),
+                                Container(width: 3.5, color: genderAccent),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(
+                                      AppSpacing.lg,
                                     ),
-                                    Positioned(
-                                      bottom: 0,
-                                      right: 0,
-                                      child: Tooltip(
-                                        message: '更换立绘/头像',
-                                        child: InkWell(
-                                          onTap: () =>
-                                              _pickAndChangeAvatar(character),
-                                          borderRadius: BorderRadius.circular(
-                                            14,
-                                          ),
-                                          child: Container(
-                                            padding: const EdgeInsets.all(6),
-                                            decoration: BoxDecoration(
-                                              color: theme.colorScheme.primary,
-                                              shape: BoxShape.circle,
-                                              border: Border.all(
-                                                color: Colors.white,
-                                                width: 2,
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.center,
+                                          children: [
+                                            Stack(
+                                              children: [
+                                                Container(
+                                                  padding: const EdgeInsets.all(
+                                                    2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    border: Border.all(
+                                                      color: genderAccent
+                                                          .withValues(
+                                                            alpha: 0.4,
+                                                          ),
+                                                      width: 1.5,
+                                                    ),
+                                                  ),
+                                                  child: InkWell(
+                                                    onTap: () =>
+                                                        _pickAndChangeAvatar(
+                                                          character,
+                                                        ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          44,
+                                                        ),
+                                                    child: OcAvatar(
+                                                      avatarPath:
+                                                          character.avatarPath,
+                                                      name: character.name,
+                                                      gender: character.gender,
+                                                      size: 84,
+                                                      isDraft:
+                                                          character.status == 1,
+                                                    ),
+                                                  ),
+                                                ),
+                                                Positioned(
+                                                  bottom: 0,
+                                                  right: 0,
+                                                  child: Tooltip(
+                                                    message: '更换立绘/头像',
+                                                    child: InkWell(
+                                                      onTap: () =>
+                                                          _pickAndChangeAvatar(
+                                                            character,
+                                                          ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            14,
+                                                          ),
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets.all(
+                                                              5,
+                                                            ),
+                                                        decoration: BoxDecoration(
+                                                          color:
+                                                              AppColors.surfaceElevated(
+                                                                isDark,
+                                                              ),
+                                                          shape:
+                                                              BoxShape.circle,
+                                                          border: Border.all(
+                                                            color:
+                                                                AppColors.borderStrong(
+                                                                  isDark,
+                                                                ),
+                                                            width: 1.2,
+                                                          ),
+                                                        ),
+                                                        child: Icon(
+                                                          Icons
+                                                              .camera_alt_outlined,
+                                                          size: 14,
+                                                          color:
+                                                              AppColors.textPrimary(
+                                                                isDark,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(
+                                              width: AppSpacing.lg,
+                                            ),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    character.name,
+                                                    style: TextStyle(
+                                                      fontSize: 22,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      letterSpacing: -0.3,
+                                                      color:
+                                                          AppColors.textPrimary(
+                                                            isDark,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(
+                                                    height: AppSpacing.sm,
+                                                  ),
+                                                  Wrap(
+                                                    spacing: AppSpacing.sm,
+                                                    runSpacing: AppSpacing.xs,
+                                                    children: [
+                                                      if (character
+                                                          .gender
+                                                          .isNotEmpty)
+                                                        _DossierMetaPill(
+                                                          isDark: isDark,
+                                                          dotColor:
+                                                              genderAccent,
+                                                          label:
+                                                              character.gender,
+                                                        ),
+                                                      _DossierMetaPill(
+                                                        isDark: isDark,
+                                                        dotColor: accent,
+                                                        label: statusInfo.label,
+                                                      ),
+                                                      _DossierMetaPill(
+                                                        isDark: isDark,
+                                                        icon: Icons
+                                                            .calendar_today_outlined,
+                                                        label:
+                                                            '创建于 ${_formatDate(character.createdAt)}',
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ],
                                               ),
                                             ),
-                                            child: const Icon(
-                                              Icons.camera_alt,
-                                              size: 15,
-                                              color: Colors.white,
-                                            ),
-                                          ),
+                                          ],
                                         ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(width: AppSpacing.lg),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        character.name,
-                                        style: const TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const SizedBox(height: AppSpacing.sm),
-                                      Wrap(
-                                        spacing: AppSpacing.sm,
-                                        runSpacing: AppSpacing.xs,
-                                        children: [
-                                          if (character.gender.isNotEmpty)
-                                            Chip(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              label: Text(character.gender),
-                                            ),
-                                          Chip(
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            label: Text(statusInfo.label),
+
+                                        // 自定义字段紧贴基本信息
+                                        if (fields.isNotEmpty) ...[
+                                          const SizedBox(height: 16),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Text(
+                                                '附加信息',
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color:
+                                                      AppColors.textSecondary(
+                                                        isDark,
+                                                      ),
+                                                ),
+                                              ),
+                                              IconButton(
+                                                icon: const Icon(
+                                                  Icons.add_rounded,
+                                                  size: 19,
+                                                ),
+                                                onPressed: () =>
+                                                    _showAddFieldDialog(
+                                                      context,
+                                                      ref,
+                                                    ),
+                                              ),
+                                            ],
                                           ),
-                                          Chip(
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            avatar: const Icon(
-                                              Icons.calendar_today_outlined,
-                                              size: 14,
+                                          const Divider(),
+                                          for (final field in fields)
+                                            CharacterFieldRow(
+                                              field: field,
+                                              characterId: widget.characterId,
                                             ),
-                                            label: Text(
-                                              '创建于 ${_formatDate(character.createdAt)}',
+                                        ],
+                                        if (fields.isEmpty) ...[
+                                          const SizedBox(height: 14),
+                                          Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: OutlinedButton.icon(
+                                              icon: const Icon(
+                                                Icons.add_rounded,
+                                                size: 16,
+                                              ),
+                                              label: const Text('添加附加字段'),
+                                              onPressed: () =>
+                                                  _showAddFieldDialog(
+                                                    context,
+                                                    ref,
+                                                  ),
                                             ),
                                           ),
                                         ],
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-
-                            // 自定义字段紧贴基本信息
-                            if (fields.isNotEmpty) ...[
-                              const SizedBox(height: 16),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    '附加信息',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.add, size: 20),
-                                    onPressed: () =>
-                                        _showAddFieldDialog(context, ref),
-                                  ),
-                                ],
-                              ),
-                              const Divider(),
-                              for (final field in fields)
-                                CharacterFieldRow(
-                                  field: field,
-                                  characterId: widget.characterId,
-                                ),
-                            ],
-                            if (fields.isEmpty) ...[
-                              const SizedBox(height: 12),
-                              Center(
-                                child: OutlinedButton.icon(
-                                  icon: const Icon(Icons.add, size: 16),
-                                  label: const Text('添加附加字段'),
-                                  onPressed: () =>
-                                      _showAddFieldDialog(context, ref),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 16),
 
@@ -521,5 +647,58 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
 
   String _formatDate(DateTime date) {
     return '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  }
+}
+
+class _DossierMetaPill extends StatelessWidget {
+  final bool isDark;
+  final Color? dotColor;
+  final IconData? icon;
+  final String label;
+
+  const _DossierMetaPill({
+    required this.isDark,
+    this.dotColor,
+    this.icon,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.bg(isDark),
+        borderRadius: AppRadius.radiusSm,
+        border: Border.all(color: AppColors.border(isDark)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (dotColor != null) ...[
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: dotColor,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 6),
+          ] else if (icon != null) ...[
+            Icon(icon, size: 12, color: AppColors.textMuted(isDark)),
+            const SizedBox(width: 5),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textSecondary(isDark),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

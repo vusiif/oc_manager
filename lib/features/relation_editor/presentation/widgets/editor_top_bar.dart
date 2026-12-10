@@ -71,11 +71,13 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+  Size get preferredSize => const Size.fromHeight(52.0);
 
   @override
   Widget build(BuildContext context) {
     final canPop = Navigator.of(context).canPop();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppColors.accent(isDark);
 
     return AppBar(
       titleSpacing: AppSpacing.xs,
@@ -132,7 +134,7 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
         },
       ),
       actions: [
-        if (!isCompact && onSwitchWorkspace != null)
+        if (!isCompact && onSwitchWorkspace != null) ...[
           ValueListenableBuilder<CanvasRenderState>(
             valueListenable: renderNotifier,
             builder: (context, state, _) {
@@ -143,93 +145,186 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
                 onPressed: onSwitchWorkspace,
                 icon: Icon(
                   isFamily ? Icons.hub_outlined : Icons.account_tree_outlined,
-                  size: 19,
+                  size: 18,
                 ),
               );
             },
           ),
-        ListenableBuilder(
-          listenable: commandEngine,
-          builder: (context, _) {
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: commandEngine.undoLabel != null
-                      ? '撤销：${commandEngine.undoLabel} (Ctrl+Z)'
-                      : '撤销 (Ctrl+Z)',
-                  onPressed: commandEngine.canUndo ? onUndo : null,
-                  icon: const Icon(Icons.undo, size: 19),
-                ),
-                IconButton(
-                  tooltip: commandEngine.redoLabel != null
-                      ? '重做：${commandEngine.redoLabel} (Ctrl+Shift+Z)'
-                      : '重做 (Ctrl+Shift+Z)',
-                  onPressed: commandEngine.canRedo ? onRedo : null,
-                  icon: const Icon(Icons.redo, size: 19),
-                ),
-              ],
-            );
-          },
-        ),
-        if (!isCompact) ...[
-          ValueListenableBuilder<CanvasRenderState>(
-            valueListenable: renderNotifier,
-            builder: (context, state, _) {
-              return PopupMenuButton<EditorNodeViewMode>(
-                tooltip: '节点显示样式（${state.session.nodeViewMode.label}）',
-                icon: const Icon(Icons.style_outlined, size: 19),
-                onSelected: onChangeViewMode,
-                itemBuilder: (context) => [
-                  for (final mode in EditorNodeViewMode.values)
-                    PopupMenuItem<EditorNodeViewMode>(
-                      value: mode,
-                      child: Row(
-                        children: [
-                          Icon(
-                            state.session.nodeViewMode == mode
-                                ? Icons.radio_button_checked
-                                : Icons.radio_button_off,
-                            size: 16,
-                            color: state.session.nodeViewMode == mode
-                                ? AppColors.brand
-                                : null,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Text(mode.label),
-                        ],
-                      ),
+          const SizedBox(width: 4),
+        ],
+        Container(
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+          decoration: BoxDecoration(
+            color: AppColors.bg(isDark),
+            borderRadius: AppRadius.radiusMd,
+            border: Border.all(color: AppColors.border(isDark)),
+          ),
+          child: ListenableBuilder(
+            listenable: commandEngine,
+            builder: (context, _) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: commandEngine.undoLabel != null
+                        ? '撤销：${commandEngine.undoLabel} (Ctrl+Z)'
+                        : '撤销 (Ctrl+Z)',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 30,
+                      minHeight: 28,
                     ),
+                    onPressed: commandEngine.canUndo ? onUndo : null,
+                    icon: const Icon(Icons.undo, size: 17),
+                  ),
+                  IconButton(
+                    tooltip: commandEngine.redoLabel != null
+                        ? '重做：${commandEngine.redoLabel} (Ctrl+Shift+Z)'
+                        : '重做 (Ctrl+Shift+Z)',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 30,
+                      minHeight: 28,
+                    ),
+                    onPressed: commandEngine.canRedo ? onRedo : null,
+                    icon: const Icon(Icons.redo, size: 17),
+                  ),
                 ],
               );
             },
           ),
-          IconButton(
-            tooltip: showLeftPanel ? '收起人物资源库' : '展开人物资源库',
-            isSelected: showLeftPanel,
-            onPressed: onToggleLeftPanel,
-            icon: const Icon(Icons.view_sidebar_outlined, size: 19),
-          ),
-          IconButton(
-            tooltip: showRightPanel ? '收起属性检查器' : '展开属性检查器',
-            isSelected: showRightPanel,
-            onPressed: onToggleRightPanel,
-            icon: const Icon(Icons.tune, size: 19),
-          ),
-          IconButton(
-            tooltip: isFullscreen ? '退出全屏' : '全屏画布',
-            isSelected: isFullscreen,
-            onPressed: onToggleFullscreen,
-            icon: Icon(
-              isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-              size: 20,
+        ),
+        if (!isCompact) ...[
+          const SizedBox(width: 6),
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppColors.bg(isDark),
+              borderRadius: AppRadius.radiusMd,
+              border: Border.all(color: AppColors.border(isDark)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ValueListenableBuilder<CanvasRenderState>(
+                  valueListenable: renderNotifier,
+                  builder: (context, state, _) {
+                    return PopupMenuButton<EditorNodeViewMode>(
+                      tooltip: '节点显示样式（${state.session.nodeViewMode.label}）',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 30,
+                        minHeight: 28,
+                      ),
+                      icon: Icon(
+                        Icons.style_outlined,
+                        size: 17,
+                        color: AppColors.textSecondary(isDark),
+                      ),
+                      onSelected: onChangeViewMode,
+                      itemBuilder: (context) => [
+                        for (final mode in EditorNodeViewMode.values)
+                          PopupMenuItem<EditorNodeViewMode>(
+                            value: mode,
+                            child: Row(
+                              children: [
+                                Icon(
+                                  state.session.nodeViewMode == mode
+                                      ? Icons.radio_button_checked
+                                      : Icons.radio_button_off,
+                                  size: 16,
+                                  color: state.session.nodeViewMode == mode
+                                      ? accent
+                                      : null,
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Text(mode.label),
+                              ],
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+                IconButton(
+                  tooltip: showLeftPanel ? '收起人物资源库' : '展开人物资源库',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 30,
+                    minHeight: 28,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: showLeftPanel
+                        ? AppColors.accentTint(isDark)
+                        : Colors.transparent,
+                    foregroundColor: showLeftPanel
+                        ? accent
+                        : AppColors.textSecondary(isDark),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: AppRadius.radiusSm,
+                    ),
+                  ),
+                  isSelected: showLeftPanel,
+                  onPressed: onToggleLeftPanel,
+                  icon: const Icon(Icons.view_sidebar_outlined, size: 17),
+                ),
+                IconButton(
+                  tooltip: showRightPanel ? '收起属性检查器' : '展开属性检查器',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 30,
+                    minHeight: 28,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: showRightPanel
+                        ? AppColors.accentTint(isDark)
+                        : Colors.transparent,
+                    foregroundColor: showRightPanel
+                        ? accent
+                        : AppColors.textSecondary(isDark),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: AppRadius.radiusSm,
+                    ),
+                  ),
+                  isSelected: showRightPanel,
+                  onPressed: onToggleRightPanel,
+                  icon: const Icon(Icons.tune_rounded, size: 17),
+                ),
+                IconButton(
+                  tooltip: isFullscreen ? '退出全屏' : '全屏画布',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 30,
+                    minHeight: 28,
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: isFullscreen
+                        ? AppColors.accentTint(isDark)
+                        : Colors.transparent,
+                    foregroundColor: isFullscreen
+                        ? accent
+                        : AppColors.textSecondary(isDark),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: AppRadius.radiusSm,
+                    ),
+                  ),
+                  isSelected: isFullscreen,
+                  onPressed: onToggleFullscreen,
+                  icon: Icon(
+                    isFullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
+                    size: 18,
+                  ),
+                ),
+              ],
             ),
           ),
         ] else
           IconButton(
             tooltip: '打开属性检查器',
             onPressed: onToggleRightPanel,
-            icon: const Icon(Icons.tune, size: 19),
+            icon: const Icon(Icons.tune_rounded, size: 19),
           ),
         ValueListenableBuilder<CanvasRenderState>(
           valueListenable: renderNotifier,
@@ -554,34 +649,41 @@ class _CanvasSwitcherChip extends StatelessWidget {
             ],
           ],
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 160),
+            constraints: const BoxConstraints(maxWidth: 168),
             padding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.sm,
-              vertical: AppSpacing.xs,
+              vertical: 5,
             ),
             decoration: BoxDecoration(
-              color: isDark ? AppColors.darkSurface : AppColors.lightSidebar,
-              borderRadius: AppRadius.radiusSm,
-              border: Border.all(
-                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-              ),
+              color: AppColors.bg(isDark),
+              borderRadius: AppRadius.radiusMd,
+              border: Border.all(color: AppColors.border(isDark)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.layers_outlined, size: 15),
-                const SizedBox(width: AppSpacing.xs),
+                Icon(
+                  Icons.layers_outlined,
+                  size: 14,
+                  color: AppColors.accent(isDark),
+                ),
+                const SizedBox(width: 6),
                 Flexible(
                   child: Text(
                     activeName,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary(isDark),
                     ),
                   ),
                 ),
                 const SizedBox(width: 2),
-                const Icon(Icons.arrow_drop_down, size: 16),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 15,
+                  color: AppColors.textMuted(isDark),
+                ),
               ],
             ),
           ),
@@ -601,12 +703,12 @@ class _ReadOnlyLockChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xxs,
+        vertical: 3,
       ),
       decoration: BoxDecoration(
         color: AppColors.warning.withValues(alpha: 0.14),
-        borderRadius: AppRadius.radiusFull,
-        border: Border.all(color: AppColors.warning.withValues(alpha: 0.45)),
+        borderRadius: AppRadius.radiusMd,
+        border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

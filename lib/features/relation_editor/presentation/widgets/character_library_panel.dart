@@ -46,13 +46,13 @@ class _CharacterLibraryPanelState extends State<CharacterLibraryPanel> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? AppColors.darkSidebar : AppColors.lightSidebar;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final bgColor = AppColors.sidebar(isDark);
+    final borderColor = AppColors.border(isDark);
 
     return Material(
       color: bgColor,
       child: Container(
-        width: widget.isDrawer ? null : 244.0,
+        width: widget.isDrawer ? null : 248.0,
         decoration: BoxDecoration(
           border: widget.isDrawer
               ? null
@@ -105,16 +105,31 @@ class _CharacterLibraryPanelState extends State<CharacterLibraryPanel> {
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      Text(
-                        '$placedCount/${allChars.length}',
-                        style: Theme.of(context).textTheme.labelSmall,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface(isDark),
+                          borderRadius: AppRadius.radiusXs,
+                          border: Border.all(color: borderColor),
+                        ),
+                        child: Text(
+                          '$placedCount/${allChars.length}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary(isDark),
+                          ),
+                        ),
                       ),
                       if (widget.onClose != null)
                         IconButton(
                           tooltip: widget.isDrawer ? '关闭人物资源库' : '隐藏人物资源库',
                           visualDensity: VisualDensity.compact,
                           onPressed: widget.onClose,
-                          icon: const Icon(Icons.chevron_left, size: 20),
+                          icon: const Icon(Icons.chevron_left, size: 19),
                         ),
                     ],
                   ),
@@ -292,11 +307,33 @@ class _FilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 11)),
-      selected: selected,
-      visualDensity: VisualDensity.compact,
-      onSelected: (_) => onTap(),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppColors.accent(isDark);
+    return InkWell(
+      borderRadius: AppRadius.radiusSm,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.accentTint(isDark)
+              : AppColors.surface(isDark),
+          borderRadius: AppRadius.radiusSm,
+          border: Border.all(
+            color: selected
+                ? accent.withValues(alpha: 0.6)
+                : AppColors.border(isDark),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? accent : AppColors.textSecondary(isDark),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -321,77 +358,92 @@ class _CharacterAssetTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Material(
-      color: isSelected
-          ? AppColors.brand.withValues(alpha: isDark ? 0.22 : 0.10)
-          : Colors.transparent,
-      child: InkWell(
-        onTap: isPlaced ? onLocate : (isLocked ? null : onPlace),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.xs,
-          ),
-          child: Row(
-            children: [
-              OcAvatar(
-                avatarPath: character.avatarPath,
-                name: character.name,
-                gender: character.gender,
-                size: 32,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      character.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                      ),
+    final accent = AppColors.accent(isDark);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      child: Material(
+        color: isSelected ? AppColors.accentTint(isDark) : Colors.transparent,
+        borderRadius: AppRadius.radiusSm,
+        child: InkWell(
+          borderRadius: AppRadius.radiusSm,
+          onTap: isPlaced ? onLocate : (isLocked ? null : onPlace),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs + 1,
+            ),
+            child: Row(
+              children: [
+                if (isSelected)
+                  Container(
+                    width: 2.5,
+                    height: 24,
+                    margin: const EdgeInsets.only(right: 6),
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: AppRadius.radiusFull,
                     ),
-                    Text(
-                      () {
-                        final status = isPlaced ? '已在画布' : '未放置';
-                        final g = character.gender.trim();
-                        if (g.isEmpty) return status;
-                        final sym = PedigreeGenderRules.symbol(g);
-                        return sym.isEmpty
-                            ? '$status · $g'
-                            : '$status · $sym $g';
-                      }(),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: isPlaced
-                            ? AppColors.success
-                            : Theme.of(context).textTheme.bodySmall?.color,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (isPlaced)
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(44, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
                   ),
-                  onPressed: onLocate,
-                  child: const Text('定位', style: TextStyle(fontSize: 12)),
-                )
-              else if (!isLocked)
-                IconButton(
-                  tooltip: '放置 ${character.name} 到画布',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onPlace,
-                  icon: const Icon(Icons.add_circle_outline, size: 20),
+                OcAvatar(
+                  avatarPath: character.avatarPath,
+                  name: character.name,
+                  gender: character.gender,
+                  size: 30,
                 ),
-            ],
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        character.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: 13,
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                      Text(
+                        () {
+                          final status = isPlaced ? '已在画布' : '未放置';
+                          final g = character.gender.trim();
+                          if (g.isEmpty) return status;
+                          final sym = PedigreeGenderRules.symbol(g);
+                          return sym.isEmpty
+                              ? '$status · $g'
+                              : '$status · $sym $g';
+                        }(),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: isPlaced
+                              ? AppColors.success
+                              : AppColors.textMuted(isDark),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isPlaced)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(42, 30),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                    onPressed: onLocate,
+                    child: const Text('定位', style: TextStyle(fontSize: 11.5)),
+                  )
+                else if (!isLocked)
+                  IconButton(
+                    tooltip: '放置 ${character.name} 到画布',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onPlace,
+                    icon: const Icon(Icons.add_circle_outline, size: 19),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

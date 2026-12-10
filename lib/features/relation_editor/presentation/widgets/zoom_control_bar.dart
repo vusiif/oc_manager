@@ -25,9 +25,8 @@ class ZoomControlBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = (isDark ? AppColors.darkSurface : AppColors.lightSurface)
-        .withValues(alpha: 0.94);
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final bgColor = AppColors.surfaceElevated(isDark).withValues(alpha: 0.96);
+    final borderColor = AppColors.borderStrong(isDark);
 
     return ValueListenableBuilder<CanvasRenderState>(
       valueListenable: renderNotifier,
@@ -41,17 +40,21 @@ class ZoomControlBar extends StatelessWidget {
             : (selectedEdges > 0 ? ' · 已选 $selectedEdges 条关系' : '');
 
         return Material(
-          elevation: 3,
-          borderRadius: AppRadius.radiusFull,
+          elevation: 0,
+          borderRadius: AppRadius.radiusMd,
           color: bgColor,
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xs,
-              vertical: 2,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
             decoration: BoxDecoration(
-              borderRadius: AppRadius.radiusFull,
+              borderRadius: AppRadius.radiusMd,
               border: Border.all(color: borderColor),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -61,17 +64,17 @@ class ZoomControlBar extends StatelessWidget {
                     tooltip: '缩小',
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
+                      minWidth: 30,
+                      minHeight: 30,
                     ),
                     visualDensity: VisualDensity.compact,
                     onPressed: onZoomOut,
-                    icon: const Icon(Icons.remove, size: 17),
+                    icon: const Icon(Icons.remove, size: 16),
                   ),
                   Tooltip(
                     message: '重置缩放到 100%',
                     child: InkWell(
-                      borderRadius: AppRadius.radiusSm,
+                      borderRadius: AppRadius.radiusXs,
                       onTap: onResetZoom,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -83,7 +86,12 @@ class ZoomControlBar extends StatelessWidget {
                           child: Text(
                             '$percent%',
                             style: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(fontWeight: FontWeight.w600),
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                           ),
                         ),
                       ),
@@ -93,35 +101,35 @@ class ZoomControlBar extends StatelessWidget {
                     tooltip: '放大',
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
+                      minWidth: 30,
+                      minHeight: 30,
                     ),
                     visualDensity: VisualDensity.compact,
                     onPressed: onZoomIn,
-                    icon: const Icon(Icons.add, size: 17),
+                    icon: const Icon(Icons.add, size: 16),
                   ),
                   IconButton(
                     tooltip: '适应全部节点',
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
+                      minWidth: 30,
+                      minHeight: 30,
                     ),
                     visualDensity: VisualDensity.compact,
                     onPressed: onFitAll,
-                    icon: const Icon(Icons.fit_screen_outlined, size: 17),
+                    icon: const Icon(Icons.fit_screen_outlined, size: 16),
                   ),
                   if (selectedNodes > 0)
                     IconButton(
                       tooltip: '适应选中节点',
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
+                        minWidth: 30,
+                        minHeight: 30,
                       ),
                       visualDensity: VisualDensity.compact,
                       onPressed: onFitSelection,
-                      icon: const Icon(Icons.center_focus_strong, size: 17),
+                      icon: const Icon(Icons.center_focus_strong, size: 16),
                     ),
                 ];
 
@@ -139,7 +147,14 @@ class ZoomControlBar extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     ...buttons,
-                    const SizedBox(width: AppSpacing.xs),
+                    Container(
+                      width: 1,
+                      height: 16,
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xs + 2,
+                      ),
+                      color: AppColors.border(isDark),
+                    ),
                     Flexible(
                       child: Padding(
                         padding: const EdgeInsets.only(right: AppSpacing.sm),

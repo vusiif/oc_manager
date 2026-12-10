@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/design/design_tokens.dart';
 import '../../domain/editor_state.dart';
 
-/// Compact floating pill toolbar over the top-center of the canvas for
+/// Compact floating studio toolbar over the top-center of the canvas for
 /// switching primary interaction modes (Select / Pan / Connect).
 class FloatingModeToolbar extends StatelessWidget {
   final ValueNotifier<CanvasRenderState> renderNotifier;
@@ -18,9 +18,8 @@ class FloatingModeToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = (isDark ? AppColors.darkSurface : AppColors.lightSurface)
-        .withValues(alpha: 0.94);
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final bgColor = AppColors.surfaceElevated(isDark).withValues(alpha: 0.96);
+    final borderColor = AppColors.borderStrong(isDark);
 
     return ValueListenableBuilder<CanvasRenderState>(
       valueListenable: renderNotifier,
@@ -30,17 +29,21 @@ class FloatingModeToolbar extends StatelessWidget {
             state.document.isWorldLocked || state.session.isReadOnly;
 
         return Material(
-          elevation: 3,
-          borderRadius: AppRadius.radiusFull,
+          elevation: 0,
+          borderRadius: AppRadius.radiusMd,
           color: bgColor,
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xs,
-              vertical: AppSpacing.xxs,
-            ),
+            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              borderRadius: AppRadius.radiusFull,
+              borderRadius: AppRadius.radiusMd,
               border: Border.all(color: borderColor),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -52,6 +55,7 @@ class FloatingModeToolbar extends StatelessWidget {
                   selected: mode == EditorToolMode.select,
                   onTap: () => onSelectMode(EditorToolMode.select),
                 ),
+                const SizedBox(width: 2),
                 _ModeButton(
                   tooltip: '平移模式',
                   label: '手型',
@@ -59,7 +63,8 @@ class FloatingModeToolbar extends StatelessWidget {
                   selected: mode == EditorToolMode.pan,
                   onTap: () => onSelectMode(EditorToolMode.pan),
                 ),
-                if (!isLocked)
+                if (!isLocked) ...[
+                  const SizedBox(width: 2),
                   _ModeButton(
                     tooltip: '连线模式',
                     label: '连线',
@@ -67,6 +72,7 @@ class FloatingModeToolbar extends StatelessWidget {
                     selected: mode == EditorToolMode.connect,
                     onTap: () => onSelectMode(EditorToolMode.connect),
                   ),
+                ],
               ],
             ),
           ),
@@ -93,7 +99,9 @@ class _ModeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.brand : null;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = AppColors.accent(isDark);
+    final color = selected ? accent : AppColors.textSecondary(isDark);
     return Semantics(
       button: true,
       selected: selected,
@@ -101,28 +109,29 @@ class _ModeButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: InkWell(
-          borderRadius: AppRadius.radiusFull,
+          borderRadius: AppRadius.radiusSm,
           onTap: onTap,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 36, minWidth: 48),
+            constraints: const BoxConstraints(minHeight: 32, minWidth: 48),
             padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: AppSpacing.xs,
+              horizontal: AppSpacing.sm + 2,
+              vertical: 5,
             ),
             decoration: BoxDecoration(
               color: selected
-                  ? AppColors.brand.withValues(alpha: 0.14)
+                  ? AppColors.accentTint(isDark)
                   : Colors.transparent,
-              borderRadius: AppRadius.radiusFull,
+              borderRadius: AppRadius.radiusSm,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 17, color: color),
-                const SizedBox(width: AppSpacing.xs),
+                Icon(icon, size: 15, color: color),
+                const SizedBox(width: 5),
                 Text(
                   label,
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontSize: 12,
                     color: color,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   ),

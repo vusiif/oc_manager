@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/design/design_tokens.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
 import '../../../providers/group_provider.dart';
@@ -67,54 +68,89 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
         });
       },
       builder: (context, candidateData, rejectedData) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final accent = AppColors.accent(isDark);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             InkWell(
+              borderRadius: AppRadius.radiusSm,
               onTap: widget.onWorldTap,
               child: Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                color: _isDragOver
-                    ? Colors.green.withValues(alpha: 0.2)
-                    : widget.isSelected
-                    ? Theme.of(
-                        context,
-                      ).colorScheme.primaryContainer.withValues(alpha: 0.3)
-                    : null,
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  borderRadius: AppRadius.radiusSm,
+                  color: _isDragOver
+                      ? AppColors.success.withValues(alpha: 0.14)
+                      : widget.isSelected
+                      ? AppColors.accentTint(isDark)
+                      : null,
+                  border: _isDragOver
+                      ? Border.all(
+                          color: AppColors.success.withValues(alpha: 0.5),
+                        )
+                      : null,
+                ),
                 child: Row(
                   children: [
+                    if (widget.isSelected)
+                      Container(
+                        width: 2.5,
+                        height: 16,
+                        margin: const EdgeInsets.only(right: 4),
+                        decoration: BoxDecoration(
+                          color: accent,
+                          borderRadius: AppRadius.radiusFull,
+                        ),
+                      ),
                     GestureDetector(
                       onTap: widget.onToggle,
                       child: Icon(
                         widget.isExpanded
-                            ? Icons.keyboard_arrow_down
-                            : Icons.keyboard_arrow_right,
-                        size: 18,
-                        color: Colors.grey,
+                            ? Icons.keyboard_arrow_down_rounded
+                            : Icons.keyboard_arrow_right_rounded,
+                        size: 16,
+                        color: AppColors.textMuted(isDark),
                       ),
                     ),
                     const SizedBox(width: 4),
                     Icon(
-                      Icons.public,
-                      size: 16,
-                      color: _isDragOver ? Colors.green : Colors.blue,
+                      Icons.public_rounded,
+                      size: 15,
+                      color: _isDragOver
+                          ? AppColors.success
+                          : (widget.isSelected
+                                ? accent
+                                : AppColors.textSecondary(isDark)),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         widget.world.name,
-                        style: const TextStyle(fontSize: 14),
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: widget.isSelected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: widget.isSelected
+                              ? AppColors.textPrimary(isDark)
+                              : AppColors.textPrimary(isDark),
+                        ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.add, size: 16),
+                      icon: Icon(
+                        Icons.add_rounded,
+                        size: 15,
+                        color: AppColors.textMuted(isDark),
+                      ),
                       tooltip: '新建分组',
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(
-                        minWidth: 28,
-                        minHeight: 28,
+                        minWidth: 26,
+                        minHeight: 26,
                       ),
                       onPressed: () => _showCreateGroupDialog(context),
                     ),
@@ -180,54 +216,70 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
                           Draggable<int>(
                             data: character.id,
                             feedback: Material(
-                              elevation: 4,
+                              elevation: 6,
+                              borderRadius: AppRadius.radiusSm,
+                              color: Colors.transparent,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
+                                  horizontal: 10,
+                                  vertical: 5,
                                 ),
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.primaryContainer,
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceElevated(isDark),
+                                  borderRadius: AppRadius.radiusSm,
+                                  border: Border.all(
+                                    color: AppColors.borderStrong(isDark),
+                                  ),
+                                ),
                                 child: Text(
                                   character.name,
-                                  style: const TextStyle(fontSize: 12),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textPrimary(isDark),
+                                  ),
                                 ),
                               ),
                             ),
                             child: InkWell(
+                              borderRadius: AppRadius.radiusSm,
                               onTap: () => widget.onCharacterSelected(
                                 character.id,
                                 null,
                               ),
                               child: Container(
-                                height: 32,
+                                height: 30,
                                 padding: const EdgeInsets.only(
-                                  left: 32,
-                                  right: 8,
+                                  left: 24,
+                                  right: 6,
                                 ),
-                                color: isCharSelected
-                                    ? Theme.of(context)
-                                          .colorScheme
-                                          .primaryContainer
-                                          .withValues(alpha: 0.3)
-                                    : null,
+                                decoration: BoxDecoration(
+                                  borderRadius: AppRadius.radiusSm,
+                                  color: isCharSelected
+                                      ? AppColors.accentTint(isDark)
+                                      : null,
+                                ),
                                 child: Row(
                                   children: [
-                                    CircleAvatar(
-                                      radius: 10,
-                                      backgroundColor: Theme.of(
-                                        context,
-                                      ).colorScheme.primaryContainer,
+                                    Container(
+                                      width: 20,
+                                      height: 20,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.accentTint(isDark),
+                                        borderRadius: AppRadius.radiusXs,
+                                        border: Border.all(
+                                          color: accent.withValues(alpha: 0.22),
+                                        ),
+                                      ),
                                       child: Text(
                                         character.name.isNotEmpty
                                             ? character.name[0]
                                             : '?',
                                         style: TextStyle(
                                           fontSize: 10,
-                                          color: Theme.of(
-                                            context,
-                                          ).colorScheme.onPrimaryContainer,
+                                          fontWeight: FontWeight.w600,
+                                          color: accent,
                                         ),
                                       ),
                                     ),
@@ -235,7 +287,15 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
                                     Expanded(
                                       child: Text(
                                         character.name,
-                                        style: const TextStyle(fontSize: 12),
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: isCharSelected
+                                              ? FontWeight.w600
+                                              : FontWeight.normal,
+                                          color: isCharSelected
+                                              ? AppColors.textPrimary(isDark)
+                                              : AppColors.textSecondary(isDark),
+                                        ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
