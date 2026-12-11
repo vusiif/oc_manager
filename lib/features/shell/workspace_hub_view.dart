@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/design/components/confirmation_dialog.dart';
 import '../../core/design/components/empty_state.dart';
 import '../../core/design/components/world_card.dart';
 import '../../core/design/design_tokens.dart';
 import '../../core/services/recent_items_service.dart';
 import '../../core/services/sample_world_service.dart';
+import '../../data/database/app_database.dart';
 import '../../providers/world_provider.dart';
 import '../world/world_dialog.dart';
 import 'workspace_recent_section.dart';
@@ -121,10 +123,8 @@ class WorkspaceHubView extends ConsumerWidget {
                               context: context,
                               builder: (_) => WorldDialog(world: world),
                             ),
-                            onDelete: () => showDialog(
-                              context: context,
-                              builder: (_) => WorldDialog(world: world),
-                            ),
+                            onDelete: () =>
+                                _confirmDeleteWorld(context, ref, world),
                           );
                         },
                       ),
@@ -232,38 +232,72 @@ class WorkspaceHubView extends ConsumerWidget {
         border: Border.all(color: AppColors.border(isDark)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 3.5, color: accent),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.all(
-                  isNarrow ? AppSpacing.md : AppSpacing.lg,
-                ),
-                child: isNarrow
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          textBlock,
-                          const SizedBox(height: AppSpacing.md),
-                          createBtn,
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          Expanded(child: textBlock),
-                          const SizedBox(width: AppSpacing.md),
-                          createBtn,
-                        ],
-                      ),
-              ),
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 3.5),
+            child: Padding(
+              padding: EdgeInsets.all(isNarrow ? AppSpacing.md : AppSpacing.lg),
+              child: isNarrow
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        textBlock,
+                        const SizedBox(height: AppSpacing.md),
+                        createBtn,
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: textBlock),
+                        const SizedBox(width: AppSpacing.md),
+                        createBtn,
+                      ],
+                    ),
             ),
-          ],
-        ),
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 3.5,
+            child: ColoredBox(color: accent),
+          ),
+        ],
       ),
     );
+  }
+
+  Future<void> _confirmDeleteWorld(
+    BuildContext context,
+    WidgetRef ref,
+    World world,
+  ) async {
+    final confirmed = await showConfirmDialog(
+      context: context,
+      title: '删除世界观',
+      content: '确定要删除世界观「${world.name}」吗？该世界观将移入回收站。',
+      confirmLabel: '删除',
+      isDestructive: true,
+    );
+    if (!confirmed || !context.mounted) return;
+    try {
+      await ref.read(worldActionsProvider).delete(world.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('已将世界观「${world.name}」移入回收站')));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('删除世界观失败: $e'),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    }
   }
 
   void _showCreateWorldDialog(BuildContext context) {

@@ -208,30 +208,16 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   Widget _buildTreeSidebar({bool closeDrawerOnSelect = false}) {
-    void maybeCloseDrawer() {
-      if (closeDrawerOnSelect && Navigator.canPop(context)) {
-        Navigator.pop(context);
-      }
-    }
-
     return TreeSidebar(
       selectedWorldId: _selectedWorldId,
       selectedGroupId: _selectedGroupId,
       selectedCharacterId: _selectedCharacterId,
-      onWorldSelected: (worldId) {
-        _selectWorld(worldId);
-        maybeCloseDrawer();
-      },
-      onGroupSelected: (groupId) {
-        setState(() {
-          _selectedGroupId = groupId;
-          _selectedCharacterId = null;
-        });
-        maybeCloseDrawer();
-      },
-      onCharacterSelected: (characterId) {
-        _selectCharacter(characterId);
-        maybeCloseDrawer();
+      onSelectLocation: (worldId, groupId, characterId) {
+        _selectLocation(worldId, groupId, characterId);
+        if (closeDrawerOnSelect &&
+            (_scaffoldKey.currentState?.isDrawerOpen ?? false)) {
+          _scaffoldKey.currentState?.closeDrawer();
+        }
       },
     );
   }
@@ -520,6 +506,25 @@ class _MainShellState extends ConsumerState<MainShell> {
       selectedGroupId: _selectedGroupId,
       onCharacterSelected: _selectCharacter,
     );
+  }
+
+  void _selectLocation(int? worldId, int? groupId, int? characterId) {
+    final worldChanged = _selectedWorldId != worldId;
+    setState(() {
+      _selectedWorldId = worldId;
+      _selectedGroupId = groupId;
+      _selectedCharacterId = characterId;
+    });
+    if (worldChanged) {
+      ref.read(activeWorldIdProvider.notifier).state = worldId;
+    }
+    if (worldId != null && characterId != null) {
+      ref
+          .read(recentItemsProvider.notifier)
+          .recordCharacterById(worldId, characterId);
+    } else if (worldId != null && groupId == null) {
+      ref.read(recentItemsProvider.notifier).recordWorldById(worldId);
+    }
   }
 
   void _selectWorld(int? worldId) {

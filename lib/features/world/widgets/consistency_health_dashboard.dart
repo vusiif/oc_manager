@@ -68,7 +68,10 @@ class ConsistencyHealthDashboard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       '自洽健康指数：$scoreStatus',
@@ -77,7 +80,6 @@ class ConsistencyHealthDashboard extends StatelessWidget {
                         color: scoreColor,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,

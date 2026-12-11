@@ -72,12 +72,17 @@ class _ConsistencyCheckerDialogState
     final reportAsync = ref.watch(consistencyReportProvider(widget.worldId));
     final issueStatusMap = ref.watch(worldIssueStatusProvider(widget.worldId));
 
+    final isCompactScreen = MediaQuery.sizeOf(context).width < 720;
+
     return Dialog(
+      insetPadding: isCompactScreen
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 16)
+          : null,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760, maxHeight: 800),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(isCompactScreen ? 14 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -93,22 +98,28 @@ class _ConsistencyCheckerDialogState
                     child: Icon(
                       Icons.fact_check_rounded,
                       color: theme.colorScheme.primary,
-                      size: 22,
+                      size: isCompactScreen ? 20 : 22,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           '世界设定一致性检查器',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              (isCompactScreen
+                                      ? theme.textTheme.titleMedium
+                                      : theme.textTheme.titleLarge)
+                                  ?.copyWith(fontWeight: FontWeight.bold),
                         ),
                         Text(
                           '${widget.worldName} · 逻辑自洽体检与工作台',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.outline,
                           ),
@@ -119,17 +130,26 @@ class _ConsistencyCheckerDialogState
                   IconButton(
                     icon: const Icon(Icons.tune_rounded),
                     tooltip: '规则配置',
+                    visualDensity: isCompactScreen
+                        ? VisualDensity.compact
+                        : null,
                     onPressed: () => _showRuleConfigDialog(context),
                   ),
                   IconButton(
                     icon: const Icon(Icons.refresh_rounded),
                     tooltip: '重新扫描检查',
+                    visualDensity: isCompactScreen
+                        ? VisualDensity.compact
+                        : null,
                     onPressed: () => ref.invalidate(
                       consistencyReportProvider(widget.worldId),
                     ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close_rounded),
+                    visualDensity: isCompactScreen
+                        ? VisualDensity.compact
+                        : null,
                     onPressed: () => Navigator.pop(context),
                   ),
                 ],
@@ -210,37 +230,50 @@ class _ConsistencyCheckerDialogState
                         const SizedBox(height: 14),
 
                         // 状态切换 (待办事项 vs 已处理) 与过滤栏
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          alignment: WrapAlignment.spaceBetween,
                           children: [
-                            SegmentedButton<bool>(
-                              segments: [
-                                ButtonSegment<bool>(
-                                  value: false,
-                                  label: Text('待办事项 (${activeIssues.length})'),
-                                  icon: const Icon(
-                                    Icons.pending_actions_rounded,
-                                    size: 16,
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: SegmentedButton<bool>(
+                                segments: [
+                                  ButtonSegment<bool>(
+                                    value: false,
+                                    label: Text(
+                                      '待办事项 (${activeIssues.length})',
+                                    ),
+                                    icon: const Icon(
+                                      Icons.pending_actions_rounded,
+                                      size: 16,
+                                    ),
                                   ),
-                                ),
-                                ButtonSegment<bool>(
-                                  value: true,
-                                  label: Text(
-                                    '已处理/忽略 (${processedIssues.length})',
+                                  ButtonSegment<bool>(
+                                    value: true,
+                                    label: Text(
+                                      '已处理/忽略 (${processedIssues.length})',
+                                    ),
+                                    icon: const Icon(
+                                      Icons.done_all_rounded,
+                                      size: 16,
+                                    ),
                                   ),
-                                  icon: const Icon(
-                                    Icons.done_all_rounded,
-                                    size: 16,
-                                  ),
-                                ),
-                              ],
-                              selected: {_showResolvedOrIgnored},
-                              onSelectionChanged: (set) {
-                                setState(() {
-                                  _showResolvedOrIgnored = set.first;
-                                });
-                              },
+                                ],
+                                selected: {_showResolvedOrIgnored},
+                                style: isCompactScreen
+                                    ? const ButtonStyle(
+                                        visualDensity: VisualDensity.compact,
+                                      )
+                                    : null,
+                                onSelectionChanged: (set) {
+                                  setState(() {
+                                    _showResolvedOrIgnored = set.first;
+                                  });
+                                },
+                              ),
                             ),
-                            const Spacer(),
                             if (_selectedCategory != null ||
                                 _selectedSeverity != null)
                               TextButton.icon(

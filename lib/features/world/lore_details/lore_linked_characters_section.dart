@@ -32,35 +32,41 @@ class LoreLinkedCharactersSection extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Icon(
-                  entity.entityType == 'item'
-                      ? Icons.person_pin_circle_outlined
-                      : entity.entityType == 'race'
-                      ? Icons.family_restroom_rounded
-                      : entity.entityType == 'ability'
-                      ? Icons.auto_awesome_rounded
-                      : Icons.group_rounded,
-                  size: 16,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  entity.entityType == 'faction'
-                      ? '组织成员 / 领导层 (${members.length})'
-                      : entity.entityType == 'item'
-                      ? '持有者与制造传承 (${members.length})'
-                      : entity.entityType == 'race'
-                      ? '族系角色与血脉成员 (${members.length})'
-                      : entity.entityType == 'ability'
-                      ? '创造宗师与修习掌握者 (${members.length})'
-                      : '关联人物 / 常驻居民 (${members.length})',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
+            Expanded(
+              child: Row(
+                children: [
+                  Icon(
+                    entity.entityType == 'item'
+                        ? Icons.person_pin_circle_outlined
+                        : entity.entityType == 'race'
+                        ? Icons.family_restroom_rounded
+                        : entity.entityType == 'ability'
+                        ? Icons.auto_awesome_rounded
+                        : Icons.group_rounded,
+                    size: 16,
+                    color: theme.colorScheme.primary,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      entity.entityType == 'faction'
+                          ? '组织成员 / 领导层 (${members.length})'
+                          : entity.entityType == 'item'
+                          ? '持有者与制造传承 (${members.length})'
+                          : entity.entityType == 'race'
+                          ? '族系角色与血脉成员 (${members.length})'
+                          : entity.entityType == 'ability'
+                          ? '创造宗师与修习掌握者 (${members.length})'
+                          : '关联人物 / 常驻居民 (${members.length})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             TextButton.icon(
               onPressed: onAddPressed,

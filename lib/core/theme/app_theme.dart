@@ -76,7 +76,7 @@ class AppTheme {
       primaryContainer: accentTint,
       onPrimaryContainer: isDark ? textPrimary : AppColors.brandHover,
       secondary: textSecondary,
-      onSecondary: Colors.white,
+      onSecondary: isDark ? AppColors.darkBg : Colors.white,
       secondaryContainer: surfaceHover,
       onSecondaryContainer: textPrimary,
       tertiary: AppColors.info,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
 
 /// Single read-only row displaying a label and value pair in character details.
@@ -29,7 +30,7 @@ class CharacterInfoRow extends StatelessWidget {
 
 /// Editable custom field row supporting inline updates and error protection.
 class CharacterFieldRow extends ConsumerStatefulWidget {
-  final dynamic field;
+  final CharacterField field;
   final int characterId;
 
   const CharacterFieldRow({
@@ -49,6 +50,19 @@ class _CharacterFieldRowState extends ConsumerState<CharacterFieldRow> {
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.field.value ?? '');
+  }
+
+  @override
+  void didUpdateWidget(covariant CharacterFieldRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextValue = widget.field.value ?? '';
+    if (oldWidget.characterId != widget.characterId ||
+        oldWidget.field.id != widget.field.id ||
+        (oldWidget.field.value ?? '') != nextValue) {
+      if (_controller.text != nextValue) {
+        _controller.text = nextValue;
+      }
+    }
   }
 
   @override
@@ -99,9 +113,9 @@ class _CharacterFieldRowState extends ConsumerState<CharacterFieldRow> {
     );
   }
 
-  void _save(String value) {
+  Future<void> _save(String value) async {
     try {
-      ref
+      await ref
           .read(characterActionsProvider)
           .updateField(
             widget.characterId,

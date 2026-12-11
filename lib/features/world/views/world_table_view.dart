@@ -26,6 +26,7 @@ class WorldTableView extends ConsumerStatefulWidget {
 }
 
 class _WorldTableViewState extends ConsumerState<WorldTableView> {
+  final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String? _genderFilter;
   int? _statusFilter;
@@ -37,6 +38,12 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
 
   static const int _pageSize = 50;
   int _currentPage = 0;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -99,106 +106,150 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
           color: theme.colorScheme.surfaceContainerHighest.withValues(
             alpha: 0.25,
           ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  // 搜索框
-                  Expanded(
-                    flex: 3,
-                    child: SizedBox(
-                      height: 36,
-                      child: TextField(
-                        decoration: InputDecoration(
-                          hintText: '搜索人物姓名或小传…',
-                          prefixIcon: const Icon(Icons.search, size: 16),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear, size: 16),
-                                  onPressed: () =>
-                                      setState(() => _searchQuery = ''),
-                                )
-                              : null,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        onChanged: (val) =>
-                            setState(() => _searchQuery = val.trim()),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 720;
+
+              final searchField = SizedBox(
+                height: 36,
+                child: TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: '搜索人物姓名或小传…',
+                    prefixIcon: const Icon(Icons.search, size: 16),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 16),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {
+                                _searchQuery = '';
+                                _currentPage = 0;
+                              });
+                            },
+                          )
+                        : null,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  onChanged: (val) => setState(() {
+                    _searchQuery = val.trim();
+                    _currentPage = 0;
+                  }),
+                ),
+              );
+
+              final genderDropdown = DropdownButton<String?>(
+                value: _genderFilter,
+                hint: const Text('全部性别', style: TextStyle(fontSize: 13)),
+                underline: const SizedBox.shrink(),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('全部性别')),
+                  for (final g in allGenders)
+                    DropdownMenuItem(value: g, child: Text(g)),
+                ],
+                onChanged: (val) => setState(() {
+                  _genderFilter = val;
+                  _currentPage = 0;
+                }),
+              );
+
+              final statusDropdown = DropdownButton<int?>(
+                value: _statusFilter,
+                hint: const Text('全部状态', style: TextStyle(fontSize: 13)),
+                underline: const SizedBox.shrink(),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('全部状态')),
+                  for (final s in CharacterCreationStatus.all)
+                    DropdownMenuItem(
+                      value: s.code,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(s.icon, size: 14, color: s.color),
+                          const SizedBox(width: 6),
+                          Text(s.label),
+                        ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-
-                  // 性别筛选
-                  DropdownButton<String?>(
-                    value: _genderFilter,
-                    hint: const Text('全部性别', style: TextStyle(fontSize: 13)),
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('全部性别')),
-                      for (final g in allGenders)
-                        DropdownMenuItem(value: g, child: Text(g)),
-                    ],
-                    onChanged: (val) => setState(() => _genderFilter = val),
-                  ),
-                  const SizedBox(width: 12),
-
-                  // 状态筛选
-                  DropdownButton<int?>(
-                    value: _statusFilter,
-                    hint: const Text('全部状态', style: TextStyle(fontSize: 13)),
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('全部状态')),
-                      for (final s in CharacterCreationStatus.all)
-                        DropdownMenuItem(
-                          value: s.code,
-                          child: Row(
-                            children: [
-                              Icon(s.icon, size: 14, color: s.color),
-                              const SizedBox(width: 6),
-                              Text(s.label),
-                            ],
-                          ),
-                        ),
-                    ],
-                    onChanged: (val) => setState(() => _statusFilter = val),
-                  ),
-                  const SizedBox(width: 12),
-
-                  // 收藏 / 置顶 FilterChips
-                  FilterChip(
-                    avatar: const Icon(
-                      Icons.star_rounded,
-                      size: 14,
-                      color: Color(0xFFF59E0B),
-                    ),
-                    label: const Text('仅收藏'),
-                    selected: _onlyFavorite,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (sel) => setState(() => _onlyFavorite = sel),
-                  ),
-                  const SizedBox(width: 6),
-                  FilterChip(
-                    avatar: Icon(
-                      Icons.push_pin_rounded,
-                      size: 14,
-                      color: theme.colorScheme.primary,
-                    ),
-                    label: const Text('仅置顶'),
-                    selected: _onlyPinned,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (sel) => setState(() => _onlyPinned = sel),
-                  ),
                 ],
-              ),
-            ],
+                onChanged: (val) => setState(() {
+                  _statusFilter = val;
+                  _currentPage = 0;
+                }),
+              );
+
+              final favoriteChip = FilterChip(
+                avatar: const Icon(
+                  Icons.star_rounded,
+                  size: 14,
+                  color: Color(0xFFF59E0B),
+                ),
+                label: const Text('仅收藏'),
+                selected: _onlyFavorite,
+                visualDensity: VisualDensity.compact,
+                onSelected: (sel) => setState(() {
+                  _onlyFavorite = sel;
+                  _currentPage = 0;
+                }),
+              );
+
+              final pinnedChip = FilterChip(
+                avatar: Icon(
+                  Icons.push_pin_rounded,
+                  size: 14,
+                  color: theme.colorScheme.primary,
+                ),
+                label: const Text('仅置顶'),
+                selected: _onlyPinned,
+                visualDensity: VisualDensity.compact,
+                onSelected: (sel) => setState(() {
+                  _onlyPinned = sel;
+                  _currentPage = 0;
+                }),
+              );
+
+              if (isNarrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchField,
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        genderDropdown,
+                        statusDropdown,
+                        favoriteChip,
+                        pinnedChip,
+                      ],
+                    ),
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(flex: 3, child: searchField),
+                  const SizedBox(width: 12),
+                  genderDropdown,
+                  const SizedBox(width: 12),
+                  statusDropdown,
+                  const SizedBox(width: 12),
+                  favoriteChip,
+                  const SizedBox(width: 6),
+                  pinnedChip,
+                ],
+              );
+            },
           ),
         ),
         const Divider(height: 1),

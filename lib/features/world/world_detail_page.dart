@@ -416,7 +416,9 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
     final normal = characters
         .where((c) => !c.isPinned && c.status == 0)
         .toList();
-    final drafts = characters.where((c) => c.status == 1).toList();
+    final drafts = characters
+        .where((c) => !c.isPinned && c.status == 1)
+        .toList();
     final others = characters
         .where((c) => !c.isPinned && c.status > 1)
         .toList();

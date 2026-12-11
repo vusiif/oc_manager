@@ -98,12 +98,17 @@ class LoreEntityDetailDialog extends ConsumerWidget {
         .where((t) => t.isNotEmpty)
         .toList();
 
+    final isCompactScreen = MediaQuery.sizeOf(context).width < 720;
+
     return Dialog(
+      insetPadding: isCompactScreen
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 16)
+          : null,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680, maxHeight: 780),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(isCompactScreen ? 14 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -162,10 +167,9 @@ class LoreEntityDetailDialog extends ConsumerWidget {
               ],
 
               // 头部：类型徽章、名称、编辑/删除
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Container(
+              Builder(
+                builder: (context) {
+                  final typeBadge = Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 4,
@@ -196,105 +200,158 @@ class LoreEntityDetailDialog extends ConsumerWidget {
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            entity.name,
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        LoreHeaderBadges(customFields: customFields),
-                      ],
+                  );
+
+                  final actionButtons = [
+                    IconButton(
+                      icon: const Icon(Icons.history_rounded, size: 20),
+                      tooltip: '版本历史与快照恢复',
+                      visualDensity: isCompactScreen
+                          ? VisualDensity.compact
+                          : null,
+                      onPressed: () {
+                        RevisionHistoryDialog.show(
+                          context,
+                          worldId: entity.worldId,
+                          entityType: 'lore',
+                          entityId: entity.id,
+                          entityName: entity.name,
+                          currentContent: entity.content,
+                          lore: entity,
+                          onRestore: (rev) async {
+                            await ref
+                                .read(revisionActionsProvider)
+                                .restoreLoreContent(
+                                  revisionId: rev.id,
+                                  lore: entity,
+                                );
+                          },
+                        );
+                      },
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.history_rounded, size: 20),
-                    tooltip: '版本历史与快照恢复',
-                    onPressed: () {
-                      RevisionHistoryDialog.show(
-                        context,
-                        worldId: entity.worldId,
-                        entityType: 'lore',
-                        entityId: entity.id,
-                        entityName: entity.name,
-                        currentContent: entity.content,
-                        lore: entity,
-                        onRestore: (rev) async {
-                          await ref
-                              .read(revisionActionsProvider)
-                              .restoreLoreContent(
-                                revisionId: rev.id,
-                                lore: entity,
-                              );
-                        },
-                      );
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                    tooltip: '编辑词条',
-                    onPressed: () async {
-                      final navigator = Navigator.of(context);
-                      navigator.pop();
-                      await LoreEntityDialog.show(
-                        navigator.context,
-                        worldId: entity.worldId,
-                        entity: entity,
-                      );
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.delete_outline,
-                      color: Colors.redAccent,
-                      size: 20,
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      tooltip: '编辑词条',
+                      visualDensity: isCompactScreen
+                          ? VisualDensity.compact
+                          : null,
+                      onPressed: () async {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        await LoreEntityDialog.show(
+                          navigator.context,
+                          worldId: entity.worldId,
+                          entity: entity,
+                        );
+                      },
                     ),
-                    tooltip: '删除词条',
-                    onPressed: () async {
-                      final confirmed = await showDialog<bool>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('确认删除词条？'),
-                          content: Text(
-                            '确认永久删除百科实体 “${entity.name}” 吗？此操作无法撤销。其下属子实体的父级归属将自动安全解绑。',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('取消'),
+                    IconButton(
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        color: Colors.redAccent,
+                        size: 20,
+                      ),
+                      tooltip: '删除词条',
+                      visualDensity: isCompactScreen
+                          ? VisualDensity.compact
+                          : null,
+                      onPressed: () async {
+                        final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('确认删除词条？'),
+                            content: Text(
+                              '确认永久删除百科实体 “${entity.name}” 吗？此操作无法撤销。其下属子实体的父级归属将自动安全解绑。',
                             ),
-                            ElevatedButton(
-                              onPressed: () => Navigator.pop(ctx, true),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.redAccent,
-                                foregroundColor: Colors.white,
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('取消'),
                               ),
-                              child: const Text('删除'),
-                            ),
+                              ElevatedButton(
+                                onPressed: () => Navigator.pop(ctx, true),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.redAccent,
+                                  foregroundColor: Colors.white,
+                                ),
+                                child: const Text('删除'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirmed == true) {
+                          await ref
+                              .read(loreActionsProvider)
+                              .deleteEntity(entity.id, worldId: entity.worldId);
+                          if (context.mounted) Navigator.pop(context);
+                        }
+                      },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      visualDensity: isCompactScreen
+                          ? VisualDensity.compact
+                          : null,
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ];
+
+                  if (isCompactScreen) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            typeBadge,
+                            const Spacer(),
+                            ...actionButtons,
                           ],
                         ),
-                      );
-                      if (confirmed == true) {
-                        await ref
-                            .read(loreActionsProvider)
-                            .deleteEntity(entity.id, worldId: entity.worldId);
-                        if (context.mounted) Navigator.pop(context);
-                      }
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              entity.name,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            LoreHeaderBadges(customFields: customFields),
+                          ],
+                        ),
+                      ],
+                    );
+                  }
+
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      typeBadge,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                entity.name,
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            LoreHeaderBadges(customFields: customFields),
+                          ],
+                        ),
+                      ),
+                      ...actionButtons,
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 16),
 

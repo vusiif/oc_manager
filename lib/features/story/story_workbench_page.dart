@@ -36,6 +36,8 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
       appBar: AppBar(
         title: Text(
           world != null ? '${world.name} · 故事线与场景分镜' : '故事创作工作台',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
         ),
         actions: [
@@ -180,55 +182,51 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-      child: Row(
-        children: [
-          // Work Selector Dropdown
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 260),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: currentWork.id,
-                isExpanded: true,
-                icon: const Icon(Icons.arrow_drop_down_rounded),
-                items: works.map((w) {
-                  return DropdownMenuItem<int>(
-                    value: w.id,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.menu_book_rounded,
-                          size: 18,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            w.title,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }).toList(),
-                onChanged: (id) {
-                  if (id != null) {
-                    setState(() {
-                      _selectedWorkId = id;
-                      _selectedChapterId = null;
-                      _narrowShowScenes = false;
-                    });
-                  }
-                },
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 720;
 
-          // Work Type Chip
-          Container(
+          final workSelector = DropdownButtonHideUnderline(
+            child: DropdownButton<int>(
+              value: currentWork.id,
+              isExpanded: true,
+              icon: const Icon(Icons.arrow_drop_down_rounded),
+              items: works.map((w) {
+                return DropdownMenuItem<int>(
+                  value: w.id,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.menu_book_rounded,
+                        size: 18,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          w.title,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+              onChanged: (id) {
+                if (id != null) {
+                  setState(() {
+                    _selectedWorkId = id;
+                    _selectedChapterId = null;
+                    _narrowShowScenes = false;
+                  });
+                }
+              },
+            ),
+          );
+
+          final typeChip = Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
               color: theme.colorScheme.primaryContainer,
@@ -242,11 +240,9 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                 color: theme.colorScheme.onPrimaryContainer,
               ),
             ),
-          ),
-          const SizedBox(width: 6),
+          );
 
-          // Work Status Chip
-          Container(
+          final statusChip = Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
               color: theme.colorScheme.secondaryContainer,
@@ -260,14 +256,11 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                 color: theme.colorScheme.onSecondaryContainer,
               ),
             ),
-          ),
+          );
 
-          const Spacer(),
-
-          // Stats Badge
-          statsAsync.when(
+          final statsBadge = statsAsync.when(
             data: (stats) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 '${stats.chapterCount} 章节 · ${stats.sceneCount} 场景 · ${stats.totalWords} 字',
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -278,73 +271,121 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
             ),
             loading: () => const SizedBox.shrink(),
             error: (_, _) => const SizedBox.shrink(),
-          ),
+          );
 
-          // Cast & Character Appearances (STORY-003)
-          IconButton(
-            icon: const Icon(Icons.groups_outlined, size: 20),
-            tooltip: '作品登场角色表 (Cast Index)',
-            onPressed: () {
-              StoryCastDialog.show(
-                context,
-                workId: currentWork.id,
-                workTitle: currentWork.title,
-                worldId: widget.worldId,
-              );
-            },
-          ),
-
-          // Export Script & Outline (EXPORT-002)
-          IconButton(
-            icon: const Icon(Icons.file_download_outlined, size: 20),
-            tooltip: '导出剧本与大纲',
-            onPressed: () {
-              StoryExportDialog.show(context, currentWork);
-            },
-          ),
-
-          // Edit Work
-          IconButton(
-            icon: const Icon(Icons.settings_outlined, size: 20),
-            tooltip: '编辑当前作品信息',
-            onPressed: () {
-              StoryWorkDialog.show(
-                context,
-                worldId: widget.worldId,
-                work: currentWork,
-              );
-            },
-          ),
-
-          // Delete Work
-          IconButton(
-            icon: Icon(
-              Icons.delete_outline_rounded,
-              size: 20,
-              color: theme.colorScheme.error,
+          final actionButtons = [
+            // Cast & Character Appearances (STORY-003)
+            IconButton(
+              icon: const Icon(Icons.groups_outlined, size: 20),
+              tooltip: '作品登场角色表 (Cast Index)',
+              visualDensity: isNarrow ? VisualDensity.compact : null,
+              onPressed: () {
+                StoryCastDialog.show(
+                  context,
+                  workId: currentWork.id,
+                  workTitle: currentWork.title,
+                  worldId: widget.worldId,
+                );
+              },
             ),
-            tooltip: '删除当前作品',
-            onPressed: () async {
-              final confirmed = await showConfirmDialog(
-                context: context,
-                title: '删除作品确认',
-                content:
-                    '确定要删除作品《${currentWork.title}》吗？\n删除作品将同时清理其下的所有章节与场景分镜，此操作不可恢复。',
-                confirmLabel: '确认删除',
-                isDestructive: true,
-              );
-              if (confirmed && mounted) {
-                await ref
-                    .read(storyActionsProvider)
-                    .deleteWork(currentWork.id, widget.worldId);
-                setState(() {
-                  _selectedWorkId = null;
-                  _selectedChapterId = null;
-                });
-              }
-            },
-          ),
-        ],
+            // Export Script & Outline (EXPORT-002)
+            IconButton(
+              icon: const Icon(Icons.file_download_outlined, size: 20),
+              tooltip: '导出剧本与大纲',
+              visualDensity: isNarrow ? VisualDensity.compact : null,
+              onPressed: () {
+                StoryExportDialog.show(context, currentWork);
+              },
+            ),
+            // Edit Work
+            IconButton(
+              icon: const Icon(Icons.settings_outlined, size: 20),
+              tooltip: '编辑当前作品信息',
+              visualDensity: isNarrow ? VisualDensity.compact : null,
+              onPressed: () {
+                StoryWorkDialog.show(
+                  context,
+                  worldId: widget.worldId,
+                  work: currentWork,
+                );
+              },
+            ),
+            // Delete Work
+            IconButton(
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 20,
+                color: theme.colorScheme.error,
+              ),
+              tooltip: '删除当前作品',
+              visualDensity: isNarrow ? VisualDensity.compact : null,
+              onPressed: () async {
+                final confirmed = await showConfirmDialog(
+                  context: context,
+                  title: '删除作品确认',
+                  content:
+                      '确定要删除作品《${currentWork.title}》吗？\n删除作品将同时清理其下的所有章节与场景分镜，此操作不可恢复。',
+                  confirmLabel: '确认删除',
+                  isDestructive: true,
+                );
+                if (confirmed && mounted) {
+                  await ref
+                      .read(storyActionsProvider)
+                      .deleteWork(currentWork.id, widget.worldId);
+                  setState(() {
+                    _selectedWorkId = null;
+                    _selectedChapterId = null;
+                  });
+                }
+              },
+            ),
+          ];
+
+          if (isNarrow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                workSelector,
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [typeChip, statusChip, statsBadge],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: actionButtons,
+                    ),
+                  ],
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 260),
+                child: workSelector,
+              ),
+              const SizedBox(width: 8),
+              typeChip,
+              const SizedBox(width: 6),
+              statusChip,
+              const Spacer(),
+              statsBadge,
+              const SizedBox(width: 4),
+              ...actionButtons,
+            ],
+          );
+        },
       ),
     );
   }

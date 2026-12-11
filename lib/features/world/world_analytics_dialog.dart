@@ -78,12 +78,17 @@ class _WorldAnalyticsDialogState extends ConsumerState<WorldAnalyticsDialog> {
       characterGroupMap: _characterGroupMap,
     );
 
+    final isCompactScreen = MediaQuery.sizeOf(context).width < 720;
+
     return Dialog(
+      insetPadding: isCompactScreen
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 16)
+          : null,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 920, maxHeight: 700),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(isCompactScreen ? 16 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -172,63 +177,72 @@ class _WorldAnalyticsDialogState extends ConsumerState<WorldAnalyticsDialog> {
                 )
               else
                 Expanded(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      children: [
-                        // 1. 核心大盘指标卡片
-                        AnalyticsMetricsRow(data: data),
-                        const SizedBox(height: 20),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final isNarrow = constraints.maxWidth < 620;
+                      final statusDonut = AnalyticsDonutCard(
+                        title: '创作阶段分布',
+                        icon: Icons.track_changes_rounded,
+                        slices: data.statusStats,
+                        centerValue: '${data.totalCharacters}',
+                        centerTitle: '总人物',
+                      );
+                      final genderDonut = AnalyticsDonutCard(
+                        title: '角色性别构成',
+                        icon: Icons.pie_chart_rounded,
+                        slices: data.genderStats,
+                        centerValue:
+                            '${(data.finalizedRate).toStringAsFixed(0)}%',
+                        centerTitle: '定稿率',
+                      );
+                      final groupBars = AnalyticsGroupBarsCard(data: data);
+                      final centralityCard = AnalyticsCentralityCard(
+                        worldId: widget.worldId,
+                        data: data,
+                      );
 
-                        // 2. 双环形图（创作阶段 + 性别构成）
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      return SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: AnalyticsDonutCard(
-                                title: '创作阶段分布',
-                                icon: Icons.track_changes_rounded,
-                                slices: data.statusStats,
-                                centerValue: '${data.totalCharacters}',
-                                centerTitle: '总人物',
+                            // 1. 核心大盘指标卡片
+                            AnalyticsMetricsRow(data: data),
+                            const SizedBox(height: 20),
+
+                            // 2. 双环形图（创作阶段 + 性别构成）
+                            if (isNarrow) ...[
+                              statusDonut,
+                              const SizedBox(height: 16),
+                              genderDonut,
+                            ] else
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: statusDonut),
+                                  const SizedBox(width: 16),
+                                  Expanded(child: genderDonut),
+                                ],
                               ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: AnalyticsDonutCard(
-                                title: '角色性别构成',
-                                icon: Icons.pie_chart_rounded,
-                                slices: data.genderStats,
-                                centerValue:
-                                    '${(data.finalizedRate).toStringAsFixed(0)}%',
-                                centerTitle: '定稿率',
+                            const SizedBox(height: 20),
+
+                            // 3. 组织阵营分布与人际枢纽榜单
+                            if (isNarrow) ...[
+                              groupBars,
+                              const SizedBox(height: 16),
+                              centralityCard,
+                            ] else
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 5, child: groupBars),
+                                  const SizedBox(width: 16),
+                                  Expanded(flex: 6, child: centralityCard),
+                                ],
                               ),
-                            ),
                           ],
                         ),
-                        const SizedBox(height: 20),
-
-                        // 3. 组织阵营分布与人际枢纽榜单
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // 势力阵营分布
-                            Expanded(
-                              flex: 5,
-                              child: AnalyticsGroupBarsCard(data: data),
-                            ),
-                            const SizedBox(width: 16),
-                            // 网络核心纽带榜
-                            Expanded(
-                              flex: 6,
-                              child: AnalyticsCentralityCard(
-                                worldId: widget.worldId,
-                                data: data,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
                 ),
             ],

@@ -9,18 +9,15 @@ class TreeSidebar extends ConsumerStatefulWidget {
   final int? selectedWorldId;
   final int? selectedGroupId;
   final int? selectedCharacterId;
-  final ValueChanged<int?> onWorldSelected;
-  final ValueChanged<int?> onGroupSelected;
-  final ValueChanged<int?> onCharacterSelected;
+  final void Function(int? worldId, int? groupId, int? characterId)
+  onSelectLocation;
 
   const TreeSidebar({
     super.key,
     this.selectedWorldId,
     this.selectedGroupId,
     this.selectedCharacterId,
-    required this.onWorldSelected,
-    required this.onGroupSelected,
-    required this.onCharacterSelected,
+    required this.onSelectLocation,
   });
 
   @override
@@ -119,19 +116,13 @@ class _TreeSidebarState extends ConsumerState<TreeSidebar> {
                         });
                       },
                       onWorldTap: () {
-                        widget.onWorldSelected(world.id);
-                        widget.onGroupSelected(null);
-                        widget.onCharacterSelected(null);
+                        widget.onSelectLocation(world.id, null, null);
                       },
                       onGroupSelected: (groupId) {
-                        widget.onWorldSelected(world.id);
-                        widget.onGroupSelected(groupId);
-                        widget.onCharacterSelected(null);
+                        widget.onSelectLocation(world.id, groupId, null);
                       },
                       onCharacterSelected: (characterId, groupId) {
-                        widget.onWorldSelected(world.id);
-                        widget.onGroupSelected(groupId);
-                        widget.onCharacterSelected(characterId);
+                        widget.onSelectLocation(world.id, groupId, characterId);
                       },
                     );
                   }).toList(),
@@ -147,36 +138,65 @@ class _TreeSidebarState extends ConsumerState<TreeSidebar> {
   }
 
   void _showCreateWorldDialog(BuildContext context) {
-    final controller = TextEditingController();
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('新建世界观'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            labelText: '世界观名称',
-            hintText: '例如：魔法大陆',
-          ),
-          autofocus: true,
+      builder: (_) => const _CreateWorldNameDialog(),
+    );
+  }
+}
+
+class _CreateWorldNameDialog extends ConsumerStatefulWidget {
+  const _CreateWorldNameDialog();
+
+  @override
+  ConsumerState<_CreateWorldNameDialog> createState() =>
+      _CreateWorldNameDialogState();
+}
+
+class _CreateWorldNameDialogState
+    extends ConsumerState<_CreateWorldNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('新建世界观'),
+      content: TextField(
+        controller: _controller,
+        decoration: const InputDecoration(
+          labelText: '世界观名称',
+          hintText: '例如：魔法大陆',
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final name = controller.text.trim();
-              if (name.isNotEmpty) {
-                ref.read(worldActionsProvider).create(name);
-                Navigator.pop(context);
-              }
-            },
-            child: const Text('创建'),
-          ),
-        ],
+        autofocus: true,
       ),
-    ).then((_) => controller.dispose());
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final name = _controller.text.trim();
+            if (name.isNotEmpty) {
+              ref.read(worldActionsProvider).create(name);
+              Navigator.pop(context);
+            }
+          },
+          child: const Text('创建'),
+        ),
+      ],
+    );
   }
 }

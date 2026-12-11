@@ -76,6 +76,7 @@ class RevisionHistoryDialog extends ConsumerStatefulWidget {
 class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
     with SingleTickerProviderStateMixin {
   EntityRevision? _selectedRevision;
+  bool _mobileShowWorkspace = false;
   late TabController _tabController;
 
   @override
@@ -267,66 +268,143 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
       )),
     );
 
+    final isCompactScreen = MediaQuery.sizeOf(context).width < 720;
+
     return Dialog(
+      insetPadding: isCompactScreen
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 16)
+          : null,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 880, maxHeight: 760),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.all(isCompactScreen ? 14 : 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // 顶栏：标题与操作
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.history_rounded,
-                      color: theme.colorScheme.primary,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              if (isCompactScreen)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          '设定版本历史与快照恢复',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary.withValues(
+                              alpha: 0.12,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            Icons.history_rounded,
+                            color: theme.colorScheme.primary,
+                            size: 20,
                           ),
                         ),
-                        Text(
-                          '${widget.entityName} · 本地版本追踪、全字段差异比对与选择性恢复',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.outline,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '设定版本历史与快照恢复',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                '${widget.entityName} · 版本追踪与差异比对',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.outline,
+                                ),
+                              ),
+                            ],
                           ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => Navigator.pop(context),
                         ),
                       ],
                     ),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: _createSnapshot,
-                    icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                    label: const Text('保存新快照'),
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.tonalIcon(
+                        onPressed: _createSnapshot,
+                        icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                        label: const Text('保存新快照'),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.12,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.history_rounded,
+                        color: theme.colorScheme.primary,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '设定版本历史与快照恢复',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '${widget.entityName} · 本地版本追踪、全字段差异比对与选择性恢复',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.outline,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: _createSnapshot,
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                      label: const Text('保存新快照'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 12),
 
               Expanded(
                 child: revisionsAsync.when(
@@ -343,29 +421,93 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
                       _selectedRevision = revisions.first;
                     }
 
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // 左侧版本列表栏 (290 宽)
-                        RevisionListSidebar(
-                          revisions: revisions,
-                          selectedRevision: _selectedRevision,
-                          onSelectRevision: (rev) =>
-                              setState(() => _selectedRevision = rev),
-                          onToggleMilestone: _toggleMilestone,
-                        ),
-                        const SizedBox(width: 16),
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isNarrow =
+                            isCompactScreen || constraints.maxWidth < 620;
+                        if (isNarrow) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SegmentedButton<bool>(
+                                segments: [
+                                  ButtonSegment<bool>(
+                                    value: false,
+                                    icon: const Icon(
+                                      Icons.list_alt_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text('快照列表 (${revisions.length})'),
+                                  ),
+                                  const ButtonSegment<bool>(
+                                    value: true,
+                                    icon: Icon(
+                                      Icons.difference_outlined,
+                                      size: 16,
+                                    ),
+                                    label: Text('差异与恢复'),
+                                  ),
+                                ],
+                                selected: {_mobileShowWorkspace},
+                                onSelectionChanged: (set) => setState(
+                                  () => _mobileShowWorkspace = set.first,
+                                ),
+                                style: const ButtonStyle(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Expanded(
+                                child: _mobileShowWorkspace
+                                    ? (_selectedRevision != null
+                                          ? _buildRightWorkspace(
+                                              context,
+                                              _selectedRevision!,
+                                            )
+                                          : const SizedBox())
+                                    : SizedBox(
+                                        width: double.infinity,
+                                        child: RevisionListSidebar(
+                                          revisions: revisions,
+                                          selectedRevision: _selectedRevision,
+                                          onSelectRevision: (rev) =>
+                                              setState(() {
+                                                _selectedRevision = rev;
+                                                _mobileShowWorkspace = true;
+                                              }),
+                                          onToggleMilestone: _toggleMilestone,
+                                        ),
+                                      ),
+                              ),
+                            ],
+                          );
+                        }
 
-                        // 右侧工作区
-                        Expanded(
-                          child: _selectedRevision != null
-                              ? _buildRightWorkspace(
-                                  context,
-                                  _selectedRevision!,
-                                )
-                              : const SizedBox(),
-                        ),
-                      ],
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // 左侧版本列表栏 (290 宽)
+                            RevisionListSidebar(
+                              revisions: revisions,
+                              selectedRevision: _selectedRevision,
+                              onSelectRevision: (rev) =>
+                                  setState(() => _selectedRevision = rev),
+                              onToggleMilestone: _toggleMilestone,
+                            ),
+                            const SizedBox(width: 16),
+
+                            // 右侧工作区
+                            Expanded(
+                              child: _selectedRevision != null
+                                  ? _buildRightWorkspace(
+                                      context,
+                                      _selectedRevision!,
+                                    )
+                                  : const SizedBox(),
+                            ),
+                          ],
+                        );
+                      },
                     );
                   },
                 ),

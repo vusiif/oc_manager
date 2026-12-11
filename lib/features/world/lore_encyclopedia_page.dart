@@ -67,32 +67,59 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
           .length;
     }
 
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+
     return Scaffold(
       appBar: AppBar(
         title: worldAsync.when(
-          data: (w) => Text('${w.name} · 世界百科 (Lore)'),
+          data: (w) => Text(
+            '${w.name} · 世界百科 (Lore)',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           loading: () => const Text('世界百科 (Lore)'),
           error: (err, stack) => const Text('世界百科 (Lore)'),
         ),
-        actions: [
-          OutlinedButton.icon(
-            onPressed: () =>
-                context.push('/world/${widget.worldId}/knowledge-network'),
-            icon: const Icon(Icons.hub_outlined, size: 18),
-            label: const Text('知识网络'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            onPressed: () => LoreEntityDialog.show(
-              context,
-              worldId: widget.worldId,
-              initialType: _selectedType != 'all' ? _selectedType : null,
-            ),
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('新建词条'),
-          ),
-          const SizedBox(width: 16),
-        ],
+        actions: isCompact
+            ? [
+                IconButton(
+                  onPressed: () => context.push(
+                    '/world/${widget.worldId}/knowledge-network',
+                  ),
+                  icon: const Icon(Icons.hub_outlined, size: 20),
+                  tooltip: '知识网络',
+                ),
+                IconButton(
+                  onPressed: () => LoreEntityDialog.show(
+                    context,
+                    worldId: widget.worldId,
+                    initialType: _selectedType != 'all' ? _selectedType : null,
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 22),
+                  tooltip: '新建词条',
+                ),
+                const SizedBox(width: 4),
+              ]
+            : [
+                OutlinedButton.icon(
+                  onPressed: () => context.push(
+                    '/world/${widget.worldId}/knowledge-network',
+                  ),
+                  icon: const Icon(Icons.hub_outlined, size: 18),
+                  label: const Text('知识网络'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: () => LoreEntityDialog.show(
+                    context,
+                    worldId: widget.worldId,
+                    initialType: _selectedType != 'all' ? _selectedType : null,
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('新建词条'),
+                ),
+                const SizedBox(width: 16),
+              ],
       ),
       body: Column(
         children: [

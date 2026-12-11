@@ -53,3 +53,8 @@ app.*.map.json
 *.msi
 *.msix
 *.ocpkg
+
+# Local databases & environment secrets
+*.db
+*.sqlite*
+.env*

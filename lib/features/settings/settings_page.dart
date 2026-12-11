@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:file_picker/file_picker.dart';
 
+import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../data/database/app_database.dart';
 import '../../core/backup/project_backup_service.dart';
@@ -79,7 +80,7 @@ class SettingsPage extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.info),
             title: const Text('关于 OC Manager'),
-            subtitle: const Text('版本 1.5.1'),
+            subtitle: const Text('版本 2.2.0'),
             onTap: () => _showAboutDialog(context),
           ),
         ],
@@ -367,7 +368,7 @@ class SettingsPage extends ConsumerWidget {
             title: const Text('恢复成功'),
             content: Text(
               '数据已安全恢复！共恢复 ${restoreResult.restoredWorlds} 个世界观、${restoreResult.restoredCharacters} 位角色'
-              '${restoreResult.type == BackupType.fullProject ? '、${restoreResult.restoredMediaFiles} 张本地立绘' : ''}。\n\n请重启应用以刷新全部缓存。',
+              '${restoreResult.type == BackupType.fullProject ? '、${restoreResult.restoredMediaFiles} 张本地立绘' : ''}。\n\n数据库连接已自动重新加载。',
             ),
             actions: [
               TextButton(
@@ -384,6 +385,8 @@ class SettingsPage extends ConsumerWidget {
           context,
         ).showSnackBar(SnackBar(content: Text('恢复失败（已自动触发还原点回滚）：$e')));
       }
+    } finally {
+      ref.invalidate(databaseProvider);
     }
   }
 
@@ -399,7 +402,7 @@ class SettingsPage extends ConsumerWidget {
             Text('OC Manager 是一个角色管理工具，'),
             Text('用于管理原创角色（OC）的世界观、人物关系等信息。'),
             SizedBox(height: 16),
-            Text('版本：1.5.0'),
+            Text('版本：2.2.0'),
             Text('技术栈：Flutter + Riverpod + drift'),
           ],
         ),
@@ -468,37 +471,10 @@ class _BasicInfoFieldsSection extends ConsumerWidget {
   }
 
   void _showAddFieldDialog(BuildContext context, WidgetRef ref) {
-    final controller = TextEditingController();
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('添加字段'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            labelText: '字段名称',
-            hintText: '例如：种族、年龄',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final name = controller.text.trim();
-              if (name.isNotEmpty) {
-                ref.read(basicInfoFieldActionsProvider).addField(name);
-                Navigator.pop(context);
-              }
-            },
-            child: const Text('添加'),
-          ),
-        ],
-      ),
-    ).then((_) => controller.dispose());
+      builder: (_) => const _AddBasicInfoFieldDialog(),
+    );
   }
 
   void _confirmDeleteField(
@@ -525,6 +501,61 @@ class _BasicInfoFieldsSection extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AddBasicInfoFieldDialog extends ConsumerStatefulWidget {
+  const _AddBasicInfoFieldDialog();
+
+  @override
+  ConsumerState<_AddBasicInfoFieldDialog> createState() =>
+      _AddBasicInfoFieldDialogState();
+}
+
+class _AddBasicInfoFieldDialogState
+    extends ConsumerState<_AddBasicInfoFieldDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('添加字段'),
+      content: TextField(
+        controller: _controller,
+        decoration: const InputDecoration(
+          labelText: '字段名称',
+          hintText: '例如：种族、年龄',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            final name = _controller.text.trim();
+            if (name.isNotEmpty) {
+              ref.read(basicInfoFieldActionsProvider).addField(name);
+              Navigator.pop(context);
+            }
+          },
+          child: const Text('添加'),
+        ),
+      ],
     );
   }
 }

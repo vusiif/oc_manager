@@ -35,23 +35,41 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
     final characters = charactersAsync.valueOrNull ?? [];
     final charMap = {for (final c in characters) c.id: c};
 
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
+
     return Scaffold(
       appBar: AppBar(
         title: worldAsync.when(
-          data: (w) => Text('${w.name} · 编年史大事件'),
+          data: (w) => Text(
+            '${w.name} · 编年史大事件',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           loading: () => const Text('世界编年史'),
           error: (_, _) => const Text('世界编年史'),
         ),
-        actions: [
-          FilledButton.icon(
-            onPressed: () =>
-                _openEventDialog(context, ref, characters: characters),
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: const Text('新撰纪事'),
-            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-          ),
-          const SizedBox(width: 16),
-        ],
+        actions: isCompact
+            ? [
+                IconButton(
+                  onPressed: () =>
+                      _openEventDialog(context, ref, characters: characters),
+                  icon: const Icon(Icons.add_rounded),
+                  tooltip: '新撰纪事',
+                ),
+                const SizedBox(width: 4),
+              ]
+            : [
+                FilledButton.icon(
+                  onPressed: () =>
+                      _openEventDialog(context, ref, characters: characters),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('新撰纪事'),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+                const SizedBox(width: 16),
+              ],
       ),
       body: Column(
         children: [
@@ -188,71 +206,77 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               // 重要度分级
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '重要度: ',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: theme.colorScheme.onSurfaceVariant,
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '重要度: ',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  SegmentedButton<int>(
-                    segments: const [
-                      ButtonSegment(value: 1, label: Text('全部')),
-                      ButtonSegment(value: 2, label: Text('关键 (★★+)')),
-                      ButtonSegment(value: 3, label: Text('史诗 (★★★)')),
-                    ],
-                    selected: {_minImportance},
-                    onSelectionChanged: (set) {
-                      setState(() => _minImportance = set.first);
-                    },
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    const SizedBox(width: 4),
+                    SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment(value: 1, label: Text('全部')),
+                        ButtonSegment(value: 2, label: Text('关键 (★★+)')),
+                        ButtonSegment(value: 3, label: Text('史诗 (★★★)')),
+                      ],
+                      selected: {_minImportance},
+                      onSelectionChanged: (set) {
+                        setState(() => _minImportance = set.first);
+                      },
+                      style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
 
               // 角色筛选下拉
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '关联角色: ',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: theme.colorScheme.onSurfaceVariant,
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '关联角色: ',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  DropdownButton<int?>(
-                    value: _selectedCharacterFilter,
-                    hint: const Text('全域视角'),
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      const DropdownMenuItem<int?>(
-                        value: null,
-                        child: Text('全域视角 (含人物与世界)'),
-                      ),
-                      const DropdownMenuItem<int?>(
-                        value: -1,
-                        child: Text('仅世界宏观事件 (无人物绑定)'),
-                      ),
-                      for (final c in characters)
-                        DropdownMenuItem<int?>(
-                          value: c.id,
-                          child: Text('人物: ${c.name}'),
+                    const SizedBox(width: 4),
+                    DropdownButton<int?>(
+                      value: _selectedCharacterFilter,
+                      hint: const Text('全域视角'),
+                      underline: const SizedBox.shrink(),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('全域视角 (含人物与世界)'),
                         ),
-                    ],
-                    onChanged: (val) {
-                      setState(() => _selectedCharacterFilter = val);
-                    },
-                  ),
-                ],
+                        const DropdownMenuItem<int?>(
+                          value: -1,
+                          child: Text('仅世界宏观事件 (无人物绑定)'),
+                        ),
+                        for (final c in characters)
+                          DropdownMenuItem<int?>(
+                            value: c.id,
+                            child: Text('人物: ${c.name}'),
+                          ),
+                      ],
+                      onChanged: (val) {
+                        setState(() => _selectedCharacterFilter = val);
+                      },
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

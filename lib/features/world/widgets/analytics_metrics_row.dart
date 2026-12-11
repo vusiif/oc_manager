@@ -17,53 +17,89 @@ class AnalyticsMetricsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _buildMetricTile(
-            context,
-            label: '人物总数',
-            value: '${data.totalCharacters}',
-            unit: '位',
-            icon: Icons.people_alt_rounded,
-            color: const Color(0xFF3B82F6),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildMetricTile(
-            context,
-            label: '人际纽带',
-            value: '${data.totalRelations}',
-            unit: '条',
-            icon: Icons.hub_rounded,
-            color: const Color(0xFF8B5CF6),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildMetricTile(
-            context,
-            label: '设定定稿率',
-            value: data.finalizedRate.toStringAsFixed(1),
-            unit: '%',
-            icon: Icons.verified_rounded,
-            color: const Color(0xFF10B981),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildMetricTile(
-            context,
-            label: '网络紧密度',
-            value: (data.networkDensity * 100).toStringAsFixed(1),
-            unit: '%',
-            icon: Icons.all_inclusive_rounded,
-            color: const Color(0xFFF59E0B),
-            subtitle: getDensityLevel(data.networkDensity),
-          ),
-        ),
-      ],
+    final tiles = [
+      _buildMetricTile(
+        context,
+        label: '人物总数',
+        value: '${data.totalCharacters}',
+        unit: '位',
+        icon: Icons.people_alt_rounded,
+        color: const Color(0xFF3B82F6),
+      ),
+      _buildMetricTile(
+        context,
+        label: '人际纽带',
+        value: '${data.totalRelations}',
+        unit: '条',
+        icon: Icons.hub_rounded,
+        color: const Color(0xFF8B5CF6),
+      ),
+      _buildMetricTile(
+        context,
+        label: '设定定稿率',
+        value: data.finalizedRate.toStringAsFixed(1),
+        unit: '%',
+        icon: Icons.verified_rounded,
+        color: const Color(0xFF10B981),
+      ),
+      _buildMetricTile(
+        context,
+        label: '网络紧密度',
+        value: (data.networkDensity * 100).toStringAsFixed(1),
+        unit: '%',
+        icon: Icons.all_inclusive_rounded,
+        color: const Color(0xFFF59E0B),
+        subtitle: getDensityLevel(data.networkDensity),
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        if (maxWidth >= 680) {
+          return Row(
+            children: [
+              Expanded(child: tiles[0]),
+              const SizedBox(width: 12),
+              Expanded(child: tiles[1]),
+              const SizedBox(width: 12),
+              Expanded(child: tiles[2]),
+              const SizedBox(width: 12),
+              Expanded(child: tiles[3]),
+            ],
+          );
+        }
+        if (maxWidth >= 320) {
+          return Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(child: tiles[0]),
+                  const SizedBox(width: 10),
+                  Expanded(child: tiles[1]),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: tiles[2]),
+                  const SizedBox(width: 10),
+                  Expanded(child: tiles[3]),
+                ],
+              ),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (int i = 0; i < tiles.length; i++) ...[
+              if (i > 0) const SizedBox(height: 10),
+              tiles[i],
+            ],
+          ],
+        );
+      },
     );
   }
 
@@ -136,7 +172,12 @@ class AnalyticsMetricsRow extends StatelessWidget {
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 1),
-                  Text(subtitle, style: TextStyle(fontSize: 10, color: color)),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, color: color),
+                  ),
                 ],
               ],
             ),
