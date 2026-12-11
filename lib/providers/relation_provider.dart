@@ -1,6 +1,7 @@
 import 'dart:ui' show Offset;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart';
+import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import 'database_provider.dart';
 
@@ -25,6 +26,17 @@ class RelationActions {
   final Ref _ref;
 
   RelationActions(this._ref);
+
+  Future<void> _assertCharactersUnlocked(Iterable<int> characterIds) async {
+    final ids = characterIds.toSet().toList();
+    if (ids.isEmpty) return;
+    final db = _ref.read(databaseProvider);
+    final chars = await _ref.read(characterDaoProvider).getCharactersByIds(ids);
+    final worldIds = chars.map((c) => c.worldId).toSet();
+    for (final wid in worldIds) {
+      await WorldLockGuard.assertUnlocked(db, wid);
+    }
+  }
 
   Future<int> create({
     required int fromCharacterId,
@@ -53,6 +65,10 @@ class RelationActions {
         'Characters must belong to the same world to create a relation.',
       );
     }
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      chars[0].worldId,
+    );
 
     final id = await _ref
         .read(relationDaoProvider)
@@ -97,6 +113,7 @@ class RelationActions {
         'All characters in a group relation must belong to the same world.',
       );
     }
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
 
     final groupId = DateTime.now().microsecondsSinceEpoch.toString();
     for (final cid in distinctIds) {
@@ -146,6 +163,7 @@ class RelationActions {
     if (chars.any((c) => c.worldId != worldId)) {
       throw ArgumentError('All family members must belong to the same world.');
     }
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
 
     final List<Relation> createdRelations = [];
     final groupId = 'family_${DateTime.now().microsecondsSinceEpoch}';
@@ -180,6 +198,16 @@ class RelationActions {
   }
 
   Future<bool> update(Relation relation) async {
+    final db = _ref.read(databaseProvider);
+    final existing = await (db.select(
+      db.relations,
+    )..where((r) => r.id.equals(relation.id))).getSingleOrNull();
+    await _assertCharactersUnlocked([
+      relation.fromCharacterId,
+      relation.toCharacterId,
+      if (existing != null) existing.fromCharacterId,
+      if (existing != null) existing.toCharacterId,
+    ]);
     return _ref
         .read(relationDaoProvider)
         .updateRelation(
@@ -195,6 +223,10 @@ class RelationActions {
   }
 
   Future<void> restore(Relation relation) async {
+    await _assertCharactersUnlocked([
+      relation.fromCharacterId,
+      relation.toCharacterId,
+    ]);
     await _ref
         .read(relationDaoProvider)
         .createRelation(
@@ -211,6 +243,16 @@ class RelationActions {
   }
 
   Future<void> delete(int id) async {
+    final db = _ref.read(databaseProvider);
+    final existing = await (db.select(
+      db.relations,
+    )..where((r) => r.id.equals(id))).getSingleOrNull();
+    if (existing != null) {
+      await _assertCharactersUnlocked([
+        existing.fromCharacterId,
+        existing.toCharacterId,
+      ]);
+    }
     await _ref.read(relationDaoProvider).deleteRelation(id);
   }
 }
@@ -243,6 +285,7 @@ class CanvasActions {
   CanvasActions(this._ref);
 
   Future<GraphCanvas> ensureDefault(int worldId) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
     return _ref.read(canvasDaoProvider).ensureDefaultCanvas(worldId);
   }
 
@@ -250,7 +293,9 @@ class CanvasActions {
     int worldId,
     String name, {
     String? description,
+    String canvasType = 'relation',
   }) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
     final now = DateTime.now();
     final id = await _ref
         .read(canvasDaoProvider)
@@ -258,6 +303,7 @@ class CanvasActions {
           GraphCanvasesCompanion(
             worldId: Value(worldId),
             name: Value(name),
+            canvasType: Value(canvasType),
             description: Value(description),
             isDefault: const Value(false),
             createdAt: Value(now),
@@ -270,6 +316,10 @@ class CanvasActions {
   Future<void> rename(int canvasId, String newName, {String? newDesc}) async {
     final canvas = await _ref.read(canvasDaoProvider).getCanvasById(canvasId);
     if (canvas == null) return;
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      canvas.worldId,
+    );
     await _ref
         .read(canvasDaoProvider)
         .updateCanvas(
@@ -277,6 +327,7 @@ class CanvasActions {
             id: Value(canvas.id),
             worldId: Value(canvas.worldId),
             name: Value(newName),
+            canvasType: Value(canvas.canvasType),
             description: Value(newDesc ?? canvas.description),
             isDefault: Value(canvas.isDefault),
             viewportX: Value(canvas.viewportX),
@@ -290,16 +341,37 @@ class CanvasActions {
   }
 
   Future<GraphCanvas> duplicate(int sourceCanvasId, String newName) async {
+    final source = await _ref
+        .read(canvasDaoProvider)
+        .getCanvasById(sourceCanvasId);
+    if (source != null) {
+      await WorldLockGuard.assertUnlocked(
+        _ref.read(databaseProvider),
+        source.worldId,
+      );
+    }
     return _ref
         .read(canvasDaoProvider)
         .duplicateCanvas(sourceCanvasId, newName);
   }
 
   Future<void> setDefault(int worldId, int canvasId) async {
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, worldId);
+    final canvas = await _ref.read(canvasDaoProvider).getCanvasById(canvasId);
+    if (canvas != null && canvas.worldId != worldId) {
+      await WorldLockGuard.assertUnlocked(db, canvas.worldId);
+    }
     await _ref.read(canvasDaoProvider).setDefaultCanvas(worldId, canvasId);
   }
 
   Future<void> delete(int canvasId) async {
+    final canvas = await _ref.read(canvasDaoProvider).getCanvasById(canvasId);
+    if (canvas == null) return;
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      canvas.worldId,
+    );
     await _ref.read(canvasDaoProvider).deleteCanvas(canvasId);
   }
 
@@ -309,12 +381,24 @@ class CanvasActions {
     double y,
     double scale,
   ) async {
+    final canvas = await _ref.read(canvasDaoProvider).getCanvasById(canvasId);
+    if (canvas == null) return;
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      canvas.worldId,
+    );
     await _ref
         .read(canvasDaoProvider)
         .updateViewport(canvasId, x: x, y: y, scale: scale);
   }
 
   Future<void> saveFilterConfig(int canvasId, String? filterConfigJson) async {
+    final canvas = await _ref.read(canvasDaoProvider).getCanvasById(canvasId);
+    if (canvas == null) return;
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      canvas.worldId,
+    );
     await _ref
         .read(canvasDaoProvider)
         .updateFilterConfig(canvasId, filterConfigJson);
@@ -337,6 +421,17 @@ class GraphLayoutActions {
 
   GraphLayoutActions(this._ref);
 
+  Future<void> _assertLayoutUnlocked(int worldId, {int? canvasId}) async {
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, worldId);
+    if (canvasId != null) {
+      final canvas = await _ref.read(canvasDaoProvider).getCanvasById(canvasId);
+      if (canvas != null && canvas.worldId != worldId) {
+        await WorldLockGuard.assertUnlocked(db, canvas.worldId);
+      }
+    }
+  }
+
   Future<void> savePosition(
     int worldId,
     int characterId,
@@ -344,6 +439,7 @@ class GraphLayoutActions {
     double y, {
     int? canvasId,
   }) async {
+    await _assertLayoutUnlocked(worldId, canvasId: canvasId);
     if (canvasId != null) {
       await _ref
           .read(canvasDaoProvider)
@@ -375,6 +471,7 @@ class GraphLayoutActions {
     Map<int, Offset> positions, {
     int? canvasId,
   }) async {
+    await _assertLayoutUnlocked(worldId, canvasId: canvasId);
     if (canvasId != null) {
       await _ref
           .read(canvasDaoProvider)
@@ -387,6 +484,20 @@ class GraphLayoutActions {
   }
 
   Future<int> cleanupDuplicates({int? worldId}) async {
+    final db = _ref.read(databaseProvider);
+    if (worldId != null) {
+      await WorldLockGuard.assertUnlocked(db, worldId);
+    } else {
+      final lockedWorlds = await (db.select(
+        db.worlds,
+      )..where((w) => w.isLocked.equals(true))).get();
+      if (lockedWorlds.isNotEmpty) {
+        throw WorldLockedException(
+          worldId: lockedWorlds.first.id,
+          worldName: lockedWorlds.first.name,
+        );
+      }
+    }
     return _ref
         .read(trashDaoProvider)
         .cleanupDuplicateLayouts(worldId: worldId);
@@ -397,6 +508,7 @@ class GraphLayoutActions {
     int characterId, {
     int? canvasId,
   }) async {
+    await _assertLayoutUnlocked(worldId, canvasId: canvasId);
     if (canvasId != null) {
       await _ref.read(canvasDaoProvider).deletePosition(canvasId, characterId);
       _ref.invalidate(layoutsByCanvasProvider(canvasId));

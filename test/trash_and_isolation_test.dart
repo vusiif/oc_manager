@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/providers/database_provider.dart';
+import 'package:oc_manager/providers/relation_provider.dart';
 import 'package:oc_manager/providers/trash_provider.dart';
 import 'package:oc_manager/providers/character_provider.dart';
 
@@ -964,6 +966,353 @@ void main() {
         expect(restoredAffiliations.length, equals(1));
         expect(restoredAffiliations.first.lore.id, equals(keepLoreId));
         expect(restoredAffiliations.first.relation.role, equals('代理团长'));
+      },
+    );
+
+    test(
+      'R1: World trash round-trip preserves GraphCanvases.canvasType and skips deleted tags without FK crash',
+      () async {
+        final trashActions = container.read(trashActionsProvider);
+
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '多画布测试世界'));
+        final charId = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '长子'));
+        final keepTagId = await db
+            .into(db.tags)
+            .insert(TagsCompanion.insert(name: '保留标签', color: '#10B981'));
+        final dropTagId = await db
+            .into(db.tags)
+            .insert(TagsCompanion.insert(name: '已删标签', color: '#EF4444'));
+        await db.tagDao.addTagToCharacter(charId, keepTagId);
+        await db.tagDao.addTagToCharacter(charId, dropTagId);
+
+        final relationCanvas = await db.canvasDao.ensureDefaultCanvas(
+          worldId,
+          canvasType: 'relation',
+        );
+        final familyCanvas = await db.canvasDao.ensureDefaultCanvas(
+          worldId,
+          canvasType: 'family',
+        );
+        await db.canvasDao.savePosition(
+          worldId: worldId,
+          canvasId: relationCanvas.id,
+          characterId: charId,
+          x: 111.0,
+          y: 222.0,
+        );
+        await db.canvasDao.savePosition(
+          worldId: worldId,
+          canvasId: familyCanvas.id,
+          characterId: charId,
+          x: 333.0,
+          y: 444.0,
+        );
+
+        final world = await db.worldDao.getWorldById(worldId);
+        await trashActions.deleteWorld(world);
+
+        // Delete one global tag while world is in trash
+        await db.tagDao.deleteTag(dropTagId);
+
+        final trashItem = (await db.trashDao.getAllTrash()).first;
+        await trashActions.restoreWorld(trashItem);
+
+        // Verify canvasType is preserved for both relation and family canvases
+        final restoredRelationCanvas = await db.canvasDao.getCanvasById(
+          relationCanvas.id,
+        );
+        final restoredFamilyCanvas = await db.canvasDao.getCanvasById(
+          familyCanvas.id,
+        );
+        expect(restoredRelationCanvas, isNotNull);
+        expect(restoredRelationCanvas!.canvasType, equals('relation'));
+        expect(restoredFamilyCanvas, isNotNull);
+        expect(restoredFamilyCanvas!.canvasType, equals('family'));
+
+        // Verify multi-canvas layouts both restored cleanly
+        final relLayouts = await db.canvasDao.getLayoutsByCanvas(
+          relationCanvas.id,
+        );
+        final famLayouts = await db.canvasDao.getLayoutsByCanvas(
+          familyCanvas.id,
+        );
+        expect(relLayouts.length, equals(1));
+        expect(relLayouts.first.x, equals(111.0));
+        expect(famLayouts.length, equals(1));
+        expect(famLayouts.first.x, equals(333.0));
+
+        // Verify surviving tag was restored and deleted tag was safely skipped
+        final restoredTags = await db.tagDao.getTagsByCharacter(charId);
+        expect(restoredTags.map((t) => t.id).toList(), equals([keepTagId]));
+      },
+    );
+
+    test(
+      'R1: World trash restore defaults missing legacy canvasType to relation',
+      () async {
+        final trashActions = container.read(trashActionsProvider);
+        final now = DateTime(2026, 1, 1).toIso8601String();
+        final legacyPayload = {
+          'world': {
+            'id': 77,
+            'name': '旧版世界',
+            'description': null,
+            'isLocked': false,
+            'createdAt': now,
+          },
+          'canvases': [
+            {
+              'id': 501,
+              'worldId': 77,
+              'name': '旧版主画布',
+              'isDefault': true,
+              'createdAt': now,
+              'updatedAt': now,
+            },
+          ],
+        };
+        final trashId = await db.trashDao.addToTrash(
+          TrashCompanion(
+            itemType: const Value('world'),
+            itemId: const Value(77),
+            itemData: Value(jsonEncode(legacyPayload)),
+          ),
+        );
+        final trashItem = (await db.trashDao.getAllTrash()).firstWhere(
+          (t) => t.id == trashId,
+        );
+
+        await trashActions.restoreWorld(trashItem);
+
+        final canvas = await db.canvasDao.getCanvasById(501);
+        expect(canvas, isNotNull);
+        expect(canvas!.canvasType, equals('relation'));
+      },
+    );
+
+    test(
+      'R1: Character trash round-trip preserves ALL multi-canvas graphLayouts and skips deleted canvases',
+      () async {
+        final trashActions = container.read(trashActionsProvider);
+
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '多画布角色世界'));
+        final charId = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '双栖角色'));
+
+        final canvas1 = await db.canvasDao.ensureDefaultCanvas(
+          worldId,
+          canvasType: 'relation',
+        );
+        final canvas2 = await db.canvasDao.ensureDefaultCanvas(
+          worldId,
+          canvasType: 'family',
+        );
+        final tempCanvasId = await db.canvasDao.createCanvas(
+          GraphCanvasesCompanion.insert(
+            worldId: worldId,
+            name: '临时画布',
+            canvasType: const Value('relation'),
+          ),
+        );
+
+        await db.canvasDao.savePosition(
+          worldId: worldId,
+          canvasId: canvas1.id,
+          characterId: charId,
+          x: 10.0,
+          y: 20.0,
+        );
+        await db.canvasDao.savePosition(
+          worldId: worldId,
+          canvasId: canvas2.id,
+          characterId: charId,
+          x: 300.0,
+          y: 400.0,
+        );
+        await db.canvasDao.savePosition(
+          worldId: worldId,
+          canvasId: tempCanvasId,
+          characterId: charId,
+          x: 900.0,
+          y: 950.0,
+        );
+
+        final character = await db.characterDao.getCharacterById(charId);
+        await trashActions.deleteCharacter(character);
+
+        // Delete tempCanvas while character is in trash
+        await db.canvasDao.deleteCanvas(tempCanvasId);
+
+        final trashItem = (await db.trashDao.getAllTrash()).first;
+        await trashActions.restoreCharacter(trashItem);
+
+        // Both surviving canvases must retain their exact distinct coordinates
+        final c1Layouts = await db.canvasDao.getLayoutsByCanvas(canvas1.id);
+        final c2Layouts = await db.canvasDao.getLayoutsByCanvas(canvas2.id);
+        expect(c1Layouts.length, equals(1));
+        expect(c1Layouts.first.x, equals(10.0));
+        expect(c1Layouts.first.y, equals(20.0));
+        expect(c2Layouts.length, equals(1));
+        expect(c2Layouts.first.x, equals(300.0));
+        expect(c2Layouts.first.y, equals(400.0));
+
+        // Deleted canvas layout must not be reinserted as a dangling row
+        final allCharLayouts = await (db.select(
+          db.graphLayouts,
+        )..where((l) => l.characterId.equals(charId))).get();
+        expect(allCharLayouts.length, equals(2));
+        expect(
+          allCharLayouts.map((l) => l.canvasId).toSet(),
+          equals({canvas1.id, canvas2.id}),
+        );
+      },
+    );
+
+    test(
+      'R1: TrashDao.saveLayout and cleanupDuplicateLayouts key by (worldId, canvasId, characterId)',
+      () async {
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '多画布布局保护世界'));
+        final c1 = await db.canvasDao.ensureDefaultCanvas(
+          worldId,
+          canvasType: 'relation',
+        );
+        final c2 = await db.canvasDao.ensureDefaultCanvas(
+          worldId,
+          canvasType: 'family',
+        );
+        const charId = 501;
+
+        // Save layouts for same character across c1, c2, and legacy null canvas
+        await db.trashDao.saveLayout(
+          GraphLayoutsCompanion(
+            worldId: Value(worldId),
+            canvasId: Value(c1.id),
+            characterId: const Value(charId),
+            x: const Value(11.0),
+            y: const Value(22.0),
+          ),
+        );
+        await db.trashDao.saveLayout(
+          GraphLayoutsCompanion(
+            worldId: Value(worldId),
+            canvasId: Value(c2.id),
+            characterId: const Value(charId),
+            x: const Value(33.0),
+            y: const Value(44.0),
+          ),
+        );
+        await db.trashDao.saveLayout(
+          GraphLayoutsCompanion(
+            worldId: Value(worldId),
+            canvasId: const Value(null),
+            characterId: const Value(charId),
+            x: const Value(55.0),
+            y: const Value(66.0),
+          ),
+        );
+
+        // Update c1 layout again — must NOT touch c2 or null canvas rows
+        await db.trashDao.saveLayout(
+          GraphLayoutsCompanion(
+            worldId: Value(worldId),
+            canvasId: Value(c1.id),
+            characterId: const Value(charId),
+            x: const Value(111.0),
+            y: const Value(222.0),
+          ),
+        );
+
+        // Insert a duplicate for null canvas only
+        await db
+            .into(db.graphLayouts)
+            .insert(
+              GraphLayoutsCompanion.insert(
+                worldId: worldId,
+                characterId: charId,
+                x: const Value(77.0),
+                y: const Value(88.0),
+              ),
+            );
+
+        final deleted = await db.trashDao.cleanupDuplicateLayouts(
+          worldId: worldId,
+        );
+        expect(deleted, equals(1));
+
+        final rows = await (db.select(
+          db.graphLayouts,
+        )..where((l) => l.characterId.equals(charId))).get();
+        expect(rows.length, equals(3));
+
+        final rowC1 = rows.firstWhere((r) => r.canvasId == c1.id);
+        final rowC2 = rows.firstWhere((r) => r.canvasId == c2.id);
+        final rowNull = rows.firstWhere((r) => r.canvasId == null);
+        expect(rowC1.x, equals(111.0));
+        expect(rowC2.x, equals(33.0));
+        expect(rowNull.x, equals(77.0));
+      },
+    );
+
+    test(
+      'R1: CanvasActions.rename preserves canvasType for family canvases',
+      () async {
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '家谱重命名世界'));
+        final familyCanvas = await db.canvasDao.ensureDefaultCanvas(
+          worldId,
+          canvasType: 'family',
+        );
+        expect(familyCanvas.canvasType, equals('family'));
+
+        final canvasActions = container.read(canvasActionsProvider);
+        await canvasActions.rename(
+          familyCanvas.id,
+          '皇室谱系总图',
+          newDesc: '重命名后仍应为 family 类型',
+        );
+
+        final updated = await db.canvasDao.getCanvasById(familyCanvas.id);
+        expect(updated, isNotNull);
+        expect(updated!.name, equals('皇室谱系总图'));
+        expect(updated.canvasType, equals('family'));
+      },
+    );
+
+    test(
+      'R1: GroupDao.deleteGroup cleanly removes characterGroups mappings under PRAGMA foreign_keys = ON',
+      () async {
+        final worldId = await db
+            .into(db.worlds)
+            .insert(WorldsCompanion.insert(name: '外键删除测试世界'));
+        final groupId = await db.groupDao.createGroup(
+          GroupsCompanion.insert(worldId: worldId, name: '骑士团'),
+        );
+        final charId = await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: worldId, name: '团长'));
+        await db.groupDao.addCharacterToGroup(charId, groupId);
+
+        // Must succeed without SQLite FOREIGN KEY constraint error
+        await expectLater(db.groupDao.deleteGroup(groupId), completes);
+
+        final remainingMappings = await db.groupDao.getGroupIdsByCharacter(
+          charId,
+        );
+        expect(remainingMappings, isEmpty);
+        final remainingGroups = await (db.select(
+          db.groups,
+        )..where((g) => g.id.equals(groupId))).get();
+        expect(remainingGroups, isEmpty);
       },
     );
   });

@@ -1,20 +1,30 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
-import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import '../../data/database/app_database.dart';
 import '../../providers/database_provider.dart';
+import '../export/package/zip_stream_guard.dart';
 import '../storage/image_storage_service.dart';
 
 const maxBackupFileCount = 5000;
 const maxBackupSingleFileSizeBytes = 50 * 1024 * 1024; // 50 MB
 const maxBackupTotalUncompressedBytes = 1000 * 1024 * 1024; // 1000 MB
-const allowedBackupMediaExtensions = {'.png', '.jpg', '.jpeg', '.webp'};
+const allowedBackupMediaExtensions = {
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.bmp',
+};
 
 enum BackupType { databaseOnly, fullProject }
 
@@ -96,6 +106,10 @@ class ProjectBackupService {
         final entities = baseDir.listSync(recursive: true);
         for (final entity in entities) {
           if (entity is File) {
+            final ext = p.extension(entity.path).toLowerCase();
+            if (!allowedBackupMediaExtensions.contains(ext)) {
+              continue;
+            }
             final relPath = p
                 .relative(entity.path, from: baseDir.path)
                 .replaceAll(r'\', '/');
@@ -116,7 +130,7 @@ class ProjectBackupService {
       final manifestMap = {
         'format': 'oc_project_backup_v1',
         'schemaVersion': db.schemaVersion,
-        'appVersion': '1.8.0',
+        'appVersion': '2.2.0',
         'createdAt': DateTime.now().toIso8601String(),
         'worldCount': worlds.length,
         'characterCount': characters.length,
@@ -148,6 +162,7 @@ class ProjectBackupService {
   }
 
   /// Inspects a backup file (either .db or .zip) and verifies its integrity
+  /// without ever mutating the inspected file.
   Future<BackupInspectionResult> inspectBackup(String filePath) async {
     final file = File(filePath);
     if (!await file.exists()) {
@@ -165,38 +180,86 @@ class ProjectBackupService {
 
     if (headerStr.startsWith('SQLite format 3')) {
       // It's a pure database snapshot (.db)
-      return await _inspectDatabaseSnapshot(file, fileLength);
+      return _inspectDatabaseSnapshot(file, fileLength);
     } else {
       // Treat as zip / project bundle
       return await _inspectProjectBundle(file, fileLength);
     }
   }
 
-  Future<BackupInspectionResult> _inspectDatabaseSnapshot(
-    File file,
-    int fileLength,
-  ) async {
-    // Validate by opening in test memory connection
-    final testDb = AppDatabase.forTesting(NativeDatabase(file));
+  /// Opens [file] strictly READ-ONLY via sqlite3 so inspection NEVER runs
+  /// Drift `onUpgrade` or modifies the user's backup `.db` file.
+  BackupInspectionResult _inspectDatabaseSnapshot(File file, int fileLength) {
+    final rawDb = sqlite.sqlite3.open(
+      file.path,
+      mode: sqlite.OpenMode.readOnly,
+    );
     try {
-      final isOk = await testDb.checkIntegrity();
-      if (!isOk) {
+      final integrityRows = rawDb.select('PRAGMA integrity_check;');
+      final status = integrityRows.isNotEmpty
+          ? integrityRows.first.values.first?.toString()
+          : null;
+      if (status != 'ok') {
         throw Exception('数据库快照完整性校验失败 (PRAGMA integrity_check failed)');
       }
 
-      final worlds = await testDb.select(testDb.worlds).get();
-      final characters = await testDb.select(testDb.characters).get();
+      final versionRows = rawDb.select('PRAGMA user_version;');
+      final schemaVersion = versionRows.isNotEmpty
+          ? (versionRows.first.values.first as num?)?.toInt() ?? 0
+          : 0;
+
+      final worldRows = rawDb.select('SELECT COUNT(*) AS cnt FROM worlds;');
+      final worldCount = worldRows.isNotEmpty
+          ? (worldRows.first['cnt'] as num?)?.toInt() ?? 0
+          : 0;
+
+      final charRows = rawDb.select('SELECT COUNT(*) AS cnt FROM characters;');
+      final characterCount = charRows.isNotEmpty
+          ? (charRows.first['cnt'] as num?)?.toInt() ?? 0
+          : 0;
 
       return BackupInspectionResult(
         type: BackupType.databaseOnly,
         fileSizeBytes: fileLength,
-        worldCount: worlds.length,
-        characterCount: characters.length,
+        worldCount: worldCount,
+        characterCount: characterCount,
         mediaCount: 0,
-        schemaVersion: testDb.schemaVersion,
+        schemaVersion: schemaVersion,
       );
     } finally {
-      await testDb.close();
+      rawDb.close();
+    }
+  }
+
+  /// Validates a staged or restored SQLite database file strictly READ-ONLY,
+  /// returning its `PRAGMA user_version`.
+  int _validateDatabaseFileReadOnly(File file) {
+    final rawDb = sqlite.sqlite3.open(
+      file.path,
+      mode: sqlite.OpenMode.readOnly,
+    );
+    try {
+      final integrityRows = rawDb.select('PRAGMA integrity_check;');
+      final status = integrityRows.isNotEmpty
+          ? integrityRows.first.values.first?.toString()
+          : null;
+      if (status != 'ok') {
+        throw Exception('数据库完整性检查失败 (PRAGMA integrity_check failed)');
+      }
+
+      final versionRows = rawDb.select('PRAGMA user_version;');
+      final actualSchemaVersion = versionRows.isNotEmpty
+          ? (versionRows.first.values.first as num?)?.toInt() ?? 0
+          : 0;
+      if (actualSchemaVersion > db.schemaVersion) {
+        throw Exception(
+          '备份数据库版本 (v$actualSchemaVersion) 高于当前应用支持版本 (v${db.schemaVersion})，无法恢复',
+        );
+      }
+
+      return actualSchemaVersion;
+    } finally {
+      rawDb.close();
     }
   }
 
@@ -204,22 +267,44 @@ class ProjectBackupService {
     File file,
     int fileLength,
   ) async {
-    final bytes = await file.readAsBytes();
-    final archive = ZipDecoder().decodeBytes(bytes);
+    final zipSession = SafeZipSession(
+      maxFileCount: maxBackupFileCount,
+      maxSingleFileBytes: maxBackupSingleFileSizeBytes,
+      maxTotalBytes: maxBackupTotalUncompressedBytes,
+      archiveLabel: '备份包',
+    );
 
-    final manifestFile = archive.findFile('manifest.json');
-    if (manifestFile == null) {
-      throw Exception('无效的项目备份包：缺少 manifest.json');
-    }
+    late Uint8List manifestBytes;
 
-    final dbFile = archive.findFile('database.db');
-    if (dbFile == null) {
-      throw Exception('无效的项目备份包：缺少 database.db');
-    }
+    await zipSession.openAndRun(file.path, (archive) async {
+      final manifestFile = archive.findFile('manifest.json');
+      if (manifestFile == null) {
+        throw Exception('无效的项目备份包：缺少 manifest.json');
+      }
+
+      final dbArchiveFile = archive.findFile('database.db');
+      if (dbArchiveFile == null) {
+        throw Exception('无效的项目备份包：缺少 database.db');
+      }
+
+      Uint8List? extractedManifest;
+      for (final f in archive.files) {
+        if (f.isDirectory) continue;
+        if (f.name == 'manifest.json' && extractedManifest == null) {
+          extractedManifest = zipSession.readEntryBytes(f);
+        } else {
+          zipSession.verifyEntryActualSize(f);
+        }
+      }
+
+      if (extractedManifest == null) {
+        throw Exception('无效的项目备份包：缺少 manifest.json');
+      }
+      manifestBytes = extractedManifest;
+    });
 
     final manifestJson =
-        jsonDecode(utf8.decode(manifestFile.content as List<int>))
-            as Map<String, dynamic>;
+        jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
     final schemaVersion = (manifestJson['schemaVersion'] as num?)?.toInt() ?? 9;
     final worldCount = (manifestJson['worldCount'] as num?)?.toInt() ?? 0;
     final characterCount =
@@ -240,11 +325,24 @@ class ProjectBackupService {
     );
   }
 
-  /// Restores database and/or project media with atomic rollback protection
-  Future<RestoreResult> restoreBackup({required String backupPath}) async {
+  /// Restores database and/or project media using staging extraction, integrity
+  /// & checksum verification, WAL-safe rollback snapshot, and atomic dual swap.
+  Future<RestoreResult> restoreBackup({
+    required String backupPath,
+    @visibleForTesting Future<void> Function()? onBeforeCommit,
+  }) async {
     final inspection = await inspectBackup(backupPath);
 
+    if (inspection.schemaVersion > db.schemaVersion) {
+      throw Exception(
+        '备份数据库版本 (v${inspection.schemaVersion}) 高于当前应用支持版本 (v${db.schemaVersion})，无法恢复',
+      );
+    }
+
     final dbFolder = await getApplicationDocumentsDirectory();
+    if (!dbFolder.existsSync()) {
+      await dbFolder.create(recursive: true);
+    }
     final dbFile = File(p.join(dbFolder.path, 'oc_manager.db'));
     final walFile = File(p.join(dbFolder.path, 'oc_manager.db-wal'));
     final shmFile = File(p.join(dbFolder.path, 'oc_manager.db-shm'));
@@ -255,140 +353,229 @@ class ProjectBackupService {
     final imageService = ImageStorageService.instance;
     final baseDir = await imageService.getBaseDir();
 
-    // 1. Create rollback restore point of current database
-    if (await dbFile.exists()) {
-      await dbFile.copy(rollbackBakFile.path);
-    }
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final stagingDir = await Directory(
+      p.join(dbFolder.path, '.oc_restore_staging_$timestamp'),
+    ).create(recursive: true);
+    final stagedDbFile = File(p.join(stagingDir.path, 'database.db'));
+    final stagedMediaDir = Directory(p.join(stagingDir.path, 'media'));
+    final mediaRollbackDir = Directory(
+      p.join(baseDir.parent.path, '.oc_media_rollback_bak_$timestamp'),
+    );
+
+    int extractedMediaCount = 0;
 
     try {
-      // 2. Close active database connection
-      await db.close();
-
+      // 1. Stage & validate everything BEFORE touching live DB or media
       if (inspection.type == BackupType.databaseOnly) {
-        // Pure database restore
-        final sourceFile = File(backupPath);
-        await sourceFile.copy(dbFile.path);
-
-        if (await walFile.exists()) await walFile.delete();
-        if (await shmFile.exists()) await shmFile.delete();
-
-        // 3. Verify integrity of newly copied DB
-        final verifyDb = AppDatabase.forTesting(NativeDatabase(dbFile));
-        try {
-          final isOk = await verifyDb.checkIntegrity();
-          if (!isOk) throw Exception('恢复后数据库损坏，完整性检查未通过');
-        } finally {
-          await verifyDb.close();
-        }
-
-        // Clean up rollback point on success
-        if (await rollbackBakFile.exists()) {
-          await rollbackBakFile.delete();
-        }
-
-        return RestoreResult(
-          type: BackupType.databaseOnly,
-          restoredWorlds: inspection.worldCount,
-          restoredCharacters: inspection.characterCount,
-          restoredMediaFiles: 0,
-        );
+        await File(backupPath).copy(stagedDbFile.path);
+        _validateDatabaseFileReadOnly(stagedDbFile);
       } else {
-        // Full project bundle restore (database + media)
-        final bytes = await File(backupPath).readAsBytes();
-        final archive = ZipDecoder().decodeBytes(bytes);
+        await stagedMediaDir.create(recursive: true);
+        final canonicalStagedMedia = p.canonicalize(stagedMediaDir.path);
 
-        // Security check: Zip Bomb / DoS prevention
-        if (archive.files.length > maxBackupFileCount) {
-          throw Exception(
-            '备份包文件数量超出安全限制 (${archive.files.length} > $maxBackupFileCount)',
-          );
-        }
+        final zipSession = SafeZipSession(
+          maxFileCount: maxBackupFileCount,
+          maxSingleFileBytes: maxBackupSingleFileSizeBytes,
+          maxTotalBytes: maxBackupTotalUncompressedBytes,
+          archiveLabel: '备份包',
+        );
 
-        int totalUncompressedBytes = 0;
-        for (final f in archive.files) {
-          final size = f.size;
-          if (size > maxBackupSingleFileSizeBytes) {
-            throw Exception(
-              '备份包内单文件 [${f.name}] 体积过大 (${(size / 1024 / 1024).toStringAsFixed(1)} MB > 50 MB)',
-            );
+        bool foundDb = false;
+
+        await zipSession.openAndRun(backupPath, (archive) async {
+          if (archive.findFile('database.db') == null) {
+            throw Exception('备份包中未找到 database.db');
           }
-          totalUncompressedBytes += size;
-          if (totalUncompressedBytes > maxBackupTotalUncompressedBytes) {
-            throw Exception('备份包解压总体积超出安全上限 (超过 1000 MB)');
-          }
-        }
 
-        final dbArchiveFile = archive.findFile('database.db');
-        if (dbArchiveFile == null) {
+          for (final f in archive.files) {
+            if (f.isDirectory) continue;
+
+            if (f.name == 'database.db') {
+              zipSession.extractEntryToFile(f, stagedDbFile.path);
+              foundDb = true;
+              continue;
+            }
+
+            if (f.name.startsWith('media/') && !f.name.endsWith('/')) {
+              final relPath = f.name.substring('media/'.length).trim();
+              if (relPath.isEmpty) continue;
+
+              final normalizedRel = relPath.replaceAll(r'\', '/');
+              if (p.isAbsolute(relPath) ||
+                  normalizedRel.startsWith('/') ||
+                  normalizedRel.split('/').any((seg) => seg == '..')) {
+                throw Exception('安全拦截：检测到非法路径穿越攻击 (Path Traversal: $relPath)');
+              }
+
+              final ext = p.extension(normalizedRel).toLowerCase();
+              if (!allowedBackupMediaExtensions.contains(ext)) {
+                throw Exception('安全拦截：备份包包含非法媒体文件扩展名 [$ext]');
+              }
+
+              final targetStagedPath = p.join(
+                stagedMediaDir.path,
+                normalizedRel,
+              );
+              final canonicalTarget = p.canonicalize(targetStagedPath);
+              if (!p.isWithin(canonicalStagedMedia, canonicalTarget)) {
+                throw Exception('安全拦截：检测到非法路径穿越攻击 (Path Traversal: $relPath)');
+              }
+
+              zipSession.extractEntryToFile(f, canonicalTarget);
+              extractedMediaCount++;
+            } else {
+              zipSession.verifyEntryActualSize(f);
+            }
+          }
+        });
+
+        if (!foundDb || !await stagedDbFile.exists()) {
           throw Exception('备份包中未找到 database.db');
         }
 
-        // Overwrite database.db
-        await dbFile.writeAsBytes(dbArchiveFile.content as List<int>);
-        if (await walFile.exists()) await walFile.delete();
-        if (await shmFile.exists()) await shmFile.delete();
-
-        // Verify database integrity before committing media
-        final verifyDb = AppDatabase.forTesting(NativeDatabase(dbFile));
-        try {
-          final isOk = await verifyDb.checkIntegrity();
-          if (!isOk) throw Exception('备份包内数据库完整性检查失败');
-        } finally {
-          await verifyDb.close();
-        }
-
-        // Restore media files into sandbox with strict Path Traversal & extension checks
-        final canonicalBaseDir = p.canonicalize(baseDir.path);
-        int extractedMediaCount = 0;
-        for (final f in archive.files) {
-          if (f.name.startsWith('media/') && !f.name.endsWith('/')) {
-            final relPath = f.name.substring('media/'.length).trim();
-            if (relPath.isEmpty) continue;
-
-            final ext = p.extension(relPath).toLowerCase();
-            if (!allowedBackupMediaExtensions.contains(ext)) {
-              throw Exception('安全拦截：备份包包含非法媒体文件扩展名 [$ext]');
-            }
-
-            final targetFilePath = p.join(baseDir.path, relPath);
-            final canonicalTarget = p.canonicalize(targetFilePath);
-            if (!p.isWithin(canonicalBaseDir, canonicalTarget)) {
-              throw Exception('安全拦截：检测到非法路径穿越攻击 (Path Traversal: $relPath)');
-            }
-
-            final targetFile = File(targetFilePath);
-            final targetDir = targetFile.parent;
-            if (!targetDir.existsSync()) {
-              targetDir.createSync(recursive: true);
-            }
-            await targetFile.writeAsBytes(f.content as List<int>);
-            extractedMediaCount++;
+        // Verify SHA-256 checksum if present in manifest.json
+        final expectedChecksum = inspection.checksum?.trim();
+        if (expectedChecksum != null && expectedChecksum.isNotEmpty) {
+          final actualDigest = await sha256.bind(stagedDbFile.openRead()).first;
+          if (actualDigest.toString().toLowerCase() !=
+              expectedChecksum.toLowerCase()) {
+            throw Exception('安全拦截：备份包数据库 SHA-256 校验和不匹配，文件可能已损坏或被篡改');
           }
         }
 
-        // Clean up rollback point
-        if (await rollbackBakFile.exists()) {
+        // Validate staged DB integrity & actual schema version strictly read-only
+        _validateDatabaseFileReadOnly(stagedDbFile);
+      }
+
+      // 2. Create consistent WAL-flushed rollback snapshot BEFORE closing db
+      bool hasDbRollback = false;
+      final dbList = await db.customSelect('PRAGMA database_list;').get();
+      final mainDbPath =
+          dbList
+              .where((r) => r.data['name'] == 'main')
+              .map((r) => r.data['file']?.toString() ?? '')
+              .firstOrNull ??
+          '';
+
+      if (mainDbPath.isNotEmpty) {
+        try {
+          await db.customStatement('PRAGMA wal_checkpoint(TRUNCATE);');
+        } catch (_) {}
+        await db.backupTo(rollbackBakFile.path);
+        hasDbRollback = true;
+      } else if (await dbFile.exists()) {
+        await dbFile.copy(rollbackBakFile.path);
+        hasDbRollback = true;
+      }
+
+      // 3. Close active database connection before replacing DB file
+      await db.close();
+
+      bool dbSwapped = false;
+      bool mediaMovedToBackup = false;
+
+      try {
+        // 4. Swap DB file cleanly
+        if (await walFile.exists()) await walFile.delete();
+        if (await shmFile.exists()) await shmFile.delete();
+        await stagedDbFile.copy(dbFile.path);
+        dbSwapped = true;
+
+        // Verify swapped DB read-only
+        _validateDatabaseFileReadOnly(dbFile);
+
+        // 5. Swap media directory atomically (keeping old media backup until commit)
+        if (inspection.type == BackupType.fullProject) {
+          if (await mediaRollbackDir.exists()) {
+            await mediaRollbackDir.delete(recursive: true);
+          }
+          if (await baseDir.exists()) {
+            await _moveDirectory(baseDir, mediaRollbackDir);
+            mediaMovedToBackup = true;
+          }
+          await _moveDirectory(stagedMediaDir, baseDir);
+        }
+
+        if (onBeforeCommit != null) {
+          await onBeforeCommit();
+        }
+
+        // 6. Commit succeeded: clean up rollback points
+        if (hasDbRollback && await rollbackBakFile.exists()) {
           await rollbackBakFile.delete();
+        }
+        if (await mediaRollbackDir.exists()) {
+          await mediaRollbackDir.delete(recursive: true);
         }
 
         return RestoreResult(
-          type: BackupType.fullProject,
+          type: inspection.type,
           restoredWorlds: inspection.worldCount,
           restoredCharacters: inspection.characterCount,
           restoredMediaFiles: extractedMediaCount,
         );
+      } catch (e) {
+        // Rollback DB
+        if (dbSwapped && hasDbRollback && await rollbackBakFile.exists()) {
+          try {
+            if (await walFile.exists()) await walFile.delete();
+            if (await shmFile.exists()) await shmFile.delete();
+            await rollbackBakFile.copy(dbFile.path);
+            await rollbackBakFile.delete();
+          } catch (_) {}
+        } else if (hasDbRollback && await rollbackBakFile.exists()) {
+          try {
+            await rollbackBakFile.delete();
+          } catch (_) {}
+        }
+
+        // Rollback Media
+        if (mediaMovedToBackup && await mediaRollbackDir.exists()) {
+          try {
+            if (await baseDir.exists()) {
+              await baseDir.delete(recursive: true);
+            }
+            await _moveDirectory(mediaRollbackDir, baseDir);
+          } catch (_) {}
+        }
+
+        rethrow;
       }
-    } catch (e) {
-      // Failure: rollback from restore point!
-      if (await rollbackBakFile.exists()) {
-        try {
-          await rollbackBakFile.copy(dbFile.path);
-          if (await walFile.exists()) await walFile.delete();
-          if (await shmFile.exists()) await shmFile.delete();
-          await rollbackBakFile.delete();
-        } catch (_) {}
+    } finally {
+      try {
+        if (stagingDir.existsSync()) {
+          stagingDir.deleteSync(recursive: true);
+        }
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> _moveDirectory(Directory source, Directory target) async {
+    try {
+      await source.rename(target.path);
+      return;
+    } on FileSystemException {
+      // Fallback for cross-volume moves or transient Windows directory locks
+      await _copyDirectoryRecursive(source, target);
+      await source.delete(recursive: true);
+    }
+  }
+
+  static Future<void> _copyDirectoryRecursive(
+    Directory source,
+    Directory target,
+  ) async {
+    if (!await target.exists()) {
+      await target.create(recursive: true);
+    }
+    await for (final entity in source.list(recursive: false)) {
+      final destPath = p.join(target.path, p.basename(entity.path));
+      if (entity is File) {
+        await entity.copy(destPath);
+      } else if (entity is Directory) {
+        await _copyDirectoryRecursive(entity, Directory(destPath));
       }
-      rethrow;
     }
   }
 }

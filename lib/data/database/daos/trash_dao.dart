@@ -44,18 +44,23 @@ class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
     return latestByCharacter.values.toList();
   }
 
-  // 幂等保存布局坐标（存在则更新最新行并清理重复历史冗余，不存在则插入）
+  // 幂等保存布局坐标（按 (worldId, canvasId, characterId) 键控，存在则更新最新行并清理同键重复历史冗余，不存在则插入）
   Future<int> saveLayout(GraphLayoutsCompanion entry) async {
     final worldId = entry.worldId.value;
     final characterId = entry.characterId.value;
+    final int? canvasId = entry.canvasId.present ? entry.canvasId.value : null;
+
+    Expression<bool> matchesKey($GraphLayoutsTable t) {
+      final base =
+          t.worldId.equals(worldId) & t.characterId.equals(characterId);
+      return canvasId == null
+          ? base & t.canvasId.isNull()
+          : base & t.canvasId.equals(canvasId);
+    }
 
     final existing =
         await (select(graphLayouts)
-              ..where(
-                (t) =>
-                    t.worldId.equals(worldId) &
-                    t.characterId.equals(characterId),
-              )
+              ..where(matchesKey)
               ..orderBy([(t) => OrderingTerm.desc(t.id)]))
             .get();
 
@@ -65,13 +70,9 @@ class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
         GraphLayoutsCompanion(x: entry.x, y: entry.y),
       );
       if (existing.length > 1) {
-        await (delete(graphLayouts)..where(
-              (t) =>
-                  t.worldId.equals(worldId) &
-                  t.characterId.equals(characterId) &
-                  t.id.isNotValue(latestId),
-            ))
-            .go();
+        await (delete(
+          graphLayouts,
+        )..where((t) => matchesKey(t) & t.id.isNotValue(latestId))).go();
       }
       return latestId;
     } else {
@@ -82,14 +83,17 @@ class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
   Future<void> deleteLayoutsByWorld(int worldId) =>
       (delete(graphLayouts)..where((t) => t.worldId.equals(worldId))).go();
 
-  Future<void> deleteLayout(int worldId, int characterId) =>
-      (delete(graphLayouts)..where(
-            (t) =>
-                t.worldId.equals(worldId) & t.characterId.equals(characterId),
-          ))
+  Future<void> deleteLayout(int worldId, int characterId, {int? canvasId}) =>
+      (delete(graphLayouts)..where((t) {
+            final base =
+                t.worldId.equals(worldId) & t.characterId.equals(characterId);
+            return canvasId == null
+                ? base & t.canvasId.isNull()
+                : base & t.canvasId.equals(canvasId);
+          }))
           .go();
 
-  /// 清理重复的历史布局坐标，确保 (worldId, characterId) 严格唯一（保留最新自增 ID 的那一条）
+  /// 清理重复的历史布局坐标，确保 (worldId, COALESCE(canvasId, -1), characterId) 严格唯一（保留最新自增 ID 的那一条）
   Future<int> cleanupDuplicateLayouts({int? worldId}) async {
     final query = select(graphLayouts);
     if (worldId != null) {
@@ -102,7 +106,7 @@ class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
     final idsToDelete = <int>[];
 
     for (final row in rows) {
-      final key = '${row.worldId}_${row.characterId}';
+      final key = '${row.worldId}_${row.canvasId ?? -1}_${row.characterId}';
       if (!seen.containsKey(key)) {
         seen[key] = row.id;
       } else {
@@ -117,7 +121,11 @@ class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
   }
 
   /// 批量保存布局坐标（在单个数据库事务内执行 upsert，拖拽后批量提交或一键排列时显著提升吞吐）
-  Future<void> batchSaveLayouts(int worldId, Map<int, Offset> positions) async {
+  Future<void> batchSaveLayouts(
+    int worldId,
+    Map<int, Offset> positions, {
+    int? canvasId,
+  }) async {
     if (positions.isEmpty) return;
     await db.transaction(() async {
       for (final entry in positions.entries) {
@@ -126,6 +134,7 @@ class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
         await saveLayout(
           GraphLayoutsCompanion(
             worldId: Value(worldId),
+            canvasId: Value(canvasId),
             characterId: Value(characterId),
             x: Value(pos.dx),
             y: Value(pos.dy),

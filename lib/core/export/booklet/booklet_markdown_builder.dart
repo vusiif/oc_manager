@@ -156,12 +156,14 @@ Future<void> exportMarkdownZipBooklet({
 
       // Frontmatter
       charSb.writeln('---');
-      charSb.writeln('title: "${c.name}"');
-      charSb.writeln('world: "${world.name}"');
-      charSb.writeln('gender: "${c.gender}"');
+      charSb.writeln('title: "${_escapeYamlString(c.name)}"');
+      charSb.writeln('world: "${_escapeYamlString(world.name)}"');
+      charSb.writeln('gender: "${_escapeYamlString(c.gender)}"');
       charSb.writeln('status: ${c.status}');
       charSb.writeln('is_favorite: ${c.isFavorite}');
-      charSb.writeln('groups: [${charGroups.map((g) => '"$g"').join(', ')}]');
+      charSb.writeln(
+        'groups: [${charGroups.map((g) => '"${_escapeYamlString(g)}"').join(', ')}]',
+      );
       charSb.writeln('---');
       charSb.writeln();
 
@@ -241,7 +243,7 @@ Future<void> exportMarkdownZipBooklet({
 
       addArchiveString(
         archive,
-        '03_人物图鉴/${sanitizeFileName(c.name)}.md',
+        '03_人物图鉴/${_safeMarkdownSegment(c.name, fallback: 'character_${c.id}')}.md',
         charSb.toString(),
       );
     }
@@ -295,6 +297,26 @@ Future<void> exportMarkdownZipBooklet({
   final encodedBytes = zipEncoder.encode(archive);
   final file = File(outputPath);
   await file.writeAsBytes(encodedBytes);
+}
+
+String _escapeYamlString(String value) {
+  return value
+      .replaceAll(r'\', r'\\')
+      .replaceAll('"', r'\"')
+      .replaceAll('\r', r'\r')
+      .replaceAll('\n', r'\n')
+      .replaceAll('\t', r'\t');
+}
+
+String _safeMarkdownSegment(String name, {required String fallback}) {
+  final cleaned = sanitizeFileName(name)
+      .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '')
+      .trim()
+      .replaceAll(RegExp(r'^[.\s]+|[.\s]+$'), '');
+  if (cleaned.isEmpty || cleaned == '.' || cleaned == '..') {
+    return fallback;
+  }
+  return cleaned;
 }
 
 // ==========================================

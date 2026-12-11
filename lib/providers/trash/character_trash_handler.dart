@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:drift/drift.dart';
 
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 
 /// Handler for cascading soft-deletion and safe restoration of Characters in the trash bin.
@@ -12,6 +13,7 @@ class CharacterTrashHandler {
 
   /// 软删除人物：完整快照（包含字段、标签、分组与关系图坐标）后事务删除
   Future<void> deleteCharacter(Character character) async {
+    await WorldLockGuard.assertUnlocked(db, character.worldId);
     final fields = await db.characterDao.getCharacterFields(character.id);
     final stats = await db.characterDao.getCharacterStats(character.id);
     final galleries = await db.characterDao.getCharacterGalleries(character.id);
@@ -33,12 +35,16 @@ class CharacterTrashHandler {
             ))
             .get();
 
-    final layoutRow =
+    final rawLayoutRows =
         await (db.select(db.graphLayouts)
               ..where((l) => l.characterId.equals(character.id))
-              ..orderBy([(l) => OrderingTerm.desc(l.id)])
-              ..limit(1))
-            .getSingleOrNull();
+              ..orderBy([(l) => OrderingTerm.asc(l.id)]))
+            .get();
+    final latestLayoutByCanvas = <int?, GraphLayout>{};
+    for (final row in rawLayoutRows) {
+      latestLayoutByCanvas[row.canvasId] = row;
+    }
+    final layoutRows = latestLayoutByCanvas.values.toList();
 
     final charRevisions =
         await (db.select(db.entityRevisions)..where(
@@ -126,8 +132,17 @@ class CharacterTrashHandler {
       ],
       'tagIds': tagIds,
       'groupIds': groupIds,
-      'layout': layoutRow != null
-          ? {'worldId': layoutRow.worldId, 'x': layoutRow.x, 'y': layoutRow.y}
+      'layouts': [
+        for (final l in layoutRows)
+          {'worldId': l.worldId, 'canvasId': l.canvasId, 'x': l.x, 'y': l.y},
+      ],
+      'layout': layoutRows.isNotEmpty
+          ? {
+              'worldId': layoutRows.last.worldId,
+              'canvasId': layoutRows.last.canvasId,
+              'x': layoutRows.last.x,
+              'y': layoutRows.last.y,
+            }
           : null,
       'revisions': [
         for (final rev in charRevisions)
@@ -225,19 +240,25 @@ class CharacterTrashHandler {
     final groupIds = (parsed['groupIds'] as List<dynamic>?) ?? [];
     final relationsData = (parsed['relations'] as List<dynamic>?) ?? [];
     final layoutData = parsed['layout'] as Map<String, dynamic>?;
+    final layoutsData = (parsed['layouts'] as List<dynamic>?) ?? [];
 
     final charId = charData['id'] as int;
     final worldId = charData['worldId'] as int;
 
-    // 校验世界观存在性，若已被物理删除则自动降级归属，防止外键约束崩溃
+    // 校验世界观存在性与只读锁：原世界观仍存在且已锁定时禁止恢复；若已被物理删除则自动降级归属到未锁定世界观
     int effectiveWorldId = worldId;
     final worldExists = await (db.select(
       db.worlds,
     )..where((w) => w.id.equals(worldId))).getSingleOrNull();
-    if (worldExists == null) {
+    if (worldExists != null) {
+      await WorldLockGuard.assertUnlocked(db, worldExists.id);
+    } else {
       final availableWorlds = await db.select(db.worlds).get();
-      if (availableWorlds.isNotEmpty) {
-        effectiveWorldId = availableWorlds.first.id;
+      final unlockedWorld = availableWorlds
+          .where((w) => !w.isLocked)
+          .firstOrNull;
+      if (unlockedWorld != null) {
+        effectiveWorldId = unlockedWorld.id;
       } else {
         effectiveWorldId = await db
             .into(db.worlds)
@@ -370,13 +391,13 @@ class CharacterTrashHandler {
         }
       }
 
-      // 4. 还原分组关联（确保分组仍存在）
+      // 4. 还原分组关联（确保分组仍存在且属于目标世界观）
       for (final gid in groupIds) {
         final groupId = gid as int;
         final groupExists = await (db.select(
           db.groups,
         )..where((g) => g.id.equals(groupId))).getSingleOrNull();
-        if (groupExists != null) {
+        if (groupExists != null && groupExists.worldId == effectiveWorldId) {
           await db
               .into(db.characterGroups)
               .insertOnConflictUpdate(
@@ -388,18 +409,28 @@ class CharacterTrashHandler {
         }
       }
 
-      // 5. 还原画布坐标
-      if (layoutData != null) {
-        await db
-            .into(db.graphLayouts)
-            .insertOnConflictUpdate(
-              GraphLayoutsCompanion(
-                characterId: Value(charId),
-                worldId: Value(effectiveWorldId),
-                x: Value((layoutData['x'] as num).toDouble()),
-                y: Value((layoutData['y'] as num).toDouble()),
-              ),
-            );
+      // 5. 还原多画布坐标（优先读取 layouts，兼容旧版单条 layout 快照）
+      final effectiveLayouts = layoutsData.isNotEmpty
+          ? layoutsData.cast<Map<String, dynamic>>()
+          : (layoutData != null ? [layoutData] : <Map<String, dynamic>>[]);
+      for (final lm in effectiveLayouts) {
+        final rawCanvasId = lm['canvasId'] as int?;
+        if (rawCanvasId != null) {
+          final canvasExists = await db.canvasDao.getCanvasById(rawCanvasId);
+          if (canvasExists == null ||
+              canvasExists.worldId != effectiveWorldId) {
+            continue;
+          }
+        }
+        await db.trashDao.saveLayout(
+          GraphLayoutsCompanion(
+            characterId: Value(charId),
+            worldId: Value(effectiveWorldId),
+            canvasId: Value(rawCanvasId),
+            x: Value((lm['x'] as num).toDouble()),
+            y: Value((lm['y'] as num).toDouble()),
+          ),
+        );
       }
 
       // 6. 还原人际纽带（对端角色在数据库中且同世界观时自愈恢复，防止孤儿关系与外键崩溃）

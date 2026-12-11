@@ -1,14 +1,16 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:drift/drift.dart';
+import 'package:path/path.dart' as p;
+
 import '../../../data/database/app_database.dart';
+import '../../services/world_lock_guard.dart';
 import '../../storage/image_storage_service.dart';
 import '../models/export_bundle.dart';
 import '../oc_package_service.dart';
-import 'package:drift/drift.dart';
-import 'package:path/path.dart' as p;
-import 'package:archive/archive.dart';
-import 'dart:convert';
-import 'dart:io';
 import 'oc_package_v2_importer.dart';
 import 'package_inspection_service.dart';
+import 'zip_stream_guard.dart';
 
 /// Handles inspecting, unpacking, verifying, and atomically importing .ocpkg archives into database.
 class OcPackageImporter {
@@ -35,77 +37,104 @@ class OcPackageImporter {
     required ConflictPolicy conflictPolicy,
     int? targetWorldId,
   }) async {
+    if (targetWorldId != null) {
+      await WorldLockGuard.assertUnlocked(db, targetWorldId);
+    }
+
     final file = File(packagePath);
     if (!await file.exists()) {
       throw Exception('Package file does not exist: $packagePath');
     }
 
-    final bytes = await file.readAsBytes();
-    final archive = ZipDecoder().decodeBytes(bytes);
-
-    final dataFile = archive.findFile('data.json');
-    if (dataFile == null) {
-      throw Exception('Invalid .ocpkg: missing data.json');
-    }
-
-    final bundleJson = jsonDecode(utf8.decode(dataFile.content as List<int>));
-    final bundle = OcPackageBundle.fromJson(bundleJson as Map<String, dynamic>);
-
-    // Safety checks on archive files count and size (prevent Zip bombs / DoS)
-    if (archive.files.length > maxPackageFileCount) {
-      throw Exception(
-        '数据包文件数量超出安全限制 (${archive.files.length} > $maxPackageFileCount)',
-      );
-    }
-
-    int totalBytes = 0;
-    for (final f in archive.files) {
-      final size = f.size;
-      if (size > maxSingleFileSizeBytes) {
-        throw Exception(
-          '包内单文件 [${f.name}] 体积过大 (${(size / 1024 / 1024).toStringAsFixed(1)} MB > 50 MB)',
-        );
-      }
-      totalBytes += size;
-      if (totalBytes > maxTotalUncompressedBytes) {
-        throw Exception('数据包解压总体积超出安全上限 (超过 500 MB)');
-      }
-    }
-
-    // 1. Controlled staging area for media files
+    // 1. Stream-read & verify entire archive BEFORE parsing data.json or copying to sandbox
     final imageService = ImageStorageService.instance;
     final mediaMap = <String, String>{}; // zipPath -> local relative path
     final writtenSandboxFiles = <String>[];
     final stagingDir = Directory.systemTemp.createTempSync(
       'oc_staging_${DateTime.now().millisecondsSinceEpoch}_',
     );
+    final stagedMediaEntries = <(String zipName, String stagedPath)>[];
 
     try {
-      for (final f in archive.files) {
-        if (f.name.startsWith('media/') && !f.name.endsWith('/')) {
-          final ext = p.extension(f.name).toLowerCase();
-          if (!ImageStorageService.validImageExtensions.contains(ext)) {
+      final zipSession = SafeZipSession(
+        maxFileCount: maxPackageFileCount,
+        maxSingleFileBytes: maxSingleFileSizeBytes,
+        maxTotalBytes: maxTotalUncompressedBytes,
+        archiveLabel: '数据包',
+      );
+
+      late Uint8List dataBytes;
+      int stagedIndex = 0;
+
+      await zipSession.openAndRun(packagePath, (archive) async {
+        final dataFile = archive.findFile('data.json');
+        if (dataFile == null) {
+          throw Exception('Invalid .ocpkg: missing data.json');
+        }
+
+        Uint8List? extractedData;
+
+        for (final f in archive.files) {
+          if (f.isDirectory) continue;
+
+          if (f.name == 'data.json' && extractedData == null) {
+            extractedData = zipSession.readEntryBytes(f);
             continue;
           }
-          final content = f.content as List<int>;
-          final tempFile = File(p.join(stagingDir.path, p.basename(f.name)));
-          tempFile.writeAsBytesSync(content);
 
-          // Store into avatar or gallery directory
-          if (f.name.contains('avatar')) {
-            final savedPath = await imageService.saveAvatarImage(
-              sourcePath: tempFile.path,
+          if (f.name.startsWith('media/') && !f.name.endsWith('/')) {
+            final normalizedName = f.name.replaceAll(r'\', '/');
+            final segments = normalizedName.split('/');
+            if (segments.any((s) => s == '..')) {
+              throw ZipSecurityException('安全拦截：数据包包含非法路径穿越媒体条目 [${f.name}]');
+            }
+
+            final ext = p.extension(normalizedName).toLowerCase();
+            if (!ImageStorageService.validImageExtensions.contains(ext)) {
+              // Still enforce actual decompressed byte limit on skipped entries
+              zipSession.verifyEntryActualSize(f);
+              continue;
+            }
+
+            final stagedPath = p.join(
+              stagingDir.path,
+              'staged_${++stagedIndex}$ext',
             );
-            mediaMap[f.name] = savedPath;
-            writtenSandboxFiles.add(savedPath);
+            zipSession.extractEntryToFile(f, stagedPath);
+            stagedMediaEntries.add((f.name, stagedPath));
           } else {
-            final savedPath = await imageService.saveGalleryImage(
-              sourcePath: tempFile.path,
-              characterId: 0,
-            );
-            mediaMap[f.name] = savedPath;
-            writtenSandboxFiles.add(savedPath);
+            zipSession.verifyEntryActualSize(f);
           }
+        }
+
+        if (extractedData == null) {
+          throw Exception('Invalid .ocpkg: missing data.json');
+        }
+        dataBytes = extractedData;
+      });
+
+      final bundleJson = jsonDecode(utf8.decode(dataBytes));
+      final bundle = OcPackageBundle.fromJson(
+        bundleJson as Map<String, dynamic>,
+      );
+
+      // Move verified staged media into sandbox
+      for (final entry in stagedMediaEntries) {
+        final zipName = entry.$1;
+        final stagedPath = entry.$2;
+        if (zipName.contains('avatar')) {
+          final savedPath = await imageService.saveAvatarImage(
+            sourcePath: stagedPath,
+          );
+          mediaMap[zipName] = savedPath;
+          writtenSandboxFiles.add(savedPath);
+        } else {
+          final savedPath = await imageService.saveGalleryImage(
+            sourcePath: stagedPath,
+            characterId: 0,
+          );
+          mediaMap[zipName] = savedPath;
+          writtenSandboxFiles.add(savedPath);
         }
       }
 
@@ -140,6 +169,7 @@ class OcPackageImporter {
           } else if (duplicateWorld != null &&
               conflictPolicy == ConflictPolicy.overwrite) {
             finalWorldId = duplicateWorld.id;
+            await WorldLockGuard.assertUnlocked(db, finalWorldId);
             await (db.update(
               db.worlds,
             )..where((w) => w.id.equals(finalWorldId))).write(
@@ -151,6 +181,7 @@ class OcPackageImporter {
           } else if (duplicateWorld != null &&
               conflictPolicy == ConflictPolicy.skip) {
             finalWorldId = duplicateWorld.id;
+            await WorldLockGuard.assertUnlocked(db, finalWorldId);
           } else {
             final newId = await db
                 .into(db.worlds)
@@ -162,6 +193,8 @@ class OcPackageImporter {
                 );
             finalWorldId = newId;
           }
+        } else {
+          await WorldLockGuard.assertUnlocked(db, finalWorldId);
         }
 
         // Handle Groups import
@@ -199,7 +232,7 @@ class OcPackageImporter {
           final oldId = (cJson['id'] as num).toInt();
           final rawName = cJson['name'] as String? ?? '未命名角色';
           final rawAvatar = cJson['avatarPath'] as String?;
-          final localAvatar = mediaMap[rawAvatar] ?? rawAvatar;
+          final localAvatar = rawAvatar != null ? mediaMap[rawAvatar] : null;
           final gender = cJson['gender'] as String? ?? '';
           final description = cJson['description'] as String? ?? '';
           final status = (cJson['status'] as num?)?.toInt() ?? 0;
@@ -317,7 +350,7 @@ class OcPackageImporter {
           final newCharId = oldCharIdToNew[oldCharId];
           if (newCharId != null) {
             final rawImg = gJson['imagePath'] as String? ?? '';
-            final localImg = mediaMap[rawImg] ?? rawImg;
+            final localImg = mediaMap[rawImg] ?? '';
             await db
                 .into(db.characterGalleries)
                 .insert(

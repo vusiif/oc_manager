@@ -149,12 +149,23 @@ class CharacterActions {
         );
   }
 
+  Future<void> _assertCharacterUnlocked(int characterId) async {
+    final db = _ref.read(databaseProvider);
+    final character = await (db.select(
+      db.characters,
+    )..where((c) => c.id.equals(characterId))).getSingleOrNull();
+    if (character != null) {
+      await WorldLockGuard.assertUnlocked(db, character.worldId);
+    }
+  }
+
   Future<void> updateField(
     int characterId,
     String fieldName,
     String fieldType,
     String? value,
   ) async {
+    await _assertCharacterUnlocked(characterId);
     final fields = await _ref
         .read(characterDaoProvider)
         .getCharacterFields(characterId);
@@ -190,18 +201,43 @@ class CharacterActions {
     int characterId,
     List<CharacterStatsCompanion> stats,
   ) async {
+    await _assertCharacterUnlocked(characterId);
     await _ref.read(characterDaoProvider).setCharacterStats(characterId, stats);
   }
 
   Future<void> updateStat(CharacterStatsCompanion stat) async {
+    if (stat.characterId.present) {
+      await _assertCharacterUnlocked(stat.characterId.value);
+    }
+    if (stat.id.present) {
+      final db = _ref.read(databaseProvider);
+      final existing = await (db.select(
+        db.characterStats,
+      )..where((s) => s.id.equals(stat.id.value))).getSingleOrNull();
+      if (existing != null &&
+          (!stat.characterId.present ||
+              existing.characterId != stat.characterId.value)) {
+        await _assertCharacterUnlocked(existing.characterId);
+      }
+    }
     await _ref.read(characterDaoProvider).updateCharacterStat(stat);
   }
 
   Future<int> addStat(CharacterStatsCompanion stat) async {
+    if (stat.characterId.present) {
+      await _assertCharacterUnlocked(stat.characterId.value);
+    }
     return _ref.read(characterDaoProvider).createCharacterStat(stat);
   }
 
   Future<void> deleteStat(int statId) async {
+    final db = _ref.read(databaseProvider);
+    final existing = await (db.select(
+      db.characterStats,
+    )..where((s) => s.id.equals(statId))).getSingleOrNull();
+    if (existing != null) {
+      await _assertCharacterUnlocked(existing.characterId);
+    }
     await _ref.read(characterDaoProvider).deleteCharacterStat(statId);
   }
 
@@ -211,6 +247,7 @@ class CharacterActions {
     String caption = '',
     bool isPrimary = false,
   }) async {
+    await _assertCharacterUnlocked(characterId);
     final dao = _ref.read(characterDaoProvider);
     final count = (await dao.getCharacterGalleries(characterId)).length;
     final id = await dao.addGalleryImage(
@@ -234,6 +271,7 @@ class CharacterActions {
       dao.characterGalleries,
     )..where((t) => t.id.equals(galleryId))).getSingleOrNull();
     if (item != null) {
+      await _assertCharacterUnlocked(item.characterId);
       await dao.updateGalleryImage(
         CharacterGalleriesCompanion(
           id: Value(item.id),
@@ -249,10 +287,25 @@ class CharacterActions {
   }
 
   Future<void> deleteGalleryImage(int galleryId) async {
+    final db = _ref.read(databaseProvider);
+    final item = await (db.select(
+      db.characterGalleries,
+    )..where((t) => t.id.equals(galleryId))).getSingleOrNull();
+    if (item != null) {
+      await _assertCharacterUnlocked(item.characterId);
+    }
     await _ref.read(characterDaoProvider).deleteGalleryImage(galleryId);
   }
 
   Future<void> setPrimaryGalleryImage(int characterId, int galleryId) async {
+    await _assertCharacterUnlocked(characterId);
+    final db = _ref.read(databaseProvider);
+    final item = await (db.select(
+      db.characterGalleries,
+    )..where((t) => t.id.equals(galleryId))).getSingleOrNull();
+    if (item != null && item.characterId != characterId) {
+      await _assertCharacterUnlocked(item.characterId);
+    }
     await _ref
         .read(characterDaoProvider)
         .setPrimaryGalleryImage(characterId, galleryId);

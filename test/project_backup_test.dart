@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/backup/project_backup_service.dart';
 import 'package:oc_manager/core/storage/image_storage_service.dart';
 import 'package:oc_manager/data/database/app_database.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -197,6 +199,338 @@ void main() {
           () => backupService.restoreBackup(backupPath: badExtZipPath),
           throwsA(predicate((e) => e.toString().contains('非法媒体文件扩展名'))),
         );
+      },
+    );
+
+    test(
+      'R2: exportFullProjectBundle manifest writes appVersion 2.2.0',
+      () async {
+        final projectZipPath = '${tempDir.path}/version_check.zip';
+        await backupService.exportFullProjectBundle(projectZipPath);
+
+        final archive = ZipDecoder().decodeBytes(
+          await File(projectZipPath).readAsBytes(),
+        );
+        final manifestFile = archive.findFile('manifest.json')!;
+        final manifest =
+            jsonDecode(utf8.decode(manifestFile.content as List<int>))
+                as Map<String, dynamic>;
+        expect(manifest['appVersion'], equals('2.2.0'));
+      },
+    );
+
+    test(
+      'R2: read-only .db inspection must NOT mutate older-schema backup file bytes or mtime',
+      () async {
+        final oldDbPath = p.join(tempDir.path, 'legacy_v10.db');
+        final rawDb = sqlite.sqlite3.open(oldDbPath);
+        try {
+          rawDb.execute('PRAGMA user_version = 10;');
+          rawDb.execute(
+            'CREATE TABLE worlds (id INTEGER PRIMARY KEY, name TEXT NOT NULL);',
+          );
+          rawDb.execute(
+            'CREATE TABLE characters (id INTEGER PRIMARY KEY, world_id INTEGER NOT NULL, name TEXT NOT NULL);',
+          );
+          rawDb.execute("INSERT INTO worlds (id, name) VALUES (1, '旧版世界');");
+          rawDb.execute(
+            "INSERT INTO characters (id, world_id, name) VALUES (1, 1, '旧版角色');",
+          );
+        } finally {
+          rawDb.close();
+        }
+
+        final file = File(oldDbPath);
+        final bytesBefore = await file.readAsBytes();
+        final mtimeBefore = file.lastModifiedSync();
+
+        // Wait briefly so any accidental write would advance mtime
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        final inspection = await backupService.inspectBackup(oldDbPath);
+        expect(inspection.type, equals(BackupType.databaseOnly));
+        expect(inspection.schemaVersion, equals(10));
+        expect(inspection.worldCount, equals(1));
+        expect(inspection.characterCount, equals(1));
+
+        final bytesAfter = await file.readAsBytes();
+        final mtimeAfter = file.lastModifiedSync();
+        expect(bytesAfter, equals(bytesBefore));
+        expect(mtimeAfter, equals(mtimeBefore));
+        expect(File('$oldDbPath-wal').existsSync(), isFalse);
+        expect(File('$oldDbPath-shm').existsSync(), isFalse);
+      },
+    );
+
+    test(
+      'C3 & R2: restoreBackup must reject SHA-256 mismatch and newer schemaVersion backups',
+      () async {
+        final validZipPath = '${tempDir.path}/valid_for_tamper.zip';
+        await backupService.exportFullProjectBundle(validZipPath);
+        final origArchive = ZipDecoder().decodeBytes(
+          await File(validZipPath).readAsBytes(),
+        );
+
+        // 1. Tamper SHA-256 checksum
+        final tamperedHashArchive = Archive();
+        for (final f in origArchive.files) {
+          if (f.name == 'manifest.json') {
+            final map =
+                jsonDecode(utf8.decode(f.content as List<int>))
+                    as Map<String, dynamic>;
+            map['databaseSha256'] = '0' * 64;
+            final bytes = utf8.encode(jsonEncode(map));
+            tamperedHashArchive.addFile(
+              ArchiveFile('manifest.json', bytes.length, bytes),
+            );
+          } else {
+            final content = f.content as List<int>;
+            tamperedHashArchive.addFile(
+              ArchiveFile(f.name, content.length, content),
+            );
+          }
+        }
+        final badHashZip = '${tempDir.path}/bad_hash.zip';
+        await File(
+          badHashZip,
+        ).writeAsBytes(ZipEncoder().encode(tamperedHashArchive));
+
+        await expectLater(
+          () => backupService.restoreBackup(backupPath: badHashZip),
+          throwsA(predicate((e) => e.toString().contains('SHA-256'))),
+        );
+
+        // 2. Newer schemaVersion in manifest
+        final futureArchive = Archive();
+        for (final f in origArchive.files) {
+          if (f.name == 'manifest.json') {
+            final map =
+                jsonDecode(utf8.decode(f.content as List<int>))
+                    as Map<String, dynamic>;
+            map['schemaVersion'] = db.schemaVersion + 10;
+            final bytes = utf8.encode(jsonEncode(map));
+            futureArchive.addFile(
+              ArchiveFile('manifest.json', bytes.length, bytes),
+            );
+          } else {
+            final content = f.content as List<int>;
+            futureArchive.addFile(ArchiveFile(f.name, content.length, content));
+          }
+        }
+        final futureZip = '${tempDir.path}/future_schema.zip';
+        await File(futureZip).writeAsBytes(ZipEncoder().encode(futureArchive));
+
+        await expectLater(
+          () => backupService.restoreBackup(backupPath: futureZip),
+          throwsA(predicate((e) => e.toString().contains('高于当前应用支持版本'))),
+        );
+      },
+    );
+
+    test(
+      'C4: inspectBackup and restoreBackup must reject zip-bombs and symlinks',
+      () async {
+        final dbSnapshotPath = '${tempDir.path}/clean_for_sec.db';
+        await backupService.exportDatabaseSnapshot(dbSnapshotPath);
+        final dbBytes = await File(dbSnapshotPath).readAsBytes();
+        final manifestBytes = utf8.encode(
+          jsonEncode({'schemaVersion': db.schemaVersion}),
+        );
+
+        // 1. Zip bomb (> 50 MB decompressed single file)
+        final bombArchive = Archive();
+        bombArchive.addFile(
+          ArchiveFile('database.db', dbBytes.length, dbBytes),
+        );
+        bombArchive.addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        );
+        final hugeZeros = Uint8List(51 * 1024 * 1024);
+        bombArchive.addFile(
+          ArchiveFile('media/bomb.png', hugeZeros.length, hugeZeros),
+        );
+        final bombZip = '${tempDir.path}/backup_bomb.zip';
+        await File(bombZip).writeAsBytes(ZipEncoder().encode(bombArchive));
+
+        await expectLater(
+          () => backupService.inspectBackup(bombZip),
+          throwsA(isA<Exception>()),
+        );
+        await expectLater(
+          () => backupService.restoreBackup(backupPath: bombZip),
+          throwsA(isA<Exception>()),
+        );
+
+        // 2. Symlink entry
+        final symArchive = Archive();
+        symArchive.addFile(ArchiveFile('database.db', dbBytes.length, dbBytes));
+        symArchive.addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        );
+        final linkTarget = utf8.encode('/etc/passwd');
+        final symEntry = ArchiveFile(
+          'media/link.png',
+          linkTarget.length,
+          linkTarget,
+        )..mode = 0xa1ff;
+        symArchive.addFile(symEntry);
+        final symBytes = Uint8List.fromList(ZipEncoder().encode(symArchive));
+        for (int i = 0; i < symBytes.length - 6; i++) {
+          if (symBytes[i] == 0x50 &&
+              symBytes[i + 1] == 0x4b &&
+              symBytes[i + 2] == 0x01 &&
+              symBytes[i + 3] == 0x02) {
+            symBytes[i + 5] = 3;
+          }
+        }
+        final symZip = '${tempDir.path}/backup_symlink.zip';
+        await File(symZip).writeAsBytes(symBytes);
+
+        await expectLater(
+          () => backupService.inspectBackup(symZip),
+          throwsA(predicate((e) => e.toString().contains('符号链接'))),
+        );
+        await expectLater(
+          () => backupService.restoreBackup(backupPath: symZip),
+          throwsA(predicate((e) => e.toString().contains('符号链接'))),
+        );
+      },
+    );
+
+    test(
+      'C3: end-to-end restoreBackup replaces DB & media cleanly and rolls back BOTH on commit failure',
+      () async {
+        final liveDbFile = File(p.join(tempDir.path, 'oc_manager.db'));
+        if (liveDbFile.existsSync()) liveDbFile.deleteSync();
+
+        final baseDir = await ImageStorageService.instance.getBaseDir();
+        if (baseDir.existsSync()) {
+          for (final ent in baseDir.listSync()) {
+            ent.deleteSync(recursive: true);
+          }
+        }
+
+        // Seed State A into real file-backed DB (with WAL enabled) + media A
+        final dbA = AppDatabase.forTesting(NativeDatabase(liveDbFile));
+        final svcA = ProjectBackupService(dbA);
+        final bundleAPath = p.join(tempDir.path, 'bundle_state_a.zip');
+
+        final srcA = File(p.join(tempDir.path, 'src_a.png'))
+          ..writeAsStringSync('IMAGE_STATE_A');
+        final relMediaA = await ImageStorageService.instance.saveAvatarImage(
+          sourcePath: srcA.path,
+          characterId: 1,
+        );
+
+        await dbA.customStatement('PRAGMA journal_mode = WAL;');
+        await dbA
+            .into(dbA.worlds)
+            .insert(
+              WorldsCompanion.insert(id: const drift.Value(1), name: '备份世界A'),
+            );
+        await dbA
+            .into(dbA.characters)
+            .insert(
+              CharactersCompanion.insert(
+                id: const drift.Value(1),
+                worldId: 1,
+                name: '角色A',
+                avatarPath: drift.Value(relMediaA),
+              ),
+            );
+
+        // Export full project bundle for State A
+        await svcA.exportFullProjectBundle(bundleAPath);
+
+        // Mutate live DB + media to State B (active WAL writes!)
+        await (dbA.update(dbA.worlds)..where((w) => w.id.equals(1))).write(
+          const WorldsCompanion(name: drift.Value('当前世界B')),
+        );
+        await (dbA.update(dbA.characters)..where((c) => c.id.equals(1))).write(
+          const CharactersCompanion(name: drift.Value('角色B')),
+        );
+        await ImageStorageService.instance.deleteImage(relMediaA);
+        final srcB = File(p.join(tempDir.path, 'src_b.png'))
+          ..writeAsStringSync('IMAGE_STATE_B');
+        final relMediaB = await ImageStorageService.instance.saveAvatarImage(
+          sourcePath: srcB.path,
+          characterId: 2,
+        );
+
+        // 1. Inject failure right before commit: BOTH DB (State B) and media (State B) must roll back intact!
+        await expectLater(
+          () => svcA.restoreBackup(
+            backupPath: bundleAPath,
+            onBeforeCommit: () async {
+              throw Exception('Simulated post-swap commit failure');
+            },
+          ),
+          throwsA(predicate((e) => e.toString().contains('Simulated'))),
+        );
+
+        // Re-open live DB after rollback and verify State B survived completely (including WAL changes!)
+        final dbAfterRollback = AppDatabase.forTesting(
+          NativeDatabase(liveDbFile),
+        );
+        try {
+          final worldsAfterRollback = await dbAfterRollback
+              .select(dbAfterRollback.worlds)
+              .get();
+          final charsAfterRollback = await dbAfterRollback
+              .select(dbAfterRollback.characters)
+              .get();
+          expect(worldsAfterRollback.single.name, equals('当前世界B'));
+          expect(charsAfterRollback.single.name, equals('角色B'));
+
+          final mediaBFile = await ImageStorageService.instance
+              .resolveImageFile(relMediaB);
+          expect(
+            mediaBFile,
+            isNotNull,
+            reason: 'Live media B must be restored on rollback',
+          );
+          expect(mediaBFile!.readAsStringSync(), equals('IMAGE_STATE_B'));
+          expect(
+            await ImageStorageService.instance.resolveImageFile(relMediaA),
+            isNull,
+            reason: 'Staged media A must not remain after rollback',
+          );
+
+          // 2. Now run full restoreBackup cleanly to State A
+          final svcB = ProjectBackupService(dbAfterRollback);
+          final result = await svcB.restoreBackup(backupPath: bundleAPath);
+          expect(result.type, equals(BackupType.fullProject));
+          expect(result.restoredWorlds, equals(1));
+          expect(result.restoredCharacters, equals(1));
+          expect(result.restoredMediaFiles, equals(1));
+        } catch (_) {
+          await dbAfterRollback.close();
+          rethrow;
+        }
+
+        // Re-open live DB after successful restore and verify State A
+        final dbRestored = AppDatabase.forTesting(NativeDatabase(liveDbFile));
+        try {
+          final restoredWorlds = await dbRestored
+              .select(dbRestored.worlds)
+              .get();
+          final restoredChars = await dbRestored
+              .select(dbRestored.characters)
+              .get();
+          expect(restoredWorlds.single.name, equals('备份世界A'));
+          expect(restoredChars.single.name, equals('角色A'));
+
+          final mediaAFile = await ImageStorageService.instance
+              .resolveImageFile(relMediaA);
+          expect(mediaAFile, isNotNull);
+          expect(mediaAFile!.readAsStringSync(), equals('IMAGE_STATE_A'));
+          expect(
+            await ImageStorageService.instance.resolveImageFile(relMediaB),
+            isNull,
+          );
+        } finally {
+          await dbRestored.close();
+        }
       },
     );
   });

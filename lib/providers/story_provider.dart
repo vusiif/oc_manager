@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' as drift;
+import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import '../data/database/daos/story_dao.dart';
 import 'database_provider.dart';
@@ -73,6 +74,23 @@ class StoryActions {
 
   StoryDao get _dao => _ref.read(storyDaoProvider);
 
+  Future<void> _assertWorkUnlocked(int workId) async {
+    final work = await _dao.getWorkById(workId);
+    if (work != null) {
+      await WorldLockGuard.assertUnlocked(
+        _ref.read(databaseProvider),
+        work.worldId,
+      );
+    }
+  }
+
+  Future<void> _assertChapterUnlocked(int chapterId) async {
+    final chapter = await _dao.getChapterById(chapterId);
+    if (chapter != null) {
+      await _assertWorkUnlocked(chapter.workId);
+    }
+  }
+
   // --- 作品 (Work) ---
 
   Future<int> createWork({
@@ -83,6 +101,7 @@ class StoryActions {
     String status = '策划中',
     String? coverImagePath,
   }) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
     final id = await _dao.createWork(
       StoryWorksCompanion.insert(
         worldId: worldId,
@@ -106,6 +125,8 @@ class StoryActions {
     String status = '策划中',
     String? coverImagePath,
   }) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
+    await _assertWorkUnlocked(id);
     await _dao.updateWork(
       StoryWorksCompanion(
         id: drift.Value(id),
@@ -123,6 +144,8 @@ class StoryActions {
   }
 
   Future<void> deleteWork(int id, int worldId) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
+    await _assertWorkUnlocked(id);
     await _dao.deleteWork(id);
     _ref.invalidate(worksByWorldProvider(worldId));
     _ref.invalidate(workStatsProvider(id));
@@ -139,6 +162,7 @@ class StoryActions {
     int sortOrder = 0,
     int wordCount = 0,
   }) async {
+    await _assertWorkUnlocked(workId);
     final id = await _dao.createChapter(
       StoryChaptersCompanion.insert(
         workId: workId,
@@ -165,6 +189,8 @@ class StoryActions {
     int sortOrder = 0,
     int wordCount = 0,
   }) async {
+    await _assertWorkUnlocked(workId);
+    await _assertChapterUnlocked(id);
     await _dao.updateChapter(
       StoryChaptersCompanion(
         id: drift.Value(id),
@@ -183,6 +209,8 @@ class StoryActions {
   }
 
   Future<void> deleteChapter(int id, int workId) async {
+    await _assertWorkUnlocked(workId);
+    await _assertChapterUnlocked(id);
     await _dao.deleteChapter(id);
     _ref.invalidate(chaptersByWorkProvider(workId));
     _ref.invalidate(workStatsProvider(workId));
@@ -203,6 +231,7 @@ class StoryActions {
     List<int> characterIds = const [],
     int sortOrder = 0,
   }) async {
+    await _assertChapterUnlocked(chapterId);
     final id = await _dao.createScene(
       StoryScenesCompanion.insert(
         chapterId: chapterId,
@@ -239,6 +268,11 @@ class StoryActions {
     List<int> characterIds = const [],
     int sortOrder = 0,
   }) async {
+    await _assertChapterUnlocked(chapterId);
+    final existing = await _dao.getSceneById(id);
+    if (existing != null && existing.chapterId != chapterId) {
+      await _assertChapterUnlocked(existing.chapterId);
+    }
     await _dao.updateScene(
       StoryScenesCompanion(
         id: drift.Value(id),
@@ -263,6 +297,11 @@ class StoryActions {
   }
 
   Future<void> deleteScene(int id, int chapterId) async {
+    await _assertChapterUnlocked(chapterId);
+    final existing = await _dao.getSceneById(id);
+    if (existing != null && existing.chapterId != chapterId) {
+      await _assertChapterUnlocked(existing.chapterId);
+    }
     await _dao.deleteScene(id);
     _ref.invalidate(scenesByChapterProvider(chapterId));
     _ref.invalidate(sceneDetailsByChapterProvider(chapterId));

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart';
+import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import 'database_provider.dart';
 
@@ -21,6 +22,16 @@ class TagActions {
 
   TagActions(this._ref);
 
+  Future<void> _assertCharacterUnlocked(int characterId) async {
+    final db = _ref.read(databaseProvider);
+    final character = await (db.select(
+      db.characters,
+    )..where((c) => c.id.equals(characterId))).getSingleOrNull();
+    if (character != null) {
+      await WorldLockGuard.assertUnlocked(db, character.worldId);
+    }
+  }
+
   Future<int> create(String name, String color) async {
     return _ref
         .read(tagDaoProvider)
@@ -40,15 +51,29 @@ class TagActions {
   }
 
   Future<void> delete(int id) async {
+    final charIds = await _ref.read(tagDaoProvider).getCharacterIdsByTag(id);
+    if (charIds.isNotEmpty) {
+      final db = _ref.read(databaseProvider);
+      final chars = await _ref
+          .read(characterDaoProvider)
+          .getCharactersByIds(charIds);
+      for (final wid in chars.map((c) => c.worldId).toSet()) {
+        await WorldLockGuard.assertUnlocked(db, wid);
+      }
+    }
     await _ref.read(tagDaoProvider).deleteTag(id);
   }
 
   Future<void> addToCharacter(int characterId, int tagId) async {
+    await _assertCharacterUnlocked(characterId);
     await _ref.read(tagDaoProvider).addTagToCharacter(characterId, tagId);
+    _ref.invalidate(characterTagsProvider(characterId));
   }
 
   Future<void> removeFromCharacter(int characterId, int tagId) async {
+    await _assertCharacterUnlocked(characterId);
     await _ref.read(tagDaoProvider).removeTagFromCharacter(characterId, tagId);
+    _ref.invalidate(characterTagsProvider(characterId));
   }
 
   Future<List<int>> getCharacterIdsByTag(int tagId) async {

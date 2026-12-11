@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart';
+import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import '../data/database/daos/timeline_dao.dart';
 import 'database_provider.dart';
@@ -95,6 +96,7 @@ class TimelineActions {
     String category = 'general',
     int importance = 1,
   }) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
     return _dao.createEvent(
       TimelineEventsCompanion(
         worldId: Value(worldId),
@@ -121,6 +123,12 @@ class TimelineActions {
     required String category,
     required int importance,
   }) async {
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, worldId);
+    final existing = await _dao.getEventById(id);
+    if (existing != null && existing.worldId != worldId) {
+      await WorldLockGuard.assertUnlocked(db, existing.worldId);
+    }
     await _dao.updateEvent(
       TimelineEventsCompanion(
         id: Value(id),
@@ -138,6 +146,13 @@ class TimelineActions {
 
   /// 删除单条事件
   Future<int> deleteEvent(int id) async {
+    final existing = await _dao.getEventById(id);
+    if (existing != null) {
+      await WorldLockGuard.assertUnlocked(
+        _ref.read(databaseProvider),
+        existing.worldId,
+      );
+    }
     return _dao.deleteEvent(id);
   }
 }

@@ -1,10 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/export/models/export_bundle.dart';
 import 'package:oc_manager/core/export/oc_package_service.dart';
+import 'package:oc_manager/core/services/world_lock_guard.dart';
 import 'package:oc_manager/core/storage/image_storage_service.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 
@@ -805,6 +808,272 @@ void main() {
         expect(importedScenes.first.povCharacterId, isNotNull);
 
         await targetDb.close();
+      },
+    );
+
+    test(
+      'C1: importing .ocpkg into a locked targetWorldId must throw WorldLockedException',
+      () async {
+        final pkgPath = '${tempDir.path}/locked_target.ocpkg';
+        await service.exportWorldPackage(worldId: 1, outputPath: pkgPath);
+
+        // Create locked target world 5
+        await db
+            .into(db.worlds)
+            .insert(
+              WorldsCompanion.insert(
+                id: const drift.Value(5),
+                name: '只读封存世界',
+                isLocked: const drift.Value(true),
+              ),
+            );
+
+        await expectLater(
+          () => service.importPackage(
+            packagePath: pkgPath,
+            conflictPolicy: ConflictPolicy.renameCopy,
+            targetWorldId: 5,
+          ),
+          throwsA(isA<WorldLockedException>()),
+        );
+
+        final charsInLocked = await (db.select(
+          db.characters,
+        )..where((c) => c.worldId.equals(5))).get();
+        expect(charsInLocked, isEmpty);
+      },
+    );
+
+    test(
+      'C2: untrusted raw image paths in .ocpkg JSON not present in mediaMap must be stripped',
+      () async {
+        final archive = Archive();
+        final manifestJson = {
+          'format': 'ocpkg',
+          'version': '2.0',
+          'appVersion': '2.2.0',
+          'exportDate': DateTime.now().toUtc().toIso8601String(),
+          'packageType': 'world',
+          'title': '恶意路径测试包',
+          'entityCounts': {'worlds': 1, 'characters': 1},
+        };
+        final dataJson = {
+          'manifest': manifestJson,
+          'world': {'id': 1, 'name': '恶意路径世界'},
+          'characters': [
+            {
+              'id': 1,
+              'worldId': 1,
+              'name': '注入角色',
+              'avatarPath': r'\\attacker-host\share\steal_ntlm.png',
+              'gender': '未知',
+              'description': 'test',
+            },
+          ],
+          'characterGalleries': [
+            {
+              'id': 1,
+              'characterId': 1,
+              'imagePath': r'C:\Users\victim\secret.png',
+              'caption': 'leak',
+            },
+          ],
+          'loreEntities': [
+            {
+              'id': 1,
+              'worldId': 1,
+              'entityType': 'location',
+              'name': '禁区',
+              'coverImagePath': '/etc/secret.png',
+            },
+          ],
+          'storyWorks': [
+            {
+              'id': 1,
+              'title': '禁书',
+              'coverImagePath': r'\\evil\share\cover.jpg',
+            },
+          ],
+        };
+
+        final mBytes = utf8.encode(jsonEncode(manifestJson));
+        final dBytes = utf8.encode(jsonEncode(dataJson));
+        archive.addFile(ArchiveFile('manifest.json', mBytes.length, mBytes));
+        archive.addFile(ArchiveFile('data.json', dBytes.length, dBytes));
+
+        final pkgPath = '${tempDir.path}/evil_paths.ocpkg';
+        await File(pkgPath).writeAsBytes(ZipEncoder().encode(archive));
+
+        final targetDb = AppDatabase.forTesting(NativeDatabase.memory());
+        final targetService = OcPackageService(targetDb);
+        try {
+          await targetService.importPackage(
+            packagePath: pkgPath,
+            conflictPolicy: ConflictPolicy.renameCopy,
+          );
+
+          final chars = await targetDb.select(targetDb.characters).get();
+          expect(chars.length, equals(1));
+          expect(chars.first.avatarPath, isNull);
+
+          final galleries = await targetDb
+              .select(targetDb.characterGalleries)
+              .get();
+          expect(galleries.length, equals(1));
+          expect(galleries.first.imagePath, isEmpty);
+
+          final lores = await targetDb.select(targetDb.loreEntities).get();
+          expect(lores.length, equals(1));
+          expect(lores.first.coverImagePath, isNull);
+
+          final works = await targetDb.select(targetDb.storyWorks).get();
+          expect(works.length, equals(1));
+          expect(works.first.coverImagePath, isNull);
+        } finally {
+          await targetDb.close();
+        }
+      },
+    );
+
+    test(
+      'C4: inspectPackage and importPackage must reject zip-bombs, symlinks, and excessive entry counts',
+      () async {
+        final manifestBytes = utf8.encode(
+          jsonEncode({
+            'format': 'ocpkg',
+            'version': '2.0',
+            'appVersion': '2.2.0',
+            'exportDate': DateTime.now().toUtc().toIso8601String(),
+            'packageType': 'world',
+            'title': '炸弹包',
+            'entityCounts': <String, int>{},
+          }),
+        );
+        final dataBytes = utf8.encode(
+          jsonEncode({
+            'manifest': {
+              'format': 'ocpkg',
+              'version': '2.0',
+              'appVersion': '2.2.0',
+              'exportDate': DateTime.now().toUtc().toIso8601String(),
+              'packageType': 'world',
+              'title': '炸弹包',
+              'entityCounts': <String, int>{},
+            },
+            'characters': <Map<String, dynamic>>[],
+          }),
+        );
+
+        // 1. Oversized single-file zip bomb (51 MB zeros compresses to ~50 KB)
+        final bombArchive = Archive();
+        bombArchive.addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        );
+        bombArchive.addFile(
+          ArchiveFile('data.json', dataBytes.length, dataBytes),
+        );
+        final hugeZeros = Uint8List(51 * 1024 * 1024);
+        bombArchive.addFile(
+          ArchiveFile('media/bomb.png', hugeZeros.length, hugeZeros),
+        );
+        final bombPath = '${tempDir.path}/zip_bomb.ocpkg';
+        await File(bombPath).writeAsBytes(ZipEncoder().encode(bombArchive));
+
+        await expectLater(
+          () => service.inspectPackage(bombPath),
+          throwsA(isA<Exception>()),
+        );
+        await expectLater(
+          () => service.importPackage(
+            packagePath: bombPath,
+            conflictPolicy: ConflictPolicy.renameCopy,
+          ),
+          throwsA(isA<Exception>()),
+        );
+
+        // 2. Symlink entry inside .ocpkg (UNIX S_IFLNK mode 0xa1ff)
+        final symlinkArchive = Archive();
+        symlinkArchive.addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        );
+        symlinkArchive.addFile(
+          ArchiveFile('data.json', dataBytes.length, dataBytes),
+        );
+        final linkTarget = utf8.encode('/etc/passwd');
+        final symEntry = ArchiveFile(
+          'media/evil_link.png',
+          linkTarget.length,
+          linkTarget,
+        )..mode = 0xa1ff;
+        symlinkArchive.addFile(symEntry);
+        final symBytes = Uint8List.fromList(
+          ZipEncoder().encode(symlinkArchive),
+        );
+        // Mark central directory versionMadeBy OS byte as UNIX (3) so archive sets isSymbolicLink = true
+        for (int i = 0; i < symBytes.length - 6; i++) {
+          if (symBytes[i] == 0x50 &&
+              symBytes[i + 1] == 0x4b &&
+              symBytes[i + 2] == 0x01 &&
+              symBytes[i + 3] == 0x02) {
+            symBytes[i + 5] = 3; // UNIX creator
+          }
+        }
+        final symPath = '${tempDir.path}/symlink.ocpkg';
+        await File(symPath).writeAsBytes(symBytes);
+
+        await expectLater(
+          () => service.inspectPackage(symPath),
+          throwsA(predicate((e) => e.toString().contains('符号链接'))),
+        );
+        await expectLater(
+          () => service.importPackage(
+            packagePath: symPath,
+            conflictPolicy: ConflictPolicy.renameCopy,
+          ),
+          throwsA(predicate((e) => e.toString().contains('符号链接'))),
+        );
+
+        // 3. Forged header size zip bomb (header claims 10 bytes, actual deflate expands to 64 KB)
+        final forgedArchive = Archive();
+        forgedArchive.addFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        );
+        forgedArchive.addFile(
+          ArchiveFile('data.json', dataBytes.length, dataBytes),
+        );
+        final realPayload = Uint8List(64 * 1024);
+        forgedArchive.addFile(
+          ArchiveFile('media/forged.png', realPayload.length, realPayload),
+        );
+        final forgedBytes = Uint8List.fromList(
+          ZipEncoder().encode(forgedArchive),
+        );
+        // Patch uncompressedSize (65536 = 0x00010000 LE) in local & central headers to 10
+        for (int i = 0; i < forgedBytes.length - 4; i++) {
+          if (forgedBytes[i] == 0x00 &&
+              forgedBytes[i + 1] == 0x00 &&
+              forgedBytes[i + 2] == 0x01 &&
+              forgedBytes[i + 3] == 0x00) {
+            forgedBytes[i] = 10;
+            forgedBytes[i + 1] = 0;
+            forgedBytes[i + 2] = 0;
+            forgedBytes[i + 3] = 0;
+          }
+        }
+        final forgedPath = '${tempDir.path}/forged_header.ocpkg';
+        await File(forgedPath).writeAsBytes(forgedBytes);
+
+        await expectLater(
+          () => service.inspectPackage(forgedPath),
+          throwsA(isA<Exception>()),
+        );
+        await expectLater(
+          () => service.importPackage(
+            packagePath: forgedPath,
+            conflictPolicy: ConflictPolicy.renameCopy,
+          ),
+          throwsA(isA<Exception>()),
+        );
       },
     );
   });

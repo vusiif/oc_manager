@@ -282,6 +282,14 @@ class StoryScriptMarkdownBuilder {
   }
 
   static String _sanitizeFileName(String name) {
-    return name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_').trim();
+    final sanitized = name
+        .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), '')
+        .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+        .trim()
+        .replaceAll(RegExp(r'^[.\s]+|[.\s]+$'), '');
+    if (sanitized.isEmpty || sanitized == '.' || sanitized == '..') {
+      return 'untitled';
+    }
+    return sanitized;
   }
 }

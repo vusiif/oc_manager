@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import '../../../data/database/app_database.dart';
-import 'booklet_export_helpers.dart';
 
 String generateRadarSvg(List<CharacterStat> stats) {
   if (stats.length < 3) {
@@ -48,7 +47,7 @@ String generateRadarSvg(List<CharacterStat> stats) {
     final lx = cx + labelR * math.cos(angle);
     final ly = cy + labelR * math.sin(angle) + 4; // slight vertical centering
     sb.writeln(
-      '<text x="${lx.toStringAsFixed(1)}" y="${ly.toStringAsFixed(1)}" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">${escapeHtml(stats[i].label)}</text>',
+      '<text x="${lx.toStringAsFixed(1)}" y="${ly.toStringAsFixed(1)}" font-size="11" font-weight="600" fill="#475569" text-anchor="middle">${_escapeXml(stats[i].label)}</text>',
     );
   }
 
@@ -83,4 +82,13 @@ String generateRadarSvg(List<CharacterStat> stats) {
 
   sb.writeln('</svg>');
   return sb.toString();
+}
+
+String _escapeXml(String text) {
+  return text
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&apos;');
 }

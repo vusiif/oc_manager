@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' as drift;
+import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import '../core/history/models/character_snapshot.dart';
 import '../core/history/diff/character_revision_diff.dart';
@@ -38,6 +39,7 @@ class RevisionActions {
     String? title,
     int maxRetain = 30,
   }) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
     final dao = _ref.read(revisionDaoProvider);
     final id = await dao.recordRevision(
       worldId: worldId,
@@ -92,6 +94,10 @@ class RevisionActions {
     String? note,
     int maxRetain = 30,
   }) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      character.worldId,
+    );
     final snapshot = await buildCurrentCharacterSnapshot(
       character,
       source: source,
@@ -116,9 +122,15 @@ class RevisionActions {
     required String entityType,
     required int entityId,
   }) async {
-    final success = await _ref
-        .read(revisionDaoProvider)
-        .toggleMilestone(revisionId, isMilestone);
+    final dao = _ref.read(revisionDaoProvider);
+    final rev = await dao.getRevisionById(revisionId);
+    if (rev != null) {
+      await WorldLockGuard.assertUnlocked(
+        _ref.read(databaseProvider),
+        rev.worldId,
+      );
+    }
+    final success = await dao.toggleMilestone(revisionId, isMilestone);
     if (success) {
       _ref.invalidate(
         revisionsProvider((entityType: entityType, entityId: entityId)),
@@ -133,9 +145,14 @@ class RevisionActions {
     required Character currentCharacter,
     required SelectiveRestoreOptions options,
   }) async {
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, currentCharacter.worldId);
     final dao = _ref.read(revisionDaoProvider);
     final targetRev = await dao.getRevisionById(revisionId);
     if (targetRev == null) return false;
+    if (targetRev.worldId != currentCharacter.worldId) {
+      await WorldLockGuard.assertUnlocked(db, targetRev.worldId);
+    }
 
     final targetSnapshot = CharacterSnapshot.parse(
       targetRev.content,
@@ -150,8 +167,6 @@ class RevisionActions {
       source: 'restore_backup',
       note: '在恢复至快照 “${targetRev.title}” 前自动保存',
     );
-
-    final db = _ref.read(databaseProvider);
 
     // 2. 根据选项分步选择性还原
     var updatedChar = currentCharacter;
@@ -239,6 +254,10 @@ class RevisionActions {
     required int revisionId,
     required Character character,
   }) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      character.worldId,
+    );
     final dao = _ref.read(revisionDaoProvider);
     final targetRev = await dao.getRevisionById(revisionId);
     if (targetRev == null) return false;
@@ -290,6 +309,10 @@ class RevisionActions {
     String? note,
     int maxRetain = 30,
   }) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      lore.worldId,
+    );
     final snapshot = buildCurrentLoreSnapshot(
       lore,
       source: source,
@@ -313,6 +336,10 @@ class RevisionActions {
     required LoreEntity currentLore,
     required LoreSelectiveRestoreOptions options,
   }) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      currentLore.worldId,
+    );
     final dao = _ref.read(revisionDaoProvider);
     final targetRev = await dao.getRevisionById(revisionId);
     if (targetRev == null) return false;
@@ -426,6 +453,10 @@ class RevisionActions {
     String? note,
     int maxRetain = 30,
   }) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      event.worldId,
+    );
     final snapshot = buildCurrentEventSnapshot(
       event,
       source: source,
@@ -448,6 +479,10 @@ class RevisionActions {
     required int revisionId,
     required TimelineEvent currentEvent,
   }) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      currentEvent.worldId,
+    );
     final dao = _ref.read(revisionDaoProvider);
     final targetRev = await dao.getRevisionById(revisionId);
     if (targetRev == null) return false;
@@ -502,7 +537,15 @@ class RevisionActions {
     required String entityType,
     required int entityId,
   }) async {
-    await _ref.read(revisionDaoProvider).deleteRevision(revisionId);
+    final dao = _ref.read(revisionDaoProvider);
+    final rev = await dao.getRevisionById(revisionId);
+    if (rev != null) {
+      await WorldLockGuard.assertUnlocked(
+        _ref.read(databaseProvider),
+        rev.worldId,
+      );
+    }
+    await dao.deleteRevision(revisionId);
     _ref.invalidate(
       revisionsProvider((entityType: entityType, entityId: entityId)),
     );

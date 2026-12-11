@@ -4,6 +4,7 @@ import 'package:archive/archive.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oc_manager/core/export/booklet/booklet_radar_svg.dart';
 import 'package:oc_manager/core/export/booklet_export_service.dart';
 import 'package:oc_manager/core/export/models/export_bundle.dart';
 import 'package:oc_manager/data/database/app_database.dart';
@@ -349,6 +350,95 @@ void main() {
         final loreMd = utf8.decode(loreMdFile!.content as List<int>);
         expect(loreMd, contains('传说中的雾之岛'));
         expect(loreMd, contains('王者沉睡之地'));
+      },
+    );
+
+    test(
+      'R2: Markdown frontmatter escapes quotes, backslashes, and newlines; Radar SVG uses XML &apos;',
+      () async {
+        // Update world & add character + group with YAML special chars
+        await (db.update(db.worlds)..where((w) => w.id.equals(1))).write(
+          const WorldsCompanion(name: drift.Value('卡美洛 "圣域" \\ 第一纪\n第二行')),
+        );
+        await db
+            .into(db.groups)
+            .insert(
+              GroupsCompanion.insert(
+                id: const drift.Value(50),
+                worldId: 1,
+                name: '骑士团 "圆桌"\n分支\\A',
+              ),
+            );
+        await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion.insert(
+                id: const drift.Value(50),
+                worldId: 1,
+                name: '莫德雷德 "叛逆"\\王储\n测试',
+                gender: const drift.Value('女"测试"\n行'),
+                description: const drift.Value('desc'),
+              ),
+            );
+        await db
+            .into(db.characterGroups)
+            .insert(
+              CharacterGroupsCompanion.insert(characterId: 50, groupId: 50),
+            );
+
+        final zipPath = '${tempDir.path}/yaml_escape.zip';
+        await service.exportBooklet(
+          worldId: 1,
+          outputPath: zipPath,
+          options: const BookletExportOptions(
+            format: BookletFormat.markdownZip,
+            includeCharacters: true,
+          ),
+        );
+
+        final archive = ZipDecoder().decodeBytes(
+          File(zipPath).readAsBytesSync(),
+        );
+        final charFile = archive.files.firstWhere(
+          (f) => f.name.startsWith('03_人物图鉴/') && f.name.contains('莫德雷德'),
+        );
+        final content = utf8.decode(charFile.content as List<int>);
+        expect(content, contains(r'title: "莫德雷德 \"叛逆\"\\王储\n测试"'));
+        expect(content, contains(r'world: "卡美洛 \"圣域\" \\ 第一纪\n第二行"'));
+        expect(content, contains(r'gender: "女\"测试\"\n行"'));
+        expect(content, contains(r'groups: ["骑士团 \"圆桌\"\n分支\\A"]'));
+
+        // Verify Radar SVG uses XML &apos; (not HTML &#039;) and escapes XML entities
+        final svg = generateRadarSvg([
+          const CharacterStat(
+            id: 1,
+            characterId: 50,
+            label: "Knight's <Power>",
+            value: 80,
+            maxValue: 100,
+            sortOrder: 0,
+          ),
+          const CharacterStat(
+            id: 2,
+            characterId: 50,
+            label: 'Will & "Honor"',
+            value: 90,
+            maxValue: 100,
+            sortOrder: 1,
+          ),
+          const CharacterStat(
+            id: 3,
+            characterId: 50,
+            label: 'Speed',
+            value: 75,
+            maxValue: 100,
+            sortOrder: 2,
+          ),
+        ]);
+
+        expect(svg, contains('Knight&apos;s &lt;Power&gt;'));
+        expect(svg, contains('Will &amp; &quot;Honor&quot;'));
+        expect(svg, isNot(contains('&#039;')));
       },
     );
   });

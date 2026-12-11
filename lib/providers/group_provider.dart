@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart';
+import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import 'database_provider.dart';
 
@@ -58,11 +59,40 @@ class GroupActions {
 
   GroupActions(this._ref);
 
+  Future<void> _assertGroupUnlocked(int groupId) async {
+    final db = _ref.read(databaseProvider);
+    final group = await (db.select(
+      db.groups,
+    )..where((g) => g.id.equals(groupId))).getSingleOrNull();
+    if (group != null) {
+      await WorldLockGuard.assertUnlocked(db, group.worldId);
+    }
+  }
+
+  Future<void> _assertCharacterUnlocked(int characterId) async {
+    final db = _ref.read(databaseProvider);
+    final character = await (db.select(
+      db.characters,
+    )..where((c) => c.id.equals(characterId))).getSingleOrNull();
+    if (character != null) {
+      await WorldLockGuard.assertUnlocked(db, character.worldId);
+    }
+  }
+
+  void _invalidateGroupProviders({int? characterId}) {
+    _ref.invalidate(charactersByGroupProvider);
+    _ref.invalidate(unassignedCharactersByWorldProvider);
+    if (characterId != null) {
+      _ref.invalidate(characterGroupIdsProvider(characterId));
+    }
+  }
+
   Future<int> create({
     required int worldId,
     required String name,
     int sortOrder = 0,
   }) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
     return _ref
         .read(groupDaoProvider)
         .createGroup(
@@ -75,27 +105,61 @@ class GroupActions {
   }
 
   Future<bool> update(Group group) async {
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      group.worldId,
+    );
+    await _assertGroupUnlocked(group.id);
     return _ref.read(groupDaoProvider).updateGroup(group);
   }
 
   Future<void> delete(int id) async {
+    await _assertGroupUnlocked(id);
     await _ref.read(groupDaoProvider).deleteGroup(id);
+    _invalidateGroupProviders();
   }
 
   Future<void> addCharacterToGroup(int characterId, int groupId) async {
+    await _assertCharacterUnlocked(characterId);
+    await _assertGroupUnlocked(groupId);
     await _ref.read(groupDaoProvider).addCharacterToGroup(characterId, groupId);
-    _ref.invalidate(charactersByGroupProvider);
+    _invalidateGroupProviders(characterId: characterId);
   }
 
   Future<void> removeCharacterFromGroup(int characterId, int groupId) async {
+    await _assertCharacterUnlocked(characterId);
+    await _assertGroupUnlocked(groupId);
     await _ref
         .read(groupDaoProvider)
         .removeCharacterFromGroup(characterId, groupId);
-    _ref.invalidate(charactersByGroupProvider);
+    _invalidateGroupProviders(characterId: characterId);
+  }
+
+  /// 将角色从源分组移动至目标分组，同时保留其在其他分组中的归属
+  Future<void> moveCharacterBetweenGroups(
+    int characterId, {
+    required int fromGroupId,
+    required int toGroupId,
+  }) async {
+    await _assertCharacterUnlocked(characterId);
+    await _assertGroupUnlocked(fromGroupId);
+    await _assertGroupUnlocked(toGroupId);
+    if (fromGroupId == toGroupId) return;
+    final dao = _ref.read(groupDaoProvider);
+    await _ref.read(databaseProvider).transaction(() async {
+      await dao.removeCharacterFromGroup(characterId, fromGroupId);
+      await dao.addCharacterToGroup(characterId, toGroupId);
+    });
+    _invalidateGroupProviders(characterId: characterId);
   }
 
   Future<void> setCharacterGroups(int characterId, List<int> groupIds) async {
+    await _assertCharacterUnlocked(characterId);
+    for (final gid in groupIds) {
+      await _assertGroupUnlocked(gid);
+    }
     await _ref.read(groupDaoProvider).setCharacterGroups(characterId, groupIds);
+    _invalidateGroupProviders(characterId: characterId);
   }
 
   Future<List<int>> getGroupIdsByCharacter(int characterId) async {

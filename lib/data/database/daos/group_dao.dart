@@ -31,9 +31,14 @@ class GroupDao extends DatabaseAccessor<AppDatabase> with _$GroupDaoMixin {
     return update(groups).replace(group);
   }
 
-  // 删除分组
+  // 删除分组（事务内先清理关联映射，防止开启外键约束时报错）
   Future<void> deleteGroup(int id) {
-    return (delete(groups)..where((g) => g.id.equals(id))).go();
+    return transaction(() async {
+      await (delete(
+        characterGroups,
+      )..where((cg) => cg.groupId.equals(id))).go();
+      await (delete(groups)..where((g) => g.id.equals(id))).go();
+    });
   }
 
   // 获取分组下的人物 ID 列表

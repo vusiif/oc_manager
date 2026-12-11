@@ -60,9 +60,7 @@ class OcPackageV2Importer {
         final tags = lJson['tags'] as String? ?? '';
         final customFields = lJson['customFields'] as String? ?? '{}';
         final rawCover = lJson['coverImagePath'] as String?;
-        final localCover = rawCover != null
-            ? (mediaMap[rawCover] ?? rawCover)
-            : null;
+        final localCover = rawCover != null ? mediaMap[rawCover] : null;
 
         final key = '$entityType::$rawName';
         final existing = existingLoreMap[key];
@@ -269,9 +267,7 @@ class OcPackageV2Importer {
     for (final wJson in bundle.storyWorks) {
       final oldWid = (wJson['id'] as num).toInt();
       final rawCover = wJson['coverImagePath'] as String?;
-      final localCover = rawCover != null
-          ? (mediaMap[rawCover] ?? rawCover)
-          : null;
+      final localCover = rawCover != null ? mediaMap[rawCover] : null;
       final newWid = await db
           .into(db.storyWorks)
           .insert(

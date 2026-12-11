@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:drift/drift.dart';
 
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import 'world_lore_trash_helper.dart';
 import 'world_story_trash_helper.dart';
@@ -14,6 +15,7 @@ class WorldTrashHandler {
 
   /// 软删除世界观：包含该世界观下所有角色、分组、关系和布局的完整快照
   Future<void> deleteWorld(World world) async {
+    await WorldLockGuard.assertUnlocked(db, world.id);
     final characters = await db.characterDao.getCharactersByWorld(world.id);
     final groups = await (db.select(
       db.groups,
@@ -127,6 +129,7 @@ class WorldTrashHandler {
             'id': c.id,
             'worldId': c.worldId,
             'name': c.name,
+            'canvasType': c.canvasType,
             'description': c.description,
             'isDefault': c.isDefault,
             'viewportX': c.viewportX,
@@ -373,14 +376,20 @@ class WorldTrashHandler {
 
         final tagIds = (cm['tagIds'] as List<dynamic>?) ?? [];
         for (final tid in tagIds) {
-          await db
-              .into(db.characterTags)
-              .insertOnConflictUpdate(
-                CharacterTagsCompanion(
-                  characterId: Value(cId),
-                  tagId: Value(tid as int),
-                ),
-              );
+          final tagId = tid as int;
+          final tagExists = await (db.select(
+            db.tags,
+          )..where((t) => t.id.equals(tagId))).getSingleOrNull();
+          if (tagExists != null) {
+            await db
+                .into(db.characterTags)
+                .insertOnConflictUpdate(
+                  CharacterTagsCompanion(
+                    characterId: Value(cId),
+                    tagId: Value(tagId),
+                  ),
+                );
+          }
         }
 
         final groupIds = (cm['groupIds'] as List<dynamic>?) ?? [];
@@ -425,6 +434,7 @@ class WorldTrashHandler {
                 id: Value(cm['id'] as int),
                 worldId: Value(worldId),
                 name: Value(cm['name'] as String),
+                canvasType: Value(cm['canvasType'] as String? ?? 'relation'),
                 description: Value(cm['description'] as String?),
                 isDefault: Value(cm['isDefault'] as bool? ?? false),
                 viewportX: Value((cm['viewportX'] as num?)?.toDouble() ?? 0.0),
@@ -440,17 +450,22 @@ class WorldTrashHandler {
       // 5. 恢复布局
       for (final l in layoutsData) {
         final lm = l as Map<String, dynamic>;
-        await db
-            .into(db.graphLayouts)
-            .insertOnConflictUpdate(
-              GraphLayoutsCompanion(
-                characterId: Value(lm['characterId'] as int),
-                worldId: Value(worldId),
-                canvasId: Value(lm['canvasId'] as int?),
-                x: Value((lm['x'] as num).toDouble()),
-                y: Value((lm['y'] as num).toDouble()),
-              ),
-            );
+        final rawCanvasId = lm['canvasId'] as int?;
+        if (rawCanvasId != null) {
+          final canvasExists = await db.canvasDao.getCanvasById(rawCanvasId);
+          if (canvasExists == null || canvasExists.worldId != worldId) {
+            continue;
+          }
+        }
+        await db.trashDao.saveLayout(
+          GraphLayoutsCompanion(
+            characterId: Value(lm['characterId'] as int),
+            worldId: Value(worldId),
+            canvasId: Value(rawCanvasId),
+            x: Value((lm['x'] as num).toDouble()),
+            y: Value((lm['y'] as num).toDouble()),
+          ),
+        );
       }
 
       // 5.1 恢复编年史时间线

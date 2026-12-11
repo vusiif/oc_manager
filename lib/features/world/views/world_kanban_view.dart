@@ -1,16 +1,38 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../data/database/app_database.dart';
 import '../../../core/constants/character_status.dart';
 import '../../../core/design/components/oc_avatar.dart';
+import '../../../core/services/world_lock_guard.dart';
+import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
 import '../../../providers/group_provider.dart';
-import '../../../providers/database_provider.dart';
 
 enum KanbanGroupBy {
   status, // 按创作状态
   group, // 按所属分组
+}
+
+void _showKanbanErrorSnackBar(BuildContext context, Object error) {
+  if (!context.mounted) return;
+  final message = error is WorldLockedException
+      ? error.toString()
+      : '操作失败: $error';
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(message),
+      backgroundColor: Theme.of(context).colorScheme.error,
+    ),
+  );
+}
+
+enum _KanbanGroupActionType { add, move, removeCurrent, clearAll }
+
+class _KanbanGroupAction {
+  final _KanbanGroupActionType type;
+  final int? targetGroupId;
+
+  const _KanbanGroupAction(this.type, {this.targetGroupId});
 }
 
 /// 世界观泳道看板视图 (Kanban Board)
@@ -41,51 +63,63 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
 
     return Column(
       children: [
-        // 顶部控制条：分列维度切换与统计
+        // 顶部控制条：分列维度切换与统计（支持窄屏换行）
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            children: [
-              Text(
-                '看板维度: ',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurfaceVariant,
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '看板维度: ',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    SegmentedButton<KanbanGroupBy>(
+                      segments: const [
+                        ButtonSegment(
+                          value: KanbanGroupBy.status,
+                          label: Text('按创作状态'),
+                          icon: Icon(Icons.tune_rounded, size: 16),
+                        ),
+                        ButtonSegment(
+                          value: KanbanGroupBy.group,
+                          label: Text('按阵营组织'),
+                          icon: Icon(Icons.groups_rounded, size: 16),
+                        ),
+                      ],
+                      selected: {_groupBy},
+                      onSelectionChanged: (set) {
+                        setState(() => _groupBy = set.first);
+                      },
+                      style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              SegmentedButton<KanbanGroupBy>(
-                segments: const [
-                  ButtonSegment(
-                    value: KanbanGroupBy.status,
-                    label: Text('按创作状态'),
-                    icon: Icon(Icons.tune_rounded, size: 16),
+                Text(
+                  '共 ${widget.characters.length} 位人物 · 支持拖拽或卡片菜单流转',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  ButtonSegment(
-                    value: KanbanGroupBy.group,
-                    label: Text('按阵营组织'),
-                    icon: Icon(Icons.groups_rounded, size: 16),
-                  ),
-                ],
-                selected: {_groupBy},
-                onSelectionChanged: (set) {
-                  setState(() => _groupBy = set.first);
-                },
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-              ),
-              const Spacer(),
-              Text(
-                '共 ${widget.characters.length} 位人物 · 支持卡片拖拽跨列流转',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         const Divider(height: 1),
@@ -122,9 +156,15 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
           onCharacterSelected: widget.onCharacterSelected,
           onAcceptCharacter: (char) async {
             if (char.status != status.code) {
-              await ref
-                  .read(characterActionsProvider)
-                  .updateStatus(char.id, status.code);
+              try {
+                await ref
+                    .read(characterActionsProvider)
+                    .updateStatus(char.id, status.code);
+              } catch (e) {
+                if (context.mounted) {
+                  _showKanbanErrorSnackBar(context, e);
+                }
+              }
             }
           },
         );
@@ -134,7 +174,6 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
 
   /// 按阵营/分组分列
   Widget _buildGroupKanban(BuildContext context) {
-    // 异步监听各个分组的人物 ID 映射
     final columns = <_GroupColumnData>[];
 
     for (final g in widget.groups) {
@@ -154,6 +193,7 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
         return _GroupKanbanColumnWrapper(
           worldId: widget.worldId,
           col: col,
+          allGroups: widget.groups,
           allCharacters: widget.characters,
           onCharacterSelected: widget.onCharacterSelected,
         );
@@ -172,18 +212,21 @@ class _GroupColumnData {
 class _GroupKanbanColumnWrapper extends ConsumerWidget {
   final int worldId;
   final _GroupColumnData col;
+  final List<Group> allGroups;
   final List<Character> allCharacters;
   final void Function(int characterId)? onCharacterSelected;
 
   const _GroupKanbanColumnWrapper({
     required this.worldId,
     required this.col,
+    required this.allGroups,
     required this.allCharacters,
     this.onCharacterSelected,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
     if (col.groupId != null) {
       final charsAsync = ref.watch(charactersByGroupProvider(col.groupId!));
       final chars = charsAsync.valueOrNull ?? [];
@@ -191,19 +234,26 @@ class _GroupKanbanColumnWrapper extends ConsumerWidget {
       return _KanbanColumn(
         title: col.title,
         icon: Icons.shield_outlined,
-        color: Theme.of(context).colorScheme.primary,
+        color: theme.colorScheme.primary,
         count: chars.length,
         characters: chars,
         onCharacterSelected: onCharacterSelected,
+        availableGroups: allGroups,
+        currentGroupId: col.groupId,
+        showGroupMenu: true,
         onAcceptCharacter: (char) async {
-          final groupDao = ref.read(groupDaoProvider);
-          final currentGroupIds = await groupDao.getGroupIdsByCharacter(
-            char.id,
-          );
-          if (!currentGroupIds.contains(col.groupId!)) {
-            await groupDao.setCharacterGroups(char.id, [col.groupId!]);
-            ref.invalidate(charactersByGroupProvider);
-            ref.invalidate(unassignedCharactersByWorldProvider(worldId));
+          try {
+            final groupActions = ref.read(groupActionsProvider);
+            final currentGroupIds = await groupActions.getGroupIdsByCharacter(
+              char.id,
+            );
+            if (!currentGroupIds.contains(col.groupId!)) {
+              await groupActions.addCharacterToGroup(char.id, col.groupId!);
+            }
+          } catch (e) {
+            if (context.mounted) {
+              _showKanbanErrorSnackBar(context, e);
+            }
           }
         },
       );
@@ -217,15 +267,23 @@ class _GroupKanbanColumnWrapper extends ConsumerWidget {
       return _KanbanColumn(
         title: col.title,
         icon: Icons.help_outline_rounded,
-        color: Colors.grey,
+        color: theme.colorScheme.onSurfaceVariant,
         count: unassignedChars.length,
         characters: unassignedChars,
         onCharacterSelected: onCharacterSelected,
+        availableGroups: allGroups,
+        currentGroupId: null,
+        showGroupMenu: true,
         onAcceptCharacter: (char) async {
-          final groupDao = ref.read(groupDaoProvider);
-          await groupDao.setCharacterGroups(char.id, []);
-          ref.invalidate(charactersByGroupProvider);
-          ref.invalidate(unassignedCharactersByWorldProvider(worldId));
+          try {
+            await ref
+                .read(groupActionsProvider)
+                .setCharacterGroups(char.id, []);
+          } catch (e) {
+            if (context.mounted) {
+              _showKanbanErrorSnackBar(context, e);
+            }
+          }
         },
       );
     }
@@ -241,6 +299,9 @@ class _KanbanColumn extends StatefulWidget {
   final List<Character> characters;
   final void Function(int characterId)? onCharacterSelected;
   final Future<void> Function(Character character) onAcceptCharacter;
+  final List<Group> availableGroups;
+  final int? currentGroupId;
+  final bool showGroupMenu;
 
   const _KanbanColumn({
     required this.title,
@@ -250,6 +311,9 @@ class _KanbanColumn extends StatefulWidget {
     required this.characters,
     this.onCharacterSelected,
     required this.onAcceptCharacter,
+    this.availableGroups = const [],
+    this.currentGroupId,
+    this.showGroupMenu = false,
   });
 
   @override
@@ -292,15 +356,19 @@ class _KanbanColumnState extends State<_KanbanColumn> {
               children: [
                 Icon(widget.icon, size: 17, color: widget.color),
                 const SizedBox(width: 8),
-                Text(
-                  widget.title,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.onSurface,
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: theme.colorScheme.onSurface,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -369,6 +437,10 @@ class _KanbanColumnState extends State<_KanbanColumn> {
                       child: RepaintBoundary(
                         child: _DraggableKanbanCard(
                           character: char,
+                          availableGroups: widget.availableGroups,
+                          currentGroupId: widget.currentGroupId,
+                          currentGroupTitle: widget.title,
+                          showGroupMenu: widget.showGroupMenu,
                           onTap: () =>
                               widget.onCharacterSelected?.call(char.id),
                         ),
@@ -389,8 +461,173 @@ class _KanbanColumnState extends State<_KanbanColumn> {
 class _DraggableKanbanCard extends ConsumerWidget {
   final Character character;
   final VoidCallback onTap;
+  final List<Group> availableGroups;
+  final int? currentGroupId;
+  final String? currentGroupTitle;
+  final bool showGroupMenu;
 
-  const _DraggableKanbanCard({required this.character, required this.onTap});
+  const _DraggableKanbanCard({
+    required this.character,
+    required this.onTap,
+    this.availableGroups = const [],
+    this.currentGroupId,
+    this.currentGroupTitle,
+    this.showGroupMenu = false,
+  });
+
+  Future<void> _handleGroupAction(
+    BuildContext context,
+    WidgetRef ref,
+    _KanbanGroupAction action,
+  ) async {
+    final groupActions = ref.read(groupActionsProvider);
+    try {
+      switch (action.type) {
+        case _KanbanGroupActionType.add:
+          if (action.targetGroupId != null) {
+            await groupActions.addCharacterToGroup(
+              character.id,
+              action.targetGroupId!,
+            );
+          }
+          break;
+        case _KanbanGroupActionType.move:
+          if (currentGroupId != null && action.targetGroupId != null) {
+            await groupActions.moveCharacterBetweenGroups(
+              character.id,
+              fromGroupId: currentGroupId!,
+              toGroupId: action.targetGroupId!,
+            );
+          }
+          break;
+        case _KanbanGroupActionType.removeCurrent:
+          if (currentGroupId != null) {
+            await groupActions.removeCharacterFromGroup(
+              character.id,
+              currentGroupId!,
+            );
+          }
+          break;
+        case _KanbanGroupActionType.clearAll:
+          await groupActions.setCharacterGroups(character.id, []);
+          break;
+      }
+    } catch (e) {
+      if (context.mounted) {
+        _showKanbanErrorSnackBar(context, e);
+      }
+    }
+  }
+
+  List<PopupMenuEntry<_KanbanGroupAction>> _buildGroupMenuItems(
+    BuildContext context,
+  ) {
+    final theme = Theme.of(context);
+    final items = <PopupMenuEntry<_KanbanGroupAction>>[];
+    final otherGroups = availableGroups
+        .where((g) => g.id != currentGroupId)
+        .toList();
+
+    for (final g in otherGroups) {
+      if (currentGroupId != null) {
+        items.add(
+          PopupMenuItem(
+            value: _KanbanGroupAction(
+              _KanbanGroupActionType.move,
+              targetGroupId: g.id,
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.drive_file_move_outlined, size: 16),
+                const SizedBox(width: 8),
+                Flexible(child: Text('移至「${g.name}」')),
+              ],
+            ),
+          ),
+        );
+        items.add(
+          PopupMenuItem(
+            value: _KanbanGroupAction(
+              _KanbanGroupActionType.add,
+              targetGroupId: g.id,
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.group_add_outlined, size: 16),
+                const SizedBox(width: 8),
+                Flexible(child: Text('同时加入「${g.name}」')),
+              ],
+            ),
+          ),
+        );
+      } else {
+        items.add(
+          PopupMenuItem(
+            value: _KanbanGroupAction(
+              _KanbanGroupActionType.add,
+              targetGroupId: g.id,
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.group_add_outlined, size: 16),
+                const SizedBox(width: 8),
+                Flexible(child: Text('加入「${g.name}」')),
+              ],
+            ),
+          ),
+        );
+      }
+    }
+
+    if (currentGroupId != null) {
+      if (items.isNotEmpty) {
+        items.add(const PopupMenuDivider());
+      }
+      items.add(
+        PopupMenuItem(
+          value: const _KanbanGroupAction(_KanbanGroupActionType.removeCurrent),
+          child: Row(
+            children: [
+              Icon(
+                Icons.person_remove_outlined,
+                size: 16,
+                color: theme.colorScheme.error,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '移出「${currentGroupTitle ?? '当前分组'}」',
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      items.add(
+        PopupMenuItem(
+          value: const _KanbanGroupAction(_KanbanGroupActionType.clearAll),
+          child: Row(
+            children: [
+              Icon(
+                Icons.clear_all_rounded,
+                size: 16,
+                color: theme.colorScheme.error,
+              ),
+              const SizedBox(width: 8),
+              Text('移出所有分组', style: TextStyle(color: theme.colorScheme.error)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (items.isEmpty) {
+      items.add(const PopupMenuItem(enabled: false, child: Text('暂无可用分组')));
+    }
+
+    return items;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -474,7 +711,7 @@ class _DraggableKanbanCard extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
 
-          // 底部状态微标与描述切片
+          // 底部状态微标与操作菜单
           Row(
             children: [
               Container(
@@ -504,6 +741,19 @@ class _DraggableKanbanCard extends ConsumerWidget {
                 ),
               ),
               const Spacer(),
+              if (showGroupMenu)
+                PopupMenuButton<_KanbanGroupAction>(
+                  icon: const Icon(Icons.groups_outlined, size: 16),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  tooltip: '管理阵营分组',
+                  itemBuilder: _buildGroupMenuItems,
+                  onSelected: (action) =>
+                      _handleGroupAction(context, ref, action),
+                ),
               PopupMenuButton<int>(
                 icon: const Icon(Icons.more_horiz_rounded, size: 16),
                 padding: EdgeInsets.zero,
@@ -522,10 +772,16 @@ class _DraggableKanbanCard extends ConsumerWidget {
                       ),
                     ),
                 ],
-                onSelected: (newCode) {
-                  ref
-                      .read(characterActionsProvider)
-                      .updateStatus(character.id, newCode);
+                onSelected: (newCode) async {
+                  try {
+                    await ref
+                        .read(characterActionsProvider)
+                        .updateStatus(character.id, newCode);
+                  } catch (e) {
+                    if (context.mounted) {
+                      _showKanbanErrorSnackBar(context, e);
+                    }
+                  }
                 },
               ),
             ],

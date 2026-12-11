@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' as drift;
+import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import '../data/database/daos/lore_dao.dart';
 import 'database_provider.dart';
@@ -107,6 +108,7 @@ class LoreActions {
     String tags = '',
     String customFields = '{}',
   }) async {
+    await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
       throw ArgumentError('Entity name cannot be empty.');
@@ -143,6 +145,12 @@ class LoreActions {
     String tags = '',
     String customFields = '{}',
   }) async {
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, worldId);
+    final existing = await _ref.read(loreDaoProvider).getEntityById(id);
+    if (existing != null && existing.worldId != worldId) {
+      await WorldLockGuard.assertUnlocked(db, existing.worldId);
+    }
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
       throw ArgumentError('Entity name cannot be empty.');
@@ -170,9 +178,18 @@ class LoreActions {
   }
 
   Future<int> deleteEntity(int id, {int? worldId}) async {
+    final db = _ref.read(databaseProvider);
+    final existing = await _ref.read(loreDaoProvider).getEntityById(id);
+    final resolvedWorldId = existing?.worldId ?? worldId;
+    if (resolvedWorldId != null) {
+      await WorldLockGuard.assertUnlocked(db, resolvedWorldId);
+    }
+    if (worldId != null && worldId != resolvedWorldId) {
+      await WorldLockGuard.assertUnlocked(db, worldId);
+    }
     final count = await _ref.read(loreDaoProvider).deleteEntity(id);
-    if (worldId != null) {
-      _ref.invalidate(loreEntitiesByWorldProvider(worldId));
+    if (resolvedWorldId != null) {
+      _ref.invalidate(loreEntitiesByWorldProvider(resolvedWorldId));
     }
     return count;
   }
@@ -187,6 +204,18 @@ class LoreActions {
     required int characterId,
     String role = '成员',
   }) async {
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, worldId);
+    final lore = await _ref.read(loreDaoProvider).getEntityById(loreId);
+    if (lore != null && lore.worldId != worldId) {
+      await WorldLockGuard.assertUnlocked(db, lore.worldId);
+    }
+    final char = await (db.select(
+      db.characters,
+    )..where((c) => c.id.equals(characterId))).getSingleOrNull();
+    if (char != null && char.worldId != worldId) {
+      await WorldLockGuard.assertUnlocked(db, char.worldId);
+    }
     return _ref
         .read(loreDaoProvider)
         .addCharacterRelation(
@@ -201,6 +230,18 @@ class LoreActions {
     required int loreId,
     required int characterId,
   }) async {
+    final db = _ref.read(databaseProvider);
+    final lore = await _ref.read(loreDaoProvider).getEntityById(loreId);
+    if (lore != null) {
+      await WorldLockGuard.assertUnlocked(db, lore.worldId);
+    } else {
+      final char = await (db.select(
+        db.characters,
+      )..where((c) => c.id.equals(characterId))).getSingleOrNull();
+      if (char != null) {
+        await WorldLockGuard.assertUnlocked(db, char.worldId);
+      }
+    }
     return _ref
         .read(loreDaoProvider)
         .removeCharacterRelation(loreId, characterId);
@@ -218,6 +259,16 @@ class LoreActions {
     bool isBidirectional = true,
     String note = '',
   }) async {
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, worldId);
+    final fromLore = await _ref.read(loreDaoProvider).getEntityById(fromLoreId);
+    if (fromLore != null && fromLore.worldId != worldId) {
+      await WorldLockGuard.assertUnlocked(db, fromLore.worldId);
+    }
+    final toLore = await _ref.read(loreDaoProvider).getEntityById(toLoreId);
+    if (toLore != null && toLore.worldId != worldId) {
+      await WorldLockGuard.assertUnlocked(db, toLore.worldId);
+    }
     return _ref
         .read(loreDaoProvider)
         .addEntityRelation(
@@ -231,6 +282,13 @@ class LoreActions {
   }
 
   Future<int> unlinkEntityRelation(int relationId) async {
+    final db = _ref.read(databaseProvider);
+    final rel = await (db.select(
+      db.loreEntityRelations,
+    )..where((r) => r.id.equals(relationId))).getSingleOrNull();
+    if (rel != null) {
+      await WorldLockGuard.assertUnlocked(db, rel.worldId);
+    }
     return _ref.read(loreDaoProvider).removeEntityRelation(relationId);
   }
 }

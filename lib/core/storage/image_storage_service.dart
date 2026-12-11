@@ -9,6 +9,52 @@ class ImageStorageService {
   ImageStorageService._();
 
   Directory? _baseDir;
+  int _fileSeq = 0;
+
+  static bool _isUncPath(String path) {
+    return path.startsWith(r'\\') ||
+        path.startsWith('//') ||
+        path.startsWith(r'\/') ||
+        path.startsWith(r'/\');
+  }
+
+  static File? _resolveWithinBase(String storedPath, String baseDirPath) {
+    final trimmed = storedPath.trim();
+    if (trimmed.isEmpty || _isUncPath(trimmed)) return null;
+
+    final baseCanonical = p.canonicalize(baseDirPath);
+    final targetCanonical = p.isAbsolute(trimmed)
+        ? p.canonicalize(trimmed)
+        : p.canonicalize(p.join(baseDirPath, trimmed));
+
+    if (!p.isWithin(baseCanonical, targetCanonical)) {
+      return null;
+    }
+
+    final ext = p.extension(targetCanonical).toLowerCase();
+    if (!validImageExtensions.contains(ext)) {
+      return null;
+    }
+
+    final resolvedFile = File(targetCanonical);
+    if (!resolvedFile.existsSync()) return null;
+
+    try {
+      final realBase = p.canonicalize(
+        Directory(baseCanonical).resolveSymbolicLinksSync(),
+      );
+      final realTarget = p.canonicalize(
+        resolvedFile.resolveSymbolicLinksSync(),
+      );
+      if (!p.isWithin(realBase, realTarget)) {
+        return null;
+      }
+    } catch (_) {
+      return null;
+    }
+
+    return resolvedFile;
+  }
 
   /// Returns the base directory for oc_manager user files.
   Future<Directory> getBaseDir() async {
@@ -61,7 +107,8 @@ class ImageStorageService {
     final rawExt = p.extension(sourcePath).toLowerCase();
     final ext = validImageExtensions.contains(rawExt) ? rawExt : '.jpg';
     final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final fileName = 'char_${characterId}_$timestamp$ext';
+    final seq = ++_fileSeq;
+    final fileName = 'char_${characterId}_${timestamp}_$seq$ext';
     final targetPath = p.join(galleryDir.path, fileName);
 
     final sourceFile = File(sourcePath);
@@ -80,8 +127,9 @@ class ImageStorageService {
     final rawExt = p.extension(sourcePath).toLowerCase();
     final ext = validImageExtensions.contains(rawExt) ? rawExt : '.jpg';
     final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final seq = ++_fileSeq;
     final prefix = characterId != null ? 'char_$characterId' : 'avatar';
-    final fileName = '${prefix}_$timestamp$ext';
+    final fileName = '${prefix}_${timestamp}_$seq$ext';
     final targetPath = p.join(avatarsDir.path, fileName);
 
     final sourceFile = File(sourcePath);
@@ -94,81 +142,39 @@ class ImageStorageService {
   /// Safely deletes an image from the sandbox if it exists.
   Future<bool> deleteImage(String? storedPath) async {
     final file = await resolveImageFile(storedPath);
-    if (file != null && await file.exists()) {
+    if (file == null) return false;
+
+    final base = await getBaseDir();
+    final baseCanonical = p.canonicalize(base.path);
+    final targetCanonical = p.canonicalize(file.path);
+    if (!p.isWithin(baseCanonical, targetCanonical)) {
+      return false;
+    }
+
+    if (await file.exists()) {
       await file.delete();
       return true;
     }
     return false;
   }
 
-  /// Resolves a stored path (relative or absolute) to a concrete [File].
-  /// Enforces sandbox boundary for relative paths and validates image extensions.
+  /// Resolves a stored path (relative or sandbox-internal absolute) to a concrete [File].
+  /// Strictly enforces the canonicalized app image sandbox boundary and validates image extensions.
+  /// Rejects external absolute paths, Windows UNC paths, symlink escapes, and non-image extensions.
   /// Returns null if the file does not exist or violates security constraints.
   Future<File?> resolveImageFile(String? storedPath) async {
     if (storedPath == null || storedPath.trim().isEmpty) return null;
+    if (_isUncPath(storedPath.trim())) return null;
 
-    final trimmed = storedPath.trim();
     final base = await getBaseDir();
-    final baseCanonical = p.canonicalize(base.path);
-
-    // 1. If absolute, verify existence and ensure it is an image file
-    if (p.isAbsolute(trimmed)) {
-      final absCanonical = p.canonicalize(trimmed);
-      final absFile = File(absCanonical);
-      if (absFile.existsSync()) {
-        final ext = p.extension(absCanonical).toLowerCase();
-        if (validImageExtensions.contains(ext)) {
-          return absFile;
-        }
-      }
-      return null;
-    }
-
-    // 2. Relative path must stay strictly inside oc_manager sandbox (prevent Path Traversal)
-    final targetPath = p.join(base.path, trimmed);
-    final targetCanonical = p.canonicalize(targetPath);
-    if (!p.isWithin(baseCanonical, targetCanonical) &&
-        targetCanonical != baseCanonical) {
-      return null;
-    }
-
-    final ext = p.extension(targetCanonical).toLowerCase();
-    if (!validImageExtensions.contains(ext)) {
-      return null;
-    }
-
-    final resolvedFile = File(targetCanonical);
-    return resolvedFile.existsSync() ? resolvedFile : null;
+    return _resolveWithinBase(storedPath, base.path);
   }
 
-  /// Synchronously checks if a path exists within sandbox (fast fallback).
+  /// Synchronously checks if a path exists strictly within the sandbox (fast fallback).
+  /// Requires [baseDirPath] to verify the sandbox boundary.
   static File? tryResolveSync(String? storedPath, String? baseDirPath) {
     if (storedPath == null || storedPath.trim().isEmpty) return null;
-    final trimmed = storedPath.trim();
-
-    if (p.isAbsolute(trimmed)) {
-      final absCanonical = p.canonicalize(trimmed);
-      final absFile = File(absCanonical);
-      if (absFile.existsSync()) {
-        final ext = p.extension(absCanonical).toLowerCase();
-        if (validImageExtensions.contains(ext)) return absFile;
-      }
-      return null;
-    }
-
-    if (baseDirPath != null) {
-      final baseCanonical = p.canonicalize(baseDirPath);
-      final targetCanonical = p.canonicalize(p.join(baseDirPath, trimmed));
-      if (!p.isWithin(baseCanonical, targetCanonical) &&
-          targetCanonical != baseCanonical) {
-        return null;
-      }
-      final ext = p.extension(targetCanonical).toLowerCase();
-      if (!validImageExtensions.contains(ext)) return null;
-
-      final relFile = File(targetCanonical);
-      if (relFile.existsSync()) return relFile;
-    }
-    return null;
+    if (baseDirPath == null || baseDirPath.trim().isEmpty) return null;
+    return _resolveWithinBase(storedPath, baseDirPath);
   }
 }

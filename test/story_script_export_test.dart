@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/export/story/story_script_export_models.dart';
 import 'package:oc_manager/core/export/story/story_script_export_service.dart';
 import 'package:oc_manager/core/export/story/story_script_html_builder.dart';
+import 'package:oc_manager/core/export/story/story_script_markdown_builder.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/story/story_export_dialog.dart';
 import 'package:oc_manager/providers/database_provider.dart';
@@ -335,6 +336,118 @@ void main() {
         expect(ch1Content, contains('沙滩初会'));
         expect(ch1Content, contains('星落湖沙滩'));
         expect(ch1Content, contains('应急食品而已'));
+      },
+    );
+
+    test('R2: HTML export must escape ch.status to prevent stored XSS', () {
+      final now = DateTime.now();
+      final html = StoryScriptHtmlBuilder.buildHtmlString(
+        work: StoryWork(
+          id: 1,
+          worldId: 1,
+          title: '安全剧本',
+          type: '小说',
+          summary: '测试',
+          status: '草稿',
+          coverImagePath: null,
+          sortOrder: 0,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        chapters: [
+          StoryChapter(
+            id: 10,
+            workId: 1,
+            arcName: '主线',
+            title: '第一章',
+            summary: '提要',
+            status: '<img src=x onerror=alert(1)>',
+            sortOrder: 0,
+            wordCount: 500,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        ],
+        chapterScenesMap: const {},
+        castStats: const [],
+        characterNameMap: const {},
+        options: const StoryScriptExportOptions(
+          format: StoryScriptExportFormat.html,
+          includeWordCountStats: true,
+        ),
+      );
+
+      expect(html, isNot(contains('<img src=x onerror=alert(1)>')));
+      expect(html, contains('&lt;img src=x onerror=alert(1)&gt;'));
+    });
+
+    test(
+      'R2: Markdown ZIP export must sanitize "." and ".." path segments to prevent Zip-Slip',
+      () async {
+        final now = DateTime.now();
+        final outZipPath = '${tempDir.path}/zip_slip_guard.zip';
+
+        await StoryScriptMarkdownBuilder.exportMarkdownZip(
+          work: StoryWork(
+            id: 7,
+            worldId: 1,
+            title: '..',
+            type: '小说',
+            summary: 'desc',
+            status: '草稿',
+            coverImagePath: null,
+            sortOrder: 0,
+            createdAt: now,
+            updatedAt: now,
+          ),
+          chapters: [
+            StoryChapter(
+              id: 11,
+              workId: 7,
+              arcName: '..',
+              title: '.',
+              summary: '',
+              status: '草稿',
+              sortOrder: 0,
+              wordCount: 100,
+              createdAt: now,
+              updatedAt: now,
+            ),
+            StoryChapter(
+              id: 12,
+              workId: 7,
+              arcName: ' ... ',
+              title: '  ..  ',
+              summary: '',
+              status: '草稿',
+              sortOrder: 1,
+              wordCount: 200,
+              createdAt: now,
+              updatedAt: now,
+            ),
+          ],
+          chapterScenesMap: const {},
+          castStats: const [],
+          characterNameMap: const {},
+          options: const StoryScriptExportOptions(
+            format: StoryScriptExportFormat.markdownZip,
+          ),
+          outputPath: outZipPath,
+        );
+
+        final archive = ZipDecoder().decodeBytes(
+          File(outZipPath).readAsBytesSync(),
+        );
+        expect(archive.files, isNotEmpty);
+        for (final entry in archive.files) {
+          final segments = entry.name.split('/');
+          expect(
+            segments.any((s) => s == '.' || s == '..' || s.isEmpty),
+            isFalse,
+            reason: 'ZIP entry [${entry.name}] contains unsafe path segment',
+          );
+          expect(entry.name.startsWith('untitled/'), isTrue);
+        }
       },
     );
 

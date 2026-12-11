@@ -184,7 +184,7 @@ class StoryScriptHtmlBuilder {
       buffer.writeln('          <h2 class="chapter-title">$chTitle</h2>');
       if (options.includeWordCountStats) {
         buffer.writeln(
-          '          <span class="chapter-words">${ch.status} · ${ch.wordCount} 字</span>',
+          '          <span class="chapter-words">${_escape(ch.status)} · ${ch.wordCount} 字</span>',
         );
       }
       buffer.writeln('        </header>');
