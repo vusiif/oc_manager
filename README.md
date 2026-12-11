@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white&style=flat-square" alt="Dart" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-4CAF50?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v17-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Tests-325%2F325%20Passed-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-404%2F404%20Passed-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(Atomic%20%26%20Isolation)-orange?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
 </p>
@@ -182,32 +182,39 @@
 lib/
 ├── core/                        # 核心底座与通用服务
 │   ├── analytics/               # 世界观全局统计引擎与度中心性算法 (WorldAnalyticsEngine)
+│   ├── backup/                  # 双轨备份、只读校验与 Staging 原子恢复 (ProjectBackupService)
+│   ├── consistency/             # 设定一致性确定性规则引擎与配置持久化
 │   ├── constants/               # 创作状态四态枚举 (CharacterCreationStatus)
 │   ├── design/                  # 设计规范 Tokens 与高保真自绘组件
 │   │   ├── design_tokens.dart   # 色彩阶梯、间距、圆角统一规范
 │   │   └── components/          # RadarChart, DonutChart, OcCard, OcAvatar, EmptyStateView
 │   ├── export/                  # 出版级导出与数据包分享系统
-│   │   ├── booklet_export_service.dart # HTML / Markdown ZIP 设定集编译引擎
-│   │   ├── oc_package_service.dart     # .ocpkg 打包/预检/三维冲突导入引擎
-│   │   └── models/export_bundle.dart   # 序列化与包清单模型
-│   ├── storage/                 # 本地资产沙盒与防越界管理 (ImageStorageService)
+│   │   ├── booklet/             # HTML / Markdown ZIP 设定集编译与 SVG 雷达图
+│   │   ├── package/             # .ocpkg 流式防炸弹打包/预检/v2 导入引擎
+│   │   └── story/               # 故事剧本 HTML / Markdown ZIP 导出引擎
+│   ├── history/                 # 角色/百科/事件结构化快照与 LCS 差异引擎
+│   ├── services/                # 世界观锁定守卫、全局搜索、模板流转、最近访问、示例世界观
+│   ├── storage/                 # 本地资产沙盒与严格越界/UNC 防御 (ImageStorageService)
 │   ├── theme/                   # 全局浅色/深色主题与字体链配置 (AppTheme)
-│   └── util/                    # 调色盘提取器 (PaletteExtractor)、维基链接解析 (WikiLinkParser)
+│   └── util/                    # 调色盘提取器、维基双链解析、SQL LIKE 转义与视口裁剪
 ├── data/database/               # 数据持久层 (Drift Schema v17)
 │   ├── app_database.dart        # Drift SQLite 核心实例与迁移逻辑
-│   ├── daos/                    # 业务数据访问对象 (Character, World, Group, Relation, Timeline, etc.)
-│   └── tables/                  # 数据库表结构定义
+│   ├── daos/                    # 13 个业务数据访问对象 (Character, World, Group, Relation, Canvas, Lore, Story, etc.)
+│   └── tables/                  # 26 张数据库表结构定义
 ├── features/                    # 业务功能模块
 │   ├── character/               # 人物详情、小传维基双链、画廊切片、雷达图卡片、海报导出
-│   ├── main_shell.dart          # 桌面三栏工作台架构、动效侧边栏与动态面包屑
-│   ├── relation_editor/         # 关系图谱与家族谱系双图 Canvas 工作台 (SceneGeometry, FamilyPedigreeLayout)
+│   ├── command_palette/         # Ctrl+K 全局命令面板
+│   ├── main_shell.dart          # 桌面三栏工作台架构、移动端抽屉与动态面包屑
+│   ├── relation_editor/         # 关系图谱与家族谱系双图 Canvas 工作台 (几何路由/检查器/弹窗/渲染器/协调器)
 │   ├── settings/                # 主题偏好、SQLite 在线备份、恢复与数据分享包导入
+│   ├── shell/                   # 工作台 Hub 首页、最近访问与快捷键指南
 │   ├── sidebar/                 # 树状层级导航与跨世界观防穿透拖拽 (TreeSidebar)
+│   ├── story/                   # 故事创作工坊、分卷分镜与演职统计
 │   ├── tag/                     # 标签管理与颜色选择器
-│   ├── template/                # 自定义人设模板管理与字段配置
-│   ├── trash/                   # 全量关联级联回收站
-│   └── world/                   # 世界观详情页、看板/表格多维视图、编年史、大盘弹窗、设定集向导
-└── providers/                   # Riverpod 状态管理与业务调度层
+│   ├── template/                # 自定义人设模板管理与导入导出
+│   ├── trash/                   # 全量关联级联回收站与草稿箱
+│   └── world/                   # 世界观详情页、看板/表格、编年史、百科大厅、知识网络、一致性检查、版本历史与大盘
+└── providers/                   # Riverpod 状态管理与全链路锁定守卫业务调度层
 ```
 
 ---
@@ -236,7 +243,7 @@ dart run build_runner build --delete-conflicting-outputs
 # 4. 运行静态代码检查（保证 0 issues）
 flutter analyze
 
-# 5. 运行完整自动化测试套件（全量 325 项全部通过）
+# 5. 运行完整自动化测试套件（全量 404 项全部通过）
 flutter test
 
 # 6. 本地 Windows 桌面端调试运行
@@ -266,7 +273,7 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 
 ---
 
-## 🧪 自动化测试验证 (325 项全绿)
+## 🧪 自动化测试验证 (404 项全绿)
 
 项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据：
 

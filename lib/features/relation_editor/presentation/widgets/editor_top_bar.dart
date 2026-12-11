@@ -5,6 +5,7 @@ import '../../../../data/database/app_database.dart';
 import '../../application/command_engine.dart';
 import '../../domain/editor_state.dart';
 import '../../domain/graph_document.dart';
+import 'selective_render_builder.dart';
 
 /// Clean, grouped AppBar for Relation Studio 2.0 supporting both desktop
 /// 3-column layouts and compact mobile viewports.
@@ -95,51 +96,63 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
               ],
             )
           : null,
-      title: ValueListenableBuilder<CanvasRenderState>(
-        valueListenable: renderNotifier,
-        builder: (context, state, _) {
-          final doc = state.document;
-          return Row(
-            children: [
-              if (!isCompact) ...[
-                Flexible(
-                  child: Text(
-                    doc.workspaceMode.workspaceTitle,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+      title:
+          SelectiveRenderBuilder<
+            ({
+              GraphWorkspaceMode workspaceMode,
+              int canvasId,
+              String canvasName,
+              bool isWorldLocked,
+            })
+          >(
+            renderListenable: renderNotifier,
+            selector: (state) => (
+              workspaceMode: state.document.workspaceMode,
+              canvasId: state.document.canvasId,
+              canvasName: state.document.canvasName,
+              isWorldLocked: state.document.isWorldLocked,
+            ),
+            builder: (context, doc, _) {
+              return Row(
+                children: [
+                  if (!isCompact) ...[
+                    Flexible(
+                      child: Text(
+                        doc.workspaceMode.workspaceTitle,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
                     ),
+                    const SizedBox(width: AppSpacing.sm),
+                  ],
+                  _CanvasSwitcherChip(
+                    canvasesNotifier: canvasesNotifier,
+                    activeCanvasId: doc.canvasId,
+                    fallbackCanvasName: doc.canvasName,
+                    isReadOnly: doc.isWorldLocked,
+                    onSwitchCanvas: onSwitchCanvas,
+                    onCreateCanvas: onCreateCanvas,
+                    onDuplicateCanvas: onDuplicateCanvas,
+                    onRenameCanvas: onRenameCanvas,
+                    onSetDefaultCanvas: onSetDefaultCanvas,
+                    onDeleteCanvas: onDeleteCanvas,
                   ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-              ],
-              _CanvasSwitcherChip(
-                canvasesNotifier: canvasesNotifier,
-                activeCanvasId: doc.canvasId,
-                fallbackCanvasName: doc.canvasName,
-                isReadOnly: doc.isWorldLocked,
-                onSwitchCanvas: onSwitchCanvas,
-                onCreateCanvas: onCreateCanvas,
-                onDuplicateCanvas: onDuplicateCanvas,
-                onRenameCanvas: onRenameCanvas,
-                onSetDefaultCanvas: onSetDefaultCanvas,
-                onDeleteCanvas: onDeleteCanvas,
-              ),
-              if (doc.isWorldLocked) ...[
-                const SizedBox(width: AppSpacing.xs),
-                _ReadOnlyLockChip(compact: isCompact),
-              ],
-            ],
-          );
-        },
-      ),
+                  if (doc.isWorldLocked) ...[
+                    const SizedBox(width: AppSpacing.xs),
+                    _ReadOnlyLockChip(compact: isCompact),
+                  ],
+                ],
+              );
+            },
+          ),
       actions: [
         if (!isCompact && onSwitchWorkspace != null) ...[
-          ValueListenableBuilder<CanvasRenderState>(
-            valueListenable: renderNotifier,
-            builder: (context, state, _) {
-              final isFamily =
-                  state.document.workspaceMode == GraphWorkspaceMode.family;
+          SelectiveRenderBuilder<bool>(
+            renderListenable: renderNotifier,
+            selector: (state) =>
+                state.document.workspaceMode == GraphWorkspaceMode.family,
+            builder: (context, isFamily, _) {
               return IconButton(
                 tooltip: isFamily ? '切换至人物关系图' : '切换至家族谱系图',
                 onPressed: onSwitchWorkspace,
@@ -208,11 +221,12 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ValueListenableBuilder<CanvasRenderState>(
-                  valueListenable: renderNotifier,
-                  builder: (context, state, _) {
+                SelectiveRenderBuilder<EditorNodeViewMode>(
+                  renderListenable: renderNotifier,
+                  selector: (state) => state.session.nodeViewMode,
+                  builder: (context, viewMode, _) {
                     return PopupMenuButton<EditorNodeViewMode>(
-                      tooltip: '节点显示样式（${state.session.nodeViewMode.label}）',
+                      tooltip: '节点显示样式（${viewMode.label}）',
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(
                         minWidth: 30,
@@ -231,13 +245,11 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
                             child: Row(
                               children: [
                                 Icon(
-                                  state.session.nodeViewMode == mode
+                                  viewMode == mode
                                       ? Icons.radio_button_checked
                                       : Icons.radio_button_off,
                                   size: 16,
-                                  color: state.session.nodeViewMode == mode
-                                      ? accent
-                                      : null,
+                                  color: viewMode == mode ? accent : null,
                                 ),
                                 const SizedBox(width: AppSpacing.sm),
                                 Text(mode.label),
@@ -326,12 +338,31 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
             onPressed: onToggleRightPanel,
             icon: const Icon(Icons.tune_rounded, size: 19),
           ),
-        ValueListenableBuilder<CanvasRenderState>(
-          valueListenable: renderNotifier,
-          builder: (context, state, _) {
+        SelectiveRenderBuilder<
+          ({
+            GraphWorkspaceMode workspaceMode,
+            bool isWorldLocked,
+            int totalChars,
+            int nodeCount,
+            bool hasSelectedNodes,
+            EditorNodeViewMode viewMode,
+          })
+        >(
+          renderListenable: renderNotifier,
+          selector: (state) => (
+            workspaceMode: state.document.workspaceMode,
+            isWorldLocked: state.document.isWorldLocked,
+            totalChars: state.document.allCharacters.length,
+            nodeCount: state.document.nodes.length,
+            hasSelectedNodes: state.session.selectedNodeIds.isNotEmpty,
+            viewMode: state.session.nodeViewMode,
+          ),
+          builder: (context, slice, _) {
+            final state = renderNotifier.value;
             final doc = state.document;
-            final isFamilyMode = doc.workspaceMode == GraphWorkspaceMode.family;
-            final hasSelectedNodes = state.session.selectedNodeIds.isNotEmpty;
+            final isFamilyMode =
+                slice.workspaceMode == GraphWorkspaceMode.family;
+            final hasSelectedNodes = slice.hasSelectedNodes;
             return PopupMenuButton<String>(
               tooltip: '更多操作',
               icon: const Icon(Icons.more_vert, size: 19),

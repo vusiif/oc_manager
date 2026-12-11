@@ -115,33 +115,34 @@ class EditorMinimap extends StatelessWidget {
             SizedBox(
               width: width,
               height: height,
-              child: ValueListenableBuilder<CanvasRenderState>(
-                valueListenable: renderNotifier,
-                builder: (context, state, _) {
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) {
                   final transform = _MinimapTransform.compute(
-                    state: state,
+                    state: renderNotifier.value,
                     viewportSize: viewportSize,
                     canvasSize: Size(width, height),
                   );
-                  return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapDown: (d) => onNavigateWorld(
-                      transform.localToWorld(d.localPosition),
-                    ),
-                    onPanUpdate: (d) => onNavigateWorld(
-                      transform.localToWorld(d.localPosition),
-                    ),
-                    child: CustomPaint(
-                      painter: _MinimapPainter(
-                        state: state,
-                        transform: transform,
-                        viewportSize: viewportSize,
-                        isDark: isDark,
-                      ),
-                      size: Size(width, height),
-                    ),
-                  );
+                  onNavigateWorld(transform.localToWorld(d.localPosition));
                 },
+                onPanUpdate: (d) {
+                  final transform = _MinimapTransform.compute(
+                    state: renderNotifier.value,
+                    viewportSize: viewportSize,
+                    canvasSize: Size(width, height),
+                  );
+                  onNavigateWorld(transform.localToWorld(d.localPosition));
+                },
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _MinimapPainter(
+                      renderNotifier: renderNotifier,
+                      viewportSize: viewportSize,
+                      isDark: isDark,
+                    ),
+                    size: Size(width, height),
+                  ),
+                ),
               ),
             ),
           ],
@@ -207,20 +208,24 @@ class _MinimapTransform {
 }
 
 class _MinimapPainter extends CustomPainter {
-  final CanvasRenderState state;
-  final _MinimapTransform transform;
+  final ValueNotifier<CanvasRenderState> renderNotifier;
   final Size viewportSize;
   final bool isDark;
 
-  const _MinimapPainter({
-    required this.state,
-    required this.transform,
+  _MinimapPainter({
+    required this.renderNotifier,
     required this.viewportSize,
     required this.isDark,
-  });
+  }) : super(repaint: renderNotifier);
 
   @override
   void paint(Canvas canvas, Size size) {
+    final state = renderNotifier.value;
+    final transform = _MinimapTransform.compute(
+      state: state,
+      viewportSize: viewportSize,
+      canvasSize: size,
+    );
     final doc = state.document;
     final edgePaint = Paint()
       ..color = (isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted)
@@ -283,7 +288,7 @@ class _MinimapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MinimapPainter oldDelegate) =>
-      oldDelegate.state != state ||
+      oldDelegate.renderNotifier != renderNotifier ||
       oldDelegate.viewportSize != viewportSize ||
       oldDelegate.isDark != isDark;
 }

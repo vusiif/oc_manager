@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/design/design_tokens.dart';
 import '../../domain/editor_state.dart';
+import 'selective_render_builder.dart';
 
 /// Compact floating studio toolbar over the top-center of the canvas for
 /// switching primary interaction modes (Select / Pan / Connect).
@@ -21,12 +22,15 @@ class FloatingModeToolbar extends StatelessWidget {
     final bgColor = AppColors.surfaceElevated(isDark).withValues(alpha: 0.96);
     final borderColor = AppColors.borderStrong(isDark);
 
-    return ValueListenableBuilder<CanvasRenderState>(
-      valueListenable: renderNotifier,
-      builder: (context, state, _) {
-        final mode = state.session.toolMode;
-        final isLocked =
-            state.document.isWorldLocked || state.session.isReadOnly;
+    return SelectiveRenderBuilder<({EditorToolMode mode, bool isLocked})>(
+      renderListenable: renderNotifier,
+      selector: (state) => (
+        mode: state.session.toolMode,
+        isLocked: state.document.isWorldLocked || state.session.isReadOnly,
+      ),
+      builder: (context, slice, _) {
+        final mode = slice.mode;
+        final isLocked = slice.isLocked;
 
         return Material(
           elevation: 0,

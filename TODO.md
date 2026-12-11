@@ -62,13 +62,13 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 
 ## 关系图多画布与高级编辑
 
--   [x] **GRAPH-001：多个命名画布**（已完成，位于 `lib/features/relation/relation_graph_page.dart`、`lib/data/database/daos/canvas_dao.dart`、`tables/canvases.dart`，Schema v12，通过 `test/graph_canvas_test.dart` 验证）
+-   [x] **GRAPH-001：多个命名画布**（已完成，现由 `lib/features/relation_editor/`、`lib/data/database/daos/canvas_dao.dart`、`tables/canvases.dart` 承接，Schema v12/v17，通过 `test/graph_canvas_test.dart` 与 `test/relation_editor/` 验证）
     -   同一世界观支持家谱、势力关系、主角团等多个画布。
     -   每个画布独立保存节点位置、缩放、视口和过滤配置。
     -   人物与关系实体仍然共享，不复制数据。
     -   支持重命名、复制、删除、默认画布。
     -   验收：切换画布不覆盖其他布局；删除画布不删除人物/关系。
--   [x] **GRAPH-002：撤销与重做**（已完成，位于 `lib/features/relation/graph_history_manager.dart`、`relation_graph_page.dart`，通过 `test/graph_history_test.dart` 验证）
+-   [x] **GRAPH-002：撤销与重做**（已完成，现由 `lib/features/relation_editor/application/command_engine.dart` 与 `graph_command.dart` 事务命令引擎承接，含 `CompositeGraphCommand` 单步复合撤销，通过 `test/relation_editor/` 验证）
     -   覆盖节点移动、增删节点、创建/编辑/删除关系。
     -   切换世界观或画布时不得错误应用旧历史。
     -   验收：Undo/Redo 后界面与数据库状态一致。
@@ -85,7 +85,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   增加 Mini-map 或等价的大画布导航。（完成：悬浮可折叠 `GraphMinimap`，视口反算与点击/拖动居中导航）
     -   评估 SVG 矢量导出，保留 PNG。（完成：纯 Dart `GraphSvgExporter` 矢量导出与双模式导出菜单）
     -   验收：导出内容完整，大图导出不阻塞 UI。（已验证：`test/graph_navigation_export_test.dart` 7/7 全绿）
--   [x] **PERF-001：大图谱视口裁剪与虚拟化渲染 (LOD & Frustum Culling)**（已完成，位于 `lib/core/util/graph_viewport_culling.dart`、`relation_graph_painters.dart`、`relation_graph_node.dart`、`relation_graph_page.dart` 与 `knowledge_network_page.dart`，通过 `test/graph_viewport_culling_test.dart` 验证）
+-   [x] **PERF-001：大图谱视口裁剪与虚拟化渲染 (LOD & Frustum Culling)**（已完成，位于 `lib/core/util/graph_viewport_culling.dart`、`lib/features/relation_editor/rendering/` 与 `lib/features/world/knowledge_network/`，通过 `test/graph_viewport_culling_test.dart` 与 `test/relation_editor/phase4_performance_test.dart` 验证）
     -   视口逆向变换数学计算：从 `InteractiveViewer` 变换矩阵与视口像素尺寸反算世界坐标可见矩形 `computeVisibleWorldRect`。
     -   多级细节层次 (LOD)：划分 `full` (>=0.55)、`medium` (0.28~0.55)、`overview` (<0.28) 三级细节层次。
     -   图谱画布虚拟化：关系图谱与知识网络超出视口的节点与边完全剔除构建（不实例化 Widget / 不排版 TextPainter），500+ 节点卡顿降低 90%。
@@ -311,6 +311,11 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] **RS-P4（RS-040 ~ RS-045）**：多画布/过滤/自动布局/最短路径对等接入、统一几何 PNG/SVG 导出、100/500/1000 节点压测与回归（已完成：实现多画布生命周期、`EditorFilterState` 与 `filterConfig` 持久互通、自动布局预览/单步撤销与最短路径高亮、统一 `SceneExporter` PNG/SVG 导出、`_RectSpatialGrid` 空间索引与 `updateMovedNodes` 增量拖拽复用及画家几何缓存；验证：`dart format` 357 文件 0 变更、`flutter analyze` 0 issues、`test/relation_editor/` 53/53 及全量 `flutter test` 363/363 通过，`flutter build windows --release` 49.4s 与 `flutter build apk --release` 88.9s 构建通过）
 -   [x] **RS-P5（RS-050 ~ RS-054）**：正式入口 `/world/:worldId/graph` 切换、验收通过后清理旧编辑器死代码并同步项目文档（已完成：切换 [lib/app.dart](lib/app.dart) `/world/:worldId/graph` 为唯一正式关系工作台（`/graph-v2` 重定向），迁移 `RelationStyleHelper`、`RelationPathFinder`/`GraphAutoLayoutEngine`、`RelationPathDialog` 与 `relation_constants.dart` 至 `lib/features/relation_editor/`，删除 `lib/features/relation/`、`legacy_graph_readonly_page.dart`、`/graph-legacy` 与 9 份旧版 UI 废弃测试，保留实盘 SQLite 往返测试 [phase5_cutover_compat_test.dart](test/relation_editor/phase5_cutover_compat_test.dart) 与 `DAO`/`ViewportCulling`/`Style`/`AutoLayout` 测试；验证：`dart format` 321 文件 0 变更、`flutter analyze` 0 issues、`test/relation_editor/` 55/55 及全量 `flutter test` 315/315 通过，`flutter build windows --release` 39.8s 与 `flutter build apk --release` 61.5s 构建通过）
 -   [x] **REL-FAMILY-SPLIT：人物关系图与家族谱系图双工作台分离（Schema v17）**：`GraphCanvases.canvasType` 升级至 Schema v17 并实现 v16→v17 安全加列迁移，新增 `/world/:worldId/family-tree` 独立入口与主壳/命令面板/顶栏互跳，关系图屏蔽亲子连线而谱系图专注父母/配偶（双线婚姻连线）/子女；落地 `FamilyPedigreeLayoutEngine`（首次进图自动分层与“一键代际整理”）、防穿卡多走廊干支线、检查器对称居中与“添加父母/添加配偶/添加子女”快捷操作及 `.ocpkg` 导入导出兼容；验证：`dart format` 323 文件 0 变更、`flutter analyze` 0 issues、`test/relation_editor/` 64/64 及全量 `flutter test` 325/325 通过，`flutter build windows --release`（38.5s）刷新至 `dist/windows/`（未重编 Android APK）
+-   [x] **AUDIT-REMEDIATION（2026-12-11 全栈质量、安全与架构整改闭环）**：基于 [`docs/OC_Manager_全栈质量与安全审计报告.md`](docs/OC_Manager_%E5%85%A8%E6%A0%88%E8%B4%A8%E9%87%8F%E4%B8%8E%E5%AE%89%E5%85%A8%E5%AE%A1%E8%AE%A1%E6%8A%A5%E5%91%8A.md) 完成全部 3 批整改：
+    -   **安全与数据保真**：全链路写 Provider / `.ocpkg` / 回收站 / 草稿箱 / 看板接入 `WorldLockGuard`；`ImageStorageService` 严格收口沙盒并拦截外部绝对/UNC 路径与同毫秒碰撞；`.ocpkg` 与备份改为流式防 Zip 炸弹/符号链接校验；`ProjectBackupService` 实现真只读 SQLite 预览、SHA-256 与版本校验、WAL-checkpoint + Staging 原子双回滚及 `databaseProvider` 重建；修复回收站 `canvasType`/`canvasId`、`TrashDao` 多画布键、`GroupDao` 外键清理、HTML `ch.status` XSS、MD ZIP `.`/`..` 段名与 YAML/SVG 转义；
+    -   **交互与 Android 窄屏体验**：修复 Drawer 三连 `Navigator.pop`、置顶草稿重复、`CharacterFieldRow` 漏 `await`、`WorldCard.onDelete` 误接、看板保组与触屏移组菜单、10+ 页面/弹窗 `360px` 窄屏零溢出、`SettingsPage` `2.2.0` 版本对齐、暗色 `onSecondary` WCAG AA 对比度、移除死文件 `app_constants.dart` 并加固 `.gitignore`；
+    -   **Relation Studio 架构拆解与性能**：拆解 6 个 1,600~3,100 行巨型文件为内聚子模块；修复 `renameCanvas` 保留 `canvasType`、`watchExternalChanges` 按 `worldId` 过滤、反转端点不静默覆写、原子复合撤销（含 `aliasPositions`）、`PainterTextCache` O(1) LRU 与 `dispose`、`SelectiveRenderBuilder` 消除 60fps 面板重建与 `PedigreeAnalysisCache` 缓存；
+    -   **验证**：`dart format --output=none --set-exit-if-changed lib test`（359 文件 0 变更）、`flutter analyze` 0 issues、全量 `flutter test --reporter compact` **404 / 404 全部通过**。
 
 ## Completed（2026-12-06 巡检加固已全部闭环）
 

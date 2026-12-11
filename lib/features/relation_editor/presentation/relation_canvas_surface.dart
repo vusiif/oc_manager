@@ -6,14 +6,16 @@ import '../domain/editor_state.dart';
 import '../interaction/interaction_controller.dart';
 import '../rendering/avatar_image_cache.dart';
 import '../rendering/relation_canvas_painter.dart';
+import '../rendering/scene_render_cache.dart';
 
 /// Isolated pure-Canvas interaction surface for Relation Studio 2.0.
 ///
 /// Forwards all pointer/wheel events to [interactionController], accepts
-/// character drops from [CharacterLibraryPanel], and repaints solely via
-/// [renderNotifier] + [avatarCache] with zero Widget tree rebuilds during pan,
-/// pinch-zoom, node dragging, or marquee box selection.
-class RelationCanvasSurface extends StatelessWidget {
+/// character drops from [CharacterLibraryPanel], owns and deterministically
+/// disposes native [PainterTextCache] resources across rebuilds, and repaints
+/// solely via [renderNotifier] + [avatarCache] with zero Widget tree rebuilds
+/// during pan, pinch-zoom, node dragging, or marquee box selection.
+class RelationCanvasSurface extends StatefulWidget {
   final ValueNotifier<CanvasRenderState> renderNotifier;
   final InteractionController interactionController;
   final AvatarImageCache? avatarCache;
@@ -32,39 +34,56 @@ class RelationCanvasSurface extends StatelessWidget {
   });
 
   @override
+  State<RelationCanvasSurface> createState() => _RelationCanvasSurfaceState();
+}
+
+class _RelationCanvasSurfaceState extends State<RelationCanvasSurface> {
+  final PainterTextCache _textCache = PainterTextCache();
+  final SceneGeometryCache _geometryCache = SceneGeometryCache();
+
+  @override
+  void dispose() {
+    _textCache.dispose();
+    _geometryCache.clear();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    onWidgetBuild?.call();
+    widget.onWidgetBuild?.call();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return DragTarget<Character>(
       onWillAcceptWithDetails: (details) {
-        final state = renderNotifier.value;
+        final state = widget.renderNotifier.value;
         return !state.document.isWorldLocked && !state.session.isReadOnly;
       },
       onAcceptWithDetails: (details) {
         final renderObj = context.findRenderObject();
         if (renderObj is! RenderBox) return;
         final localPos = renderObj.globalToLocal(details.offset);
-        final worldPos = renderNotifier.value.viewport.screenToWorld(localPos);
-        onCharacterDropped?.call(details.data, worldPos);
+        final worldPos = widget.renderNotifier.value.viewport.screenToWorld(
+          localPos,
+        );
+        widget.onCharacterDropped?.call(details.data, worldPos);
       },
       builder: (context, candidateData, _) {
         final isDragHovering = candidateData.isNotEmpty;
         return GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onLongPressStart: (details) =>
-              interactionController.handleLongPressAt(details.localPosition),
+          onLongPressStart: (details) => widget.interactionController
+              .handleLongPressAt(details.localPosition),
           child: Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: interactionController.onPointerDown,
-            onPointerMove: interactionController.onPointerMove,
-            onPointerUp: interactionController.onPointerUp,
-            onPointerCancel: interactionController.onPointerCancel,
-            onPointerSignal: interactionController.onPointerSignal,
+            onPointerDown: widget.interactionController.onPointerDown,
+            onPointerMove: widget.interactionController.onPointerMove,
+            onPointerUp: widget.interactionController.onPointerUp,
+            onPointerCancel: widget.interactionController.onPointerCancel,
+            onPointerSignal: widget.interactionController.onPointerSignal,
             child: MouseRegion(
               cursor: SystemMouseCursors.basic,
-              onHover: interactionController.onPointerHover,
-              onExit: (_) => interactionController.onPointerExit(),
+              onHover: widget.interactionController.onPointerHover,
+              onExit: (_) => widget.interactionController.onPointerExit(),
               child: DecoratedBox(
                 position: DecorationPosition.foreground,
                 decoration: isDragHovering
@@ -76,10 +95,12 @@ class RelationCanvasSurface extends StatelessWidget {
                   child: RepaintBoundary(
                     child: CustomPaint(
                       painter: RelationCanvasPainter(
-                        renderListenable: renderNotifier,
-                        avatarCache: avatarCache,
+                        renderListenable: widget.renderNotifier,
+                        avatarCache: widget.avatarCache,
                         isDark: isDark,
-                        onPaint: onCanvasPaint,
+                        onPaint: widget.onCanvasPaint,
+                        textCache: _textCache,
+                        geometryCache: _geometryCache,
                       ),
                       size: Size.infinite,
                     ),

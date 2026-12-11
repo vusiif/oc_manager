@@ -1,5 +1,8 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show mapEquals;
+
+import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
 import 'graph_repository.dart';
 
@@ -25,6 +28,12 @@ abstract class GraphCommand {
   GraphDocument applyToDocument(GraphDocument doc);
 
   GraphDocument revertOnDocument(GraphDocument doc);
+
+  /// Optional session-state mutation applied atomically on execute/redo.
+  EditorSessionState applyToSession(EditorSessionState session) => session;
+
+  /// Optional session-state mutation applied atomically on undo.
+  EditorSessionState revertOnSession(EditorSessionState session) => session;
 }
 
 /// Moves one or more nodes atomically in a single DB transaction and history step.
@@ -452,5 +461,167 @@ class CreateFamilyGroupCommand extends GraphCommand {
         .where((e) => !createdIds.contains(e.relationId))
         .toList(growable: false);
     return doc.copyWith(allEdges: updated, revision: doc.revision + 1);
+  }
+}
+
+/// Persists and restores pedigree alias coordinates as an undoable command so
+/// layout organization and manual alias positioning round-trip cleanly on Undo/Redo.
+class UpdateAliasPositionsCommand extends GraphCommand {
+  final Map<String, Offset> previousAliasPositions;
+  final Map<String, Offset> nextAliasPositions;
+  final EditorFilterState Function() readCurrentFilter;
+
+  UpdateAliasPositionsCommand({
+    required super.worldId,
+    required super.canvasId,
+    required Map<String, Offset> previousAliasPositions,
+    required Map<String, Offset> nextAliasPositions,
+    required this.readCurrentFilter,
+    super.label = '调整分身节点位置',
+  }) : previousAliasPositions = Map<String, Offset>.unmodifiable(
+         previousAliasPositions,
+       ),
+       nextAliasPositions = Map<String, Offset>.unmodifiable(
+         nextAliasPositions,
+       );
+
+  @override
+  bool get isNoOp => mapEquals(previousAliasPositions, nextAliasPositions);
+
+  @override
+  Future<void> execute(GraphRepository repo) {
+    return repo.saveFilterConfig(
+      worldId: worldId,
+      canvasId: canvasId,
+      filterConfigJson: EditorFilterState.encodeCanvasConfigJson(
+        readCurrentFilter(),
+        nextAliasPositions,
+      ),
+    );
+  }
+
+  @override
+  Future<void> undo(GraphRepository repo) {
+    return repo.saveFilterConfig(
+      worldId: worldId,
+      canvasId: canvasId,
+      filterConfigJson: EditorFilterState.encodeCanvasConfigJson(
+        readCurrentFilter(),
+        previousAliasPositions,
+      ),
+    );
+  }
+
+  @override
+  GraphDocument applyToDocument(GraphDocument doc) {
+    return doc.copyWith(
+      initialFilterConfigJson: EditorFilterState.encodeCanvasConfigJson(
+        readCurrentFilter(),
+        nextAliasPositions,
+      ),
+      revision: doc.revision + 1,
+    );
+  }
+
+  @override
+  GraphDocument revertOnDocument(GraphDocument doc) {
+    return doc.copyWith(
+      initialFilterConfigJson: EditorFilterState.encodeCanvasConfigJson(
+        readCurrentFilter(),
+        previousAliasPositions,
+      ),
+      revision: doc.revision + 1,
+    );
+  }
+
+  @override
+  EditorSessionState applyToSession(EditorSessionState session) {
+    return session.copyWith(aliasPositions: nextAliasPositions);
+  }
+
+  @override
+  EditorSessionState revertOnSession(EditorSessionState session) {
+    return session.copyWith(aliasPositions: previousAliasPositions);
+  }
+}
+
+/// Groups multiple [GraphCommand] steps into a single atomic Undo/Redo history
+/// entry with best-effort rollback on partial execution failure.
+class CompositeGraphCommand extends GraphCommand {
+  final List<GraphCommand> commands;
+
+  CompositeGraphCommand({
+    required super.worldId,
+    required super.canvasId,
+    required List<GraphCommand> commands,
+    required super.label,
+  }) : commands = List<GraphCommand>.unmodifiable(
+         commands.where((c) => !c.isNoOp),
+       );
+
+  @override
+  bool get isNoOp => commands.isEmpty;
+
+  @override
+  Future<void> execute(GraphRepository repo) async {
+    final executed = <GraphCommand>[];
+    try {
+      for (final cmd in commands) {
+        await cmd.execute(repo);
+        executed.add(cmd);
+      }
+    } catch (_) {
+      for (final cmd in executed.reversed) {
+        try {
+          await cmd.undo(repo);
+        } catch (_) {
+          // Best-effort rollback for already committed sub-steps.
+        }
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> undo(GraphRepository repo) async {
+    for (final cmd in commands.reversed) {
+      await cmd.undo(repo);
+    }
+  }
+
+  @override
+  GraphDocument applyToDocument(GraphDocument doc) {
+    var next = doc;
+    for (final cmd in commands) {
+      next = cmd.applyToDocument(next);
+    }
+    return next;
+  }
+
+  @override
+  GraphDocument revertOnDocument(GraphDocument doc) {
+    var next = doc;
+    for (final cmd in commands.reversed) {
+      next = cmd.revertOnDocument(next);
+    }
+    return next;
+  }
+
+  @override
+  EditorSessionState applyToSession(EditorSessionState session) {
+    var next = session;
+    for (final cmd in commands) {
+      next = cmd.applyToSession(next);
+    }
+    return next;
+  }
+
+  @override
+  EditorSessionState revertOnSession(EditorSessionState session) {
+    var next = session;
+    for (final cmd in commands.reversed) {
+      next = cmd.revertOnSession(next);
+    }
+    return next;
   }
 }

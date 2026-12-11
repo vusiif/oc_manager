@@ -4,7 +4,7 @@
 
 ## 当前基准
 - **版本**：`v2.2.0+6`（`pubspec.yaml` / `installer.iss` / `README.md` 已对齐）
-- **技术栈**：Flutter 3.47+ / Dart 3.13+、Riverpod 2.6+、Drift + `sqlite3` 3.x（**Schema v16**，26 张表 / 13 个 DAO / 31 个二级索引）、go_router 14.8+
+- **技术栈**：Flutter 3.47+ / Dart 3.13+、Riverpod 2.6+、Drift + `sqlite3` 3.x（**Schema v17**，26 张表 / 13 个 DAO / 31 个二级索引）、go_router 14.8+
 - **目标平台**：Windows + Android（本地优先、私有沙盒存储）
 - **代码仓库**：`https://github.com/vusiif/oc_manager`
 
@@ -12,7 +12,7 @@
 - **核心架构**：`lib/core/`（设计系统 `design/`、数据分析 `analytics/`、一致性规则引擎 `consistency/`、出版设定集与 `.ocpkg` v2.0 导出 `export/`、版本快照与 Diff `history/`、图片沙盒 `storage/`、最近访问与模板分享 `services/`）
 - **数据层**：`lib/data/database/`（`app_database.dart`、`tables/`、`daos/`）
 - **状态层**：`lib/providers/`（Riverpod Providers 与事务动作，含 `trash/` 级联回收站处理器）
-- **业务页面**：`lib/features/`（`main_shell.dart`、`world/`、`character/`、`relation/`、`knowledge_network/`、`story/`、`command_palette/`、`template/`、`tag/`、`trash/`、`settings/`）
+- **业务页面**：`lib/features/`（`main_shell.dart`、`shell/`、`sidebar/`、`world/`、`character/`、`relation_editor/`、`story/`、`command_palette/`、`template/`、`tag/`、`trash/`、`settings/`）
 
 ## 关键工程约定
 1. **单文件瘦身**：保持高内聚低耦合，避免重新堆砌巨型单体 Widget/Service。

@@ -141,8 +141,11 @@ class CommandEngine extends ChangeNotifier {
   Future<CommandResult> undo({
     required int sessionGeneration,
     required GraphDocument Function() readDocument,
-    required void Function(GraphDocument nextDoc) onCommit,
+    void Function(GraphDocument nextDoc)? onCommit,
+    void Function(GraphDocument nextDoc, GraphCommand command)?
+    onCommitWithCommand,
   }) {
+    assert(onCommit != null || onCommitWithCommand != null);
     return _enqueue(() async {
       if (_undoStack.isEmpty) {
         return const CommandResult.noOp();
@@ -177,7 +180,12 @@ class CommandEngine extends ChangeNotifier {
       if (_redoStack.length > maxHistorySize) {
         _redoStack.removeAt(0);
       }
-      onCommit(cmd.revertOnDocument(readDocument()));
+      final nextDoc = cmd.revertOnDocument(readDocument());
+      if (onCommitWithCommand != null) {
+        onCommitWithCommand(nextDoc, cmd);
+      } else {
+        onCommit!(nextDoc);
+      }
       _safeNotify();
       return const CommandResult.ok();
     });
@@ -186,8 +194,11 @@ class CommandEngine extends ChangeNotifier {
   Future<CommandResult> redo({
     required int sessionGeneration,
     required GraphDocument Function() readDocument,
-    required void Function(GraphDocument nextDoc) onCommit,
+    void Function(GraphDocument nextDoc)? onCommit,
+    void Function(GraphDocument nextDoc, GraphCommand command)?
+    onCommitWithCommand,
   }) {
+    assert(onCommit != null || onCommitWithCommand != null);
     return _enqueue(() async {
       if (_redoStack.isEmpty) {
         return const CommandResult.noOp();
@@ -222,7 +233,12 @@ class CommandEngine extends ChangeNotifier {
       if (_undoStack.length > maxHistorySize) {
         _undoStack.removeAt(0);
       }
-      onCommit(cmd.applyToDocument(readDocument()));
+      final nextDoc = cmd.applyToDocument(readDocument());
+      if (onCommitWithCommand != null) {
+        onCommitWithCommand(nextDoc, cmd);
+      } else {
+        onCommit!(nextDoc);
+      }
       _safeNotify();
       return const CommandResult.ok();
     });

@@ -14,7 +14,12 @@
 - **无限动态画布与手势互斥锁**：关系图谱解除物理视口限制（`constrained: false`），引入 `_isNodeInteracting` 手势互斥锁彻底解决平移抢夺；三级 LOD (`full`, `medium`, `overview`) 全部支持桌面右键与触屏长按，平移缩放无边界限制。
 - **全工程单文件行数合规**：严格执行模块化拆分，保持高内聚低耦合；核心列表已全面虚拟化/分页。
 - **资源安全与无泄漏生命周期**：移除已 EOL 的 `sqlite3_flutter_libs` 直连 `sqlite3` 3.x；补齐世界观只读防误改锁与回收站/导出包全量百科与故事线覆盖。
-- **自动化测试套件**：全量 **360 项测试用例全部 100% 绿色通过**，`dart format` 0 变更（330 个文件），`flutter analyze` 保持 **0 issues**。
+- **自动化测试套件**：全量 **404 项测试用例全部 100% 绿色通过**，`dart format` 0 变更（359 个文件），`flutter analyze` 保持 **0 issues**。
+
+### 全栈质量、安全与架构审计整改闭环 (2026-12-11)
+- [x] **安全与数据保真加固 (Batch 1)**：全链路写 Provider / `.ocpkg` `targetWorldId` / 回收站 / `DraftsPage` / `WorldKanbanView` 接入 `WorldLockGuard`；`ImageStorageService` 严格校验沙盒边界（拦截外部绝对/Windows UNC 路径与符号链接越界，修复同毫秒文件覆盖）；新增 `SafeZipSession` 流式防 Zip 炸弹与符号链接校验；`ProjectBackupService` 升级为 `OpenMode.readOnly` 真只读预览、SHA-256 与 Schema 版本校验、WAL-checkpoint + Staging 原子双回滚与 `SettingsPage` `databaseProvider` 失效重建；修复回收站丢失 `canvasType` / 多画布 `graphLayouts`、`TrashDao` 多画布键冲突、`GroupDao` 删除外键约束、HTML `ch.status` XSS、MD ZIP `.`/`..` 路径段与 YAML/SVG 转义；
+- [x] **交互缺陷、窄屏适配与工程卫生 (Batch 2)**：修复移动端 Drawer 三连 `Navigator.pop`、置顶草稿重复渲染、`CharacterFieldRow` 漏 `await`、`WorldCard.onDelete` 误接编辑弹窗、看板拖拽误清其他分组并补齐触屏移组菜单；修复 `WorldTableView`、`KnowledgeNetwork`、`StoryWorkbench`、`RevisionHistoryDialog`、`WorldAnalytics`、`LoreEncyclopedia`、`Chronicle`、`ConsistencyChecker`、`LoreEntityDetail` 在 `360px` 窄屏下的横向溢出；对齐 `SettingsPage` `2.2.0` 版本号与暗色 `onSecondary` WCAG AA 对比度（7.94:1），清理死文件 `app_constants.dart` 并补充 `.gitignore` 规则；
+- [x] **Relation Studio 架构瘦身与渲染优化 (Batch 3)**：拆解 `scene_geometry_builder.dart`（3,099→510）、`context_inspector_panel.dart`（2,258→307）、`relation_editor_dialogs.dart`（2,139→4 barrel）、`relation_canvas_painter.dart`（1,719→305）、`relation_editor_page.dart`（1,635→785）、`relation_editor_controller.dart`（1,615→962）；修复 `renameCanvas` 保留 `canvasType`、`watchExternalChanges` 按 `worldId` 过滤、编辑弹窗反转端点防静默覆写、一键整理/快捷加亲属单步复合撤销（含 `aliasPositions`）、`didUpdateWidget` 模式切换与保存刷盘、`PainterTextCache` O(1) LRU 与释放、`SelectiveRenderBuilder` 消除 60fps 侧栏/检查器无效重建及 `PedigreeAnalysisCache` 缓存；稳定化 `editor_session_repository_test.dart`。
 
 ### Relation Studio 2.0 重构与关系/家谱双图分离 (最新进度)
 - [x] **现代精工创作工作台 UI 升级 · 阶段二（世界详情 / 人物档案 / Relation Studio 工作台壳层与浮层）**：精修 [`world_detail_page.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/world/world_detail_page.dart)（角色数徽章、`SegmentedButton` 视图切换、分段式工作台入口、只读防误改保护栏与发丝分割线节头）、[`character_detail_page.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/character/character_detail_page.dart)（Studio Dossier 人物档案主卡：性别/品牌左侧强调条、`84px` 立绘框、精致 `_DossierMetaPill` 属性标签及统一工具菜单）、[`editor_top_bar.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/presentation/widgets/editor_top_bar.dart)（52px 顶栏、分段 Undo/Redo 与面板开关、画布与锁状态胶囊）、[`character_library_panel.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/presentation/widgets/character_library_panel.dart)（胶囊筛选 Tab、内缩圆角角色行与左选中条）以及 [`floating_mode_toolbar.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/presentation/widgets/floating_mode_toolbar.dart) / [`zoom_control_bar.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/presentation/widgets/zoom_control_bar.dart) / [`editor_minimap.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/relation_editor/presentation/widgets/editor_minimap.dart) 统一精工浮层样式；
@@ -33,11 +38,10 @@
 
 ## 已完成功能
 
-### 关系图谱全景升级与交互体验闭环 (v2.2.0)
-- [x] **无边界无限动态网格 (`InfiniteGridPainter`)**：背景网格随视口变换动态解算投射矩阵，无限平移永不穿帮；
-- [x] **手势互斥与拖拽锁机制 (`RelationCanvasView`)**：`_isNodeInteracting` 在节点拖曳与拉线连线期间自动关停外部平移与缩放，彻底消除背景联动抖动；
-- [x] **全 LOD 触屏与桌面双端适配 (`DraggableNode`)**：全三级 LOD 均已实现 `HitTestBehavior.opaque`、安全边界防坠落、桌面右键与移动端长按上下文菜单；
-- [x] **架构解耦与行数治理**：提炼重构 `RelationConnectionHelper` 与 `RelationCanvasStateHelper`，`relation_graph_page.dart` 从 583 行压降至 548 行。
+### Relation Studio 2.0 架构演进与性能闭环 (v2.2.0)
+- [x] **纯 Dart Canvas 统一工作台**：取代旧版 `lib/features/relation/` 与 `relation_graph_page.dart`，全面切换至 `lib/features/relation_editor/`（含 `/world/:worldId/graph` 人物关系图与 `/world/:worldId/family-tree` 家族谱系图双工作台）；
+- [x] **几何路由、渲染缓存与视口裁剪**：支持负坐标无限画布、三级 LOD (`full`/`medium`/`overview`)、空间网格索引、O(1) LRU `PainterTextCache` 与 `SelectiveRenderBuilder` 局部刷新；
+- [x] **模块化拆分与行数治理**：将几何路由、检查器、弹窗、绘制器、协调器全面拆分为高内聚子模块，全部保持在健康行数范围内。
 
 ### 故事工坊与篇章场景编排 (v2.1.0 升级 - STORY-001 ~ STORY-003)
 - [x] **故事作品三级层级模型**：`StoryWorks`、`StoryChapters`、`StoryScenes`（Schema v15），与世界观强隔离；
@@ -211,18 +215,17 @@
 | v7 | 新增 CharacterStats (六维数值属性维度与极值) |
 | v8 | 新增 CharacterGalleries (差分画廊相册与主立绘标记) |
 | v9 | 新增 TimelineEvents (编年史与角色生平时间线大事件) |
+| v10 | 新增 LoreEntities (世界观通用百科实体表) |
+| v11 | 新增 EntityRevisions (设定版本历史快照表) |
+| v12 | 新增 GraphCanvases 多命名画布表；GraphLayouts 增加 canvasId |
+| v13 | LoreEntities 增加 parentId 层级；新增 LoreRelations 人物-百科稳定关联表 |
+| v14 | 新增 LoreEntityRelations 百科实体间外交/空间/血脉关系表 |
+| v15 | 新增 StoryWorks / StoryChapters / StoryScenes 故事创作工坊三级表 |
+| v16 | 清理 GraphLayouts 重复坐标并补充 31 个高频外键二级索引与画布级唯一索引 |
+| v17 | GraphCanvases 增加 canvasType (`relation` / `family`) 隔离关系图与家族谱系图 |
 
 ---
 
-## 下一阶段规划与路线图 (依据《OC_Manager_功能优化与迭代建议.md》)
-
-### 阶段二：v1.6 可靠性、备份与检索升级 (P1)
-- [ ] **导入暂存区与原子性回滚 (P1-01)**：`.ocpkg` 解压至临时受控沙盒，数据库写入成功后再提交资源；事务失败时自动清理孤儿图片；设置单文件与总包体积防耗尽上限。
-- [ ] **完整项目包备份与恢复 (P1-02)**：清晰区分“数据库快照 (仅结构化数据)”与“完整项目包 (数据库 + 本地图片 ZIP)”；恢复前版本/Schema 兼容校验与覆盖提示；恢复演练与关联文件扫描。
-- [ ] **全局搜索升级 (P1-03)**：输入 200~300ms 防抖与查询版本号防竞态覆盖；搜索范围扩展至别名、描述、标签、组织；支持多维组合过滤与高亮跳转。
-- [ ] **关系图性能优化 (P1-04)**：拖动写库节流与坐标批量提交。
-
-### 阶段三：v1.7 世界观百科实体库 (P2)
-- [ ] **通用世界观百科 (P2-01)**：支持地点、组织/阵营、种族、物品、能力/魔法等通用实体；扩展 `[[...]]` 支持多类实体链接与同名消歧。
-- [ ] **设定一致性检查器 (P2-02)**：时间线逻辑冲突检测、亲属关系循环/矛盾检测、死链与图片失效分析。
-- [ ] **角色设定版本历史 (P2-03)**：角色核心字段增量版本快照与差异比对恢复。
+## 后续长线规划（详见 `TODO.md`）
+- 历史阶段二 / 阶段三项（P1-01 ~ P1-04、P2-01 ~ P2-03）已全部交付闭环。
+- 当前待调研远期议题（Research Only，需先设计评审再开发）：`SYNC-001` 跨设备记录级同步、`SEC-001` 本地加密、`AI-001` 只读 AI 设定问答、`ECOSYS-001` 扩展接口。

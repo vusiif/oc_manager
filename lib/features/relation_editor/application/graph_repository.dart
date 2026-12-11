@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:ui';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show OrderingTerm, Value, innerJoin;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/world_lock_guard.dart';
@@ -198,25 +199,42 @@ class DriftGraphRepository implements GraphRepository {
         subscriptions.add(
           (_db.select(_db.worlds)..where((w) => w.id.equals(worldId)))
               .watchSingleOrNull()
+              .distinct()
               .skip(1)
               .listen(emitChange, onError: controller.addError),
         );
         subscriptions.add(
           _db.characterDao
               .watchCharactersByWorld(worldId)
+              .distinct(listEquals)
               .skip(1)
               .listen(emitChange, onError: controller.addError),
         );
         subscriptions.add(
           _db.canvasDao
               .watchCanvasesByWorld(worldId)
+              .distinct(listEquals)
               .skip(1)
               .listen(emitChange, onError: controller.addError),
         );
+        final worldRelationsQuery =
+            _db.select(_db.relations).join([
+                innerJoin(
+                  _db.characters,
+                  _db.characters.id.equalsExp(_db.relations.fromCharacterId),
+                ),
+              ])
+              ..where(_db.characters.worldId.equals(worldId))
+              ..orderBy([OrderingTerm.asc(_db.relations.id)]);
         subscriptions.add(
-          _db
-              .select(_db.relations)
+          worldRelationsQuery
               .watch()
+              .map(
+                (rows) => [
+                  for (final row in rows) row.readTable(_db.relations),
+                ],
+              )
+              .distinct(listEquals)
               .skip(1)
               .listen(emitChange, onError: controller.addError),
         );
@@ -653,6 +671,7 @@ class DriftGraphRepository implements GraphRepository {
         id: Value(existing.id),
         worldId: Value(existing.worldId),
         name: Value(trimmedName),
+        canvasType: Value(existing.canvasType),
         description: Value(updatedDesc),
         isDefault: Value(existing.isDefault),
         viewportX: Value(existing.viewportX),

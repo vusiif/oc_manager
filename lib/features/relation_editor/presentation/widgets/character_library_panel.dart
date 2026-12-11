@@ -1,10 +1,13 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 
 import '../../../../core/design/components/oc_avatar.dart';
 import '../../../../core/design/design_tokens.dart';
 import '../../../../data/database/app_database.dart';
 import '../../domain/editor_state.dart';
+import '../../domain/graph_document.dart';
 import '../../domain/pedigree_gender_rules.dart';
+import 'selective_render_builder.dart';
 
 enum CharacterLibraryFilter { all, unplaced, placed }
 
@@ -58,237 +61,257 @@ class _CharacterLibraryPanelState extends State<CharacterLibraryPanel> {
               ? null
               : Border(right: BorderSide(color: borderColor)),
         ),
-        child: ValueListenableBuilder<CanvasRenderState>(
-          valueListenable: widget.renderNotifier,
-          builder: (context, state, _) {
-            final doc = state.document;
-            final allChars = doc.allCharacters;
-            final placedCount = doc.nodes.length;
+        child:
+            SelectiveRenderBuilder<
+              ({GraphDocument doc, Set<int> selectedNodeIds, bool isReadOnly})
+            >(
+              renderListenable: widget.renderNotifier,
+              selector: (state) => (
+                doc: state.document,
+                selectedNodeIds: state.session.selectedNodeIds,
+                isReadOnly: state.session.isReadOnly,
+              ),
+              equals: (a, b) =>
+                  identical(a.doc, b.doc) &&
+                  a.isReadOnly == b.isReadOnly &&
+                  setEquals(a.selectedNodeIds, b.selectedNodeIds),
+              builder: (context, slice, _) {
+                final doc = slice.doc;
+                final state = widget.renderNotifier.value;
+                final allChars = doc.allCharacters;
+                final placedCount = doc.nodes.length;
 
-            final q = _query.trim().toLowerCase();
-            final filtered =
-                allChars.where((c) {
-                  final isPlaced = doc.nodes.containsKey(c.id);
-                  if (_filter == CharacterLibraryFilter.placed && !isPlaced) {
-                    return false;
-                  }
-                  if (_filter == CharacterLibraryFilter.unplaced && isPlaced) {
-                    return false;
-                  }
-                  if (q.isNotEmpty && !c.name.toLowerCase().contains(q)) {
-                    return false;
-                  }
-                  return true;
-                }).toList()..sort((a, b) {
-                  final aPlaced = doc.nodes.containsKey(a.id) ? 1 : 0;
-                  final bPlaced = doc.nodes.containsKey(b.id) ? 1 : 0;
-                  if (aPlaced != bPlaced) return aPlaced.compareTo(bPlaced);
-                  return a.name.compareTo(b.name);
-                });
+                final q = _query.trim().toLowerCase();
+                final filtered =
+                    allChars.where((c) {
+                      final isPlaced = doc.nodes.containsKey(c.id);
+                      if (_filter == CharacterLibraryFilter.placed &&
+                          !isPlaced) {
+                        return false;
+                      }
+                      if (_filter == CharacterLibraryFilter.unplaced &&
+                          isPlaced) {
+                        return false;
+                      }
+                      if (q.isNotEmpty && !c.name.toLowerCase().contains(q)) {
+                        return false;
+                      }
+                      return true;
+                    }).toList()..sort((a, b) {
+                      final aPlaced = doc.nodes.containsKey(a.id) ? 1 : 0;
+                      final bPlaced = doc.nodes.containsKey(b.id) ? 1 : 0;
+                      if (aPlaced != bPlaced) return aPlaced.compareTo(bPlaced);
+                      return a.name.compareTo(b.name);
+                    });
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.sm,
-                    AppSpacing.xs,
-                    AppSpacing.xs,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '人物资源库',
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        AppSpacing.sm,
+                        AppSpacing.xs,
+                        AppSpacing.xs,
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface(isDark),
-                          borderRadius: AppRadius.radiusXs,
-                          border: Border.all(color: borderColor),
-                        ),
-                        child: Text(
-                          '$placedCount/${allChars.length}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary(isDark),
-                          ),
-                        ),
-                      ),
-                      if (widget.onClose != null)
-                        IconButton(
-                          tooltip: widget.isDrawer ? '关闭人物资源库' : '隐藏人物资源库',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: widget.onClose,
-                          icon: const Icon(Icons.chevron_left, size: 19),
-                        ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                  ),
-                  child: TextField(
-                    controller: _searchController,
-                    focusNode: widget.searchFocusNode,
-                    onChanged: (v) => setState(() => _query = v),
-                    decoration: InputDecoration(
-                      hintText: '搜索人物...',
-                      isDense: true,
-                      prefixIcon: const Icon(Icons.search, size: 18),
-                      suffixIcon: _query.isNotEmpty
-                          ? IconButton(
-                              tooltip: '清空搜索',
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _query = '');
-                              },
-                              icon: const Icon(Icons.close, size: 16),
-                            )
-                          : null,
-                      border: OutlineInputBorder(
-                        borderRadius: AppRadius.radiusSm,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: AppSpacing.xs,
-                      ),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.sm,
-                    AppSpacing.xs,
-                    AppSpacing.sm,
-                    AppSpacing.xs,
-                  ),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _FilterPill(
-                          label: '全部 (${allChars.length})',
-                          selected: _filter == CharacterLibraryFilter.all,
-                          onTap: () => setState(
-                            () => _filter = CharacterLibraryFilter.all,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        _FilterPill(
-                          label: '未放置 (${allChars.length - placedCount})',
-                          selected: _filter == CharacterLibraryFilter.unplaced,
-                          onTap: () => setState(
-                            () => _filter = CharacterLibraryFilter.unplaced,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        _FilterPill(
-                          label: '已放置 ($placedCount)',
-                          selected: _filter == CharacterLibraryFilter.placed,
-                          onTap: () => setState(
-                            () => _filter = CharacterLibraryFilter.placed,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Divider(height: 1, color: borderColor),
-                Expanded(
-                  child: filtered.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(AppSpacing.md),
+                      child: Row(
+                        children: [
+                          Expanded(
                             child: Text(
-                              allChars.isEmpty ? '当前世界观暂无人物' : '没有匹配的人物',
-                              style: Theme.of(context).textTheme.bodySmall,
-                              textAlign: TextAlign.center,
+                              '人物资源库',
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w700),
                             ),
                           ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.symmetric(
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.surface(isDark),
+                              borderRadius: AppRadius.radiusXs,
+                              border: Border.all(color: borderColor),
+                            ),
+                            child: Text(
+                              '$placedCount/${allChars.length}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondary(isDark),
+                              ),
+                            ),
+                          ),
+                          if (widget.onClose != null)
+                            IconButton(
+                              tooltip: widget.isDrawer ? '关闭人物资源库' : '隐藏人物资源库',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: widget.onClose,
+                              icon: const Icon(Icons.chevron_left, size: 19),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                      child: TextField(
+                        controller: _searchController,
+                        focusNode: widget.searchFocusNode,
+                        onChanged: (v) => setState(() => _query = v),
+                        decoration: InputDecoration(
+                          hintText: '搜索人物...',
+                          isDense: true,
+                          prefixIcon: const Icon(Icons.search, size: 18),
+                          suffixIcon: _query.isNotEmpty
+                              ? IconButton(
+                                  tooltip: '清空搜索',
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: const Icon(Icons.close, size: 16),
+                                )
+                              : null,
+                          border: OutlineInputBorder(
+                            borderRadius: AppRadius.radiusSm,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
                             vertical: AppSpacing.xs,
                           ),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) {
-                            final character = filtered[index];
-                            final isPlaced = doc.nodes.containsKey(
-                              character.id,
-                            );
-                            final isSelected = state.session.selectedNodeIds
-                                .contains(character.id);
-                            final row = _CharacterAssetTile(
-                              character: character,
-                              isPlaced: isPlaced,
-                              isSelected: isSelected,
-                              isLocked: doc.isWorldLocked,
-                              onPlace: () => widget.onPlaceCharacter(character),
-                              onLocate: () =>
-                                  widget.onLocateCharacter(character),
-                            );
-
-                            if (isPlaced || doc.isWorldLocked) {
-                              return row;
-                            }
-
-                            return Draggable<Character>(
-                              data: character,
-                              feedback: Material(
-                                elevation: 4,
-                                borderRadius: AppRadius.radiusMd,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.md,
-                                    vertical: AppSpacing.sm,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? AppColors.darkSurface
-                                        : AppColors.lightSurface,
-                                    borderRadius: AppRadius.radiusMd,
-                                    border: Border.all(color: AppColors.brand),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      OcAvatar(
-                                        avatarPath: character.avatarPath,
-                                        name: character.name,
-                                        gender: character.gender,
-                                        size: 28,
-                                      ),
-                                      const SizedBox(width: AppSpacing.sm),
-                                      Text(
-                                        character.name,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodyMedium,
-                                      ),
-                                    ],
-                                  ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.sm,
+                        AppSpacing.xs,
+                        AppSpacing.sm,
+                        AppSpacing.xs,
+                      ),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _FilterPill(
+                              label: '全部 (${allChars.length})',
+                              selected: _filter == CharacterLibraryFilter.all,
+                              onTap: () => setState(
+                                () => _filter = CharacterLibraryFilter.all,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                            _FilterPill(
+                              label: '未放置 (${allChars.length - placedCount})',
+                              selected:
+                                  _filter == CharacterLibraryFilter.unplaced,
+                              onTap: () => setState(
+                                () => _filter = CharacterLibraryFilter.unplaced,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                            _FilterPill(
+                              label: '已放置 ($placedCount)',
+                              selected:
+                                  _filter == CharacterLibraryFilter.placed,
+                              onTap: () => setState(
+                                () => _filter = CharacterLibraryFilter.placed,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Divider(height: 1, color: borderColor),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(AppSpacing.md),
+                                child: Text(
+                                  allChars.isEmpty ? '当前世界观暂无人物' : '没有匹配的人物',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                  textAlign: TextAlign.center,
                                 ),
                               ),
-                              child: row,
-                            );
-                          },
-                        ),
-                ),
-              ],
-            );
-          },
-        ),
+                            )
+                          : ListView.builder(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: AppSpacing.xs,
+                              ),
+                              itemCount: filtered.length,
+                              itemBuilder: (context, index) {
+                                final character = filtered[index];
+                                final isPlaced = doc.nodes.containsKey(
+                                  character.id,
+                                );
+                                final isSelected = state.session.selectedNodeIds
+                                    .contains(character.id);
+                                final row = _CharacterAssetTile(
+                                  character: character,
+                                  isPlaced: isPlaced,
+                                  isSelected: isSelected,
+                                  isLocked: doc.isWorldLocked,
+                                  onPlace: () =>
+                                      widget.onPlaceCharacter(character),
+                                  onLocate: () =>
+                                      widget.onLocateCharacter(character),
+                                );
+
+                                if (isPlaced || doc.isWorldLocked) {
+                                  return row;
+                                }
+
+                                return Draggable<Character>(
+                                  data: character,
+                                  feedback: Material(
+                                    elevation: 4,
+                                    borderRadius: AppRadius.radiusMd,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: AppSpacing.md,
+                                        vertical: AppSpacing.sm,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isDark
+                                            ? AppColors.darkSurface
+                                            : AppColors.lightSurface,
+                                        borderRadius: AppRadius.radiusMd,
+                                        border: Border.all(
+                                          color: AppColors.brand,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          OcAvatar(
+                                            avatarPath: character.avatarPath,
+                                            name: character.name,
+                                            gender: character.gender,
+                                            size: 28,
+                                          ),
+                                          const SizedBox(width: AppSpacing.sm),
+                                          Text(
+                                            character.name,
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.bodyMedium,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  child: row,
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                );
+              },
+            ),
       ),
     );
   }
