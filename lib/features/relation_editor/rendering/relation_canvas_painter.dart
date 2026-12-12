@@ -32,6 +32,20 @@ class RelationCanvasPainter extends CustomPainter {
   late final PedigreeEdgePainter _edgePainter;
   late final NodeCardPainter _nodePainter;
 
+  final Paint _bgPaint = Paint();
+  final Paint _gridPaint = Paint()..strokeWidth = 0.75;
+  final Paint _selectionFillPaint = Paint()
+    ..color = AppColors.brand.withValues(alpha: 0.12)
+    ..style = PaintingStyle.fill;
+  final Paint _selectionStrokePaint = Paint()
+    ..color = AppColors.brand.withValues(alpha: 0.85)
+    ..style = PaintingStyle.stroke;
+  final Paint _previewLinePaint = Paint()
+    ..strokeWidth = 2.2
+    ..strokeCap = StrokeCap.round;
+  final Paint _previewDotPaint = Paint();
+  final Paint _previewInnerDotPaint = Paint()..color = Colors.white;
+
   RelationCanvasPainter({
     required this.renderListenable,
     this.avatarCache,
@@ -47,10 +61,11 @@ class RelationCanvasPainter extends CustomPainter {
              ? Listenable.merge([renderListenable, avatarCache])
              : renderListenable,
        ) {
-    _edgePainter = PedigreeEdgePainter(
-      isDark: isDark,
-      badgePainter: _textCache.badgePainter,
-    );
+    _bgPaint.color = isDark ? AppColors.darkBg : AppColors.lightBg;
+    _gridPaint.color = isDark
+        ? AppColors.darkBorder.withValues(alpha: 0.35)
+        : AppColors.lightBorder.withValues(alpha: 0.75);
+    _edgePainter = PedigreeEdgePainter(isDark: isDark, textCache: _textCache);
     _nodePainter = NodeCardPainter(
       isDark: isDark,
       textCache: _textCache,
@@ -138,10 +153,7 @@ class RelationCanvasPainter extends CustomPainter {
     final doc = state.document;
 
     // 1. Background fill
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = isDark ? AppColors.darkBg : AppColors.lightBg,
-    );
+    canvas.drawRect(Offset.zero & size, _bgPaint);
 
     // 2. Infinite adaptive grid in screen coordinates
     _paintInfiniteGrid(canvas, size, vp);
@@ -219,19 +231,9 @@ class RelationCanvasPainter extends CustomPainter {
       math.max(worldRect.left, worldRect.right),
       math.max(worldRect.top, worldRect.bottom),
     );
-    canvas.drawRect(
-      normalized,
-      Paint()
-        ..color = AppColors.brand.withValues(alpha: 0.12)
-        ..style = PaintingStyle.fill,
-    );
-    canvas.drawRect(
-      normalized,
-      Paint()
-        ..color = AppColors.brand.withValues(alpha: 0.85)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5 / scale,
-    );
+    canvas.drawRect(normalized, _selectionFillPaint);
+    _selectionStrokePaint.strokeWidth = 1.5 / scale;
+    canvas.drawRect(normalized, _selectionStrokePaint);
   }
 
   void _paintInfiniteGrid(Canvas canvas, Size size, ViewportState vp) {
@@ -241,22 +243,14 @@ class RelationCanvasPainter extends CustomPainter {
     }
     if (!step.isFinite || step <= 0) return;
 
-    final gridColor = isDark
-        ? AppColors.darkBorder.withValues(alpha: 0.35)
-        : AppColors.lightBorder.withValues(alpha: 0.75);
-
-    final paint = Paint()
-      ..color = gridColor
-      ..strokeWidth = 0.75;
-
     final startX = vp.translation.dx % step;
     for (double x = startX - step; x <= size.width + step; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), _gridPaint);
     }
 
     final startY = vp.translation.dy % step;
     for (double y = startY - step; y <= size.height + step; y += step) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), _gridPaint);
     }
   }
 
@@ -282,16 +276,11 @@ class RelationCanvasPainter extends CustomPainter {
       ..moveTo(start.dx, start.dy)
       ..lineTo(cursor.dx, cursor.dy);
     RelationStyleHelper.drawGlow(canvas, path, color, isDark: isDark);
-    canvas.drawLine(
-      start,
-      cursor,
-      Paint()
-        ..color = color
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawCircle(cursor, isSnapped ? 7.0 : 5.0, Paint()..color = color);
-    canvas.drawCircle(cursor, 2.2, Paint()..color = Colors.white);
+    _previewLinePaint.color = color;
+    canvas.drawLine(start, cursor, _previewLinePaint);
+    _previewDotPaint.color = color;
+    canvas.drawCircle(cursor, isSnapped ? 7.0 : 5.0, _previewDotPaint);
+    canvas.drawCircle(cursor, 2.2, _previewInnerDotPaint);
   }
 
   @override

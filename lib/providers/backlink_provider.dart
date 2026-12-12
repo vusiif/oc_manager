@@ -46,10 +46,14 @@ final characterBacklinksProvider =
       final targetName = query.characterName.trim();
       if (targetName.isEmpty || allChars.isEmpty) return const [];
 
+      final isCaseless = targetName.toLowerCase() == targetName.toUpperCase();
+
       final results = <BacklinkItem>[];
       for (final other in allChars) {
         if (other.id == query.characterId) continue;
         final desc = other.description;
+        if (desc.isEmpty || !desc.contains('[[')) continue;
+        if (isCaseless && !desc.contains(targetName)) continue;
         if (WikiLinkParser.hasReferenceTo(desc, targetName)) {
           final snippets = WikiLinkParser.extractContextSnippets(
             desc,

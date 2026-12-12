@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'tables/worlds.dart';
 import 'tables/characters.dart';
@@ -371,10 +372,25 @@ class AppDatabase extends _$AppDatabase {
   }
 }
 
+/// Configures SQLite performance PRAGMAs for disk-backed database connections.
+///
+/// Foreign keys remain controlled by [AppDatabase.migration]'s `beforeOpen`
+/// hook so legacy schema migrations are not disrupted.
+void configureDiskDatabasePragmas(sqlite.Database rawDb) {
+  rawDb.execute('PRAGMA journal_mode = WAL;');
+  rawDb.execute('PRAGMA synchronous = NORMAL;');
+  rawDb.execute('PRAGMA temp_store = MEMORY;');
+  rawDb.execute('PRAGMA cache_size = -16384;');
+  rawDb.execute('PRAGMA busy_timeout = 5000;');
+}
+
 LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dbFolder = await getApplicationDocumentsDirectory();
     final file = File(p.join(dbFolder.path, 'oc_manager.db'));
-    return NativeDatabase.createInBackground(file);
+    return NativeDatabase.createInBackground(
+      file,
+      setup: configureDiskDatabasePragmas,
+    );
   });
 }

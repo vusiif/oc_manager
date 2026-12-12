@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white&style=flat-square" alt="Dart" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-4CAF50?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v17-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Tests-404%2F404%20Passed-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-426%2F426%20Passed-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(Atomic%20%26%20Isolation)-orange?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
 </p>
@@ -243,7 +243,7 @@ dart run build_runner build --delete-conflicting-outputs
 # 4. 运行静态代码检查（保证 0 issues）
 flutter analyze
 
-# 5. 运行完整自动化测试套件（全量 404 项全部通过）
+# 5. 运行完整自动化测试套件（全量 426 项全部通过）
 flutter test
 
 # 6. 本地 Windows 桌面端调试运行
@@ -273,7 +273,7 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 
 ---
 
-## 🧪 自动化测试验证 (404 项全绿)
+## 🧪 自动化测试验证 (426 项全绿)
 
 项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据：
 

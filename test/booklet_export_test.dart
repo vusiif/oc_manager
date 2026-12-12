@@ -441,5 +441,233 @@ void main() {
         expect(svg, isNot(contains('&#039;')));
       },
     );
+
+    test(
+      'OPT-04: enforces multi-world isolation, selectedCharacterIds filtering, and option-gated skipping',
+      () async {
+        // Seed World 2 with distinct entities that must never leak into World 1 export
+        await db
+            .into(db.worlds)
+            .insert(
+              WorldsCompanion.insert(
+                id: const drift.Value(2),
+                name: '异界大陆',
+                description: const drift.Value('完全独立的第二世界'),
+              ),
+            );
+        await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion.insert(
+                id: const drift.Value(201),
+                worldId: 2,
+                name: '异界勇者A',
+                description: const drift.Value('不应出现在卡美洛设定集中'),
+              ),
+            );
+        await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion.insert(
+                id: const drift.Value(202),
+                worldId: 2,
+                name: '异界勇者B',
+              ),
+            );
+        await db
+            .into(db.groups)
+            .insert(
+              GroupsCompanion.insert(
+                id: const drift.Value(201),
+                worldId: 2,
+                name: '异界公会',
+              ),
+            );
+        await db
+            .into(db.characterGroups)
+            .insert(
+              CharacterGroupsCompanion.insert(characterId: 201, groupId: 201),
+            );
+        await db
+            .into(db.characterStats)
+            .insert(
+              CharacterStatsCompanion.insert(
+                characterId: 201,
+                label: '异界魔力',
+                value: const drift.Value(99.0),
+              ),
+            );
+        await db
+            .into(db.timelineEvents)
+            .insert(
+              TimelineEventsCompanion.insert(
+                worldId: 2,
+                characterId: const drift.Value(201),
+                year: '异界元年',
+                title: '异界终末之战',
+              ),
+            );
+        await db
+            .into(db.relations)
+            .insert(
+              RelationsCompanion.insert(
+                fromCharacterId: 201,
+                toCharacterId: 202,
+                relationType: '异界宿敌',
+              ),
+            );
+        await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: 2,
+            entityType: 'location',
+            name: '异界深渊',
+          ),
+        );
+
+        // 1. Full export of World 1 must contain World 1 data only
+        final fullHtmlPath = '${tempDir.path}/world1_isolated.html';
+        await service.exportBooklet(
+          worldId: 1,
+          outputPath: fullHtmlPath,
+          options: const BookletExportOptions(format: BookletFormat.html),
+        );
+        final fullHtml = File(fullHtmlPath).readAsStringSync();
+        expect(fullHtml, contains('亚瑟'));
+        expect(fullHtml, contains('圆桌骑士团'));
+        expect(fullHtml, contains('君臣挚友'));
+        expect(fullHtml, isNot(contains('异界勇者A')));
+        expect(fullHtml, isNot(contains('异界公会')));
+        expect(fullHtml, isNot(contains('异界魔力')));
+        expect(fullHtml, isNot(contains('异界终末之战')));
+        expect(fullHtml, isNot(contains('异界宿敌')));
+        expect(fullHtml, isNot(contains('异界深渊')));
+
+        // 2. Option-gated skipping: disable groups, timeline, relations, stats, galleries, lore
+        final minimalHtmlPath = '${tempDir.path}/world1_minimal.html';
+        await service.exportBooklet(
+          worldId: 1,
+          outputPath: minimalHtmlPath,
+          options: const BookletExportOptions(
+            format: BookletFormat.html,
+            includeWorldOverview: true,
+            includeGroups: false,
+            includeTimeline: false,
+            includeCharacters: true,
+            includeRelations: false,
+            includeGalleries: false,
+            includeRadarStats: false,
+            includeLoreEntities: false,
+          ),
+        );
+        final minimalHtml = File(minimalHtmlPath).readAsStringSync();
+        expect(minimalHtml, contains('亚瑟'));
+        expect(minimalHtml, isNot(contains('第二章 · 势力与组织')));
+        expect(minimalHtml, isNot(contains('第三章 · 纪元编年史')));
+        expect(minimalHtml, isNot(contains('拔出石中剑')));
+        expect(minimalHtml, isNot(contains('君臣挚友')));
+        expect(minimalHtml, isNot(contains('<svg class="radar-svg"')));
+
+        // 3. selectedCharacterIds scopes characters and relations strictly to selection
+        final subsetHtmlPath = '${tempDir.path}/world1_subset.html';
+        await service.exportBooklet(
+          worldId: 1,
+          outputPath: subsetHtmlPath,
+          options: const BookletExportOptions(
+            format: BookletFormat.html,
+            selectedCharacterIds: {1},
+          ),
+        );
+        final subsetHtml = File(subsetHtmlPath).readAsStringSync();
+        expect(subsetHtml, contains('收录角色：</strong>1 位'));
+        expect(subsetHtml, contains('亚瑟'));
+        expect(subsetHtml, isNot(contains('君臣挚友')));
+      },
+    );
+
+    test(
+      'OPT-04: exports >1,000-character world booklet safely via chunked queries and linear grouping',
+      () async {
+        const totalChars = 1050;
+        const totalGroups = 10;
+        const largeWorldId = 10;
+
+        await db
+            .into(db.worlds)
+            .insert(
+              WorldsCompanion.insert(
+                id: const drift.Value(largeWorldId),
+                name: '千人星海世界',
+                description: const drift.Value('大规模设定集压测世界'),
+              ),
+            );
+
+        await db.batch((batch) {
+          batch.insertAll(db.groups, [
+            for (var g = 0; g < totalGroups; g++)
+              GroupsCompanion.insert(
+                id: drift.Value(1000 + g),
+                worldId: largeWorldId,
+                name: '星海阵营_$g',
+                sortOrder: drift.Value(g),
+              ),
+          ]);
+
+          batch.insertAll(db.characters, [
+            for (var i = 0; i < totalChars; i++)
+              CharactersCompanion.insert(
+                id: drift.Value(10000 + i),
+                worldId: largeWorldId,
+                name: '星海角色_$i',
+                gender: const drift.Value('未知'),
+              ),
+          ]);
+
+          batch.insertAll(db.characterGroups, [
+            for (var i = 0; i < totalChars; i++)
+              CharacterGroupsCompanion.insert(
+                characterId: 10000 + i,
+                groupId: 1000 + (i % totalGroups),
+              ),
+          ]);
+
+          batch.insertAll(db.characterStats, [
+            for (var i = 0; i < totalChars; i++)
+              CharacterStatsCompanion.insert(
+                characterId: 10000 + i,
+                label: '战力',
+                value: drift.Value((i % 100).toDouble()),
+                maxValue: const drift.Value(100.0),
+                sortOrder: const drift.Value(0),
+              ),
+          ]);
+
+          batch.insertAll(db.relations, [
+            for (var i = 0; i < 200; i++)
+              RelationsCompanion.insert(
+                fromCharacterId: 10000 + i,
+                toCharacterId: 10000 + i + 1,
+                relationType: '搭档',
+              ),
+          ]);
+        });
+
+        final htmlPath = '${tempDir.path}/large_booklet.html';
+        await service.exportBooklet(
+          worldId: largeWorldId,
+          outputPath: htmlPath,
+          options: const BookletExportOptions(
+            format: BookletFormat.html,
+            includeGalleries: false,
+          ),
+        );
+
+        final html = File(htmlPath).readAsStringSync();
+        expect(html, contains('收录角色：</strong>$totalChars 位'));
+        expect(html, contains('星海角色_0'));
+        expect(html, contains('星海角色_${totalChars - 1}'));
+        expect(html, contains('星海阵营_0'));
+        expect(html, contains('从属角色 (105)：'));
+      },
+    );
   });
 }

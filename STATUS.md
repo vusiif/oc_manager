@@ -11,13 +11,20 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **360 / 360 项全部通过 (100%)** | 包含 Relation Studio 2.0 双图、现代精工创作工作台 UI 阶段一&二主题/全页测试（[`design_system_theme_test.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/test/design_system_theme_test.dart)）、人性化家族卡片与自然语言交互、复杂谱系分析、生物学形状/分身自由拖拽与防粘连冻结及性别约束/性转/自回环专项，以及全库核心回归（回收站恢复、`.ocpkg` v2.0、深度检索、只读锁、无障碍等） |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test`（330 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **426 / 426 项全部通过 (100%)** | 包含全链路性能优化专项（OPT-01 ~ OPT-06，新增 22 项单测与虚拟化 Widget 测试）、Relation Studio 2.0 双图、现代精工创作工作台 UI 主题/全页测试、人性化家族卡片、复杂谱系与全库核心回归（回收站恢复、`.ocpkg` v2.0、深度检索、只读锁、无障碍等） |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（362 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.47+ / Dart 3.13+ + Riverpod 2.6 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2026-12-12] 阶段 BC：全链路性能优化闭环（OPT-01 ~ OPT-06 · 零 Schema 变更）
+- **OPT-01 (P0 · Relation Studio 2.0 渲染管线)**：[`scene_render_cache.dart`](lib/features/relation_editor/rendering/scene_render_cache.dart) 新增 O(1) LRU 徽章 `TextPainter` 缓存；[`relation_style_helper.dart`](lib/features/relation_editor/rendering/relation_style_helper.dart) 移除非选中态逐项高斯模糊并新增解析式单 `Path` 虚线；[`pedigree_edge_painter.dart`](lib/features/relation_editor/rendering/pedigree_edge_painter.dart) 落地单遍前景分桶与子元素视口裁剪。`1000N/3000E` Full LOD 单帧 `210.95ms → 13.07ms` (**-93.8%**, 稳入 60fps 预算)。
+- **OPT-02 (P0 · 知识网络力导向与绘制)**：[`knowledge_network_layout_engine.dart`](lib/features/world/knowledge_network/knowledge_network_layout_engine.dart) 改用 `Float64List`/`Int32List` 与零分配空间哈希网格；[`knowledge_network_painter.dart`](lib/features/world/knowledge_network/knowledge_network_painter.dart) / [`knowledge_network_page.dart`](lib/features/world/knowledge_network/knowledge_network_page.dart) 新增 `KnowledgeNetworkTextCache`、概览 LOD 简化与单 `Path` 裁剪虚线。`1000N` 力导向 `865.48ms → 11.59ms` (**-98.7%**)，1.0x/0.2x 绘制 `175.15ms/397.00ms → 0.71ms/2.03ms` (**-99.5%+**)。
+- **OPT-03 (P0 · 大列表 UI 虚拟化与缓存)**：[`world_table_view.dart`](lib/features/world/views/world_table_view.dart) 缓存过滤/排序并改用固定列宽虚拟化 `ListView.builder` + 轻量状态 `PopupMenuButton`（千人首屏 `1,321ms → 547ms`，翻页 `767ms → 305ms`）；[`tree_sidebar.dart`](lib/features/sidebar/tree_sidebar.dart) / [`world_tree_node.dart`](lib/features/sidebar/widgets/world_tree_node.dart) / [`group_tree_node.dart`](lib/features/sidebar/widgets/group_tree_node.dart) 切换为 `CustomScrollView` + `SliverFixedExtentList.builder`（千人展开 `1,135ms → 77ms`，**-93.2%**）。
+- **OPT-04 ~ OPT-06 (P1/P2 · 导出/导入/SQLite/体检/双链/家谱算法)**：导出查询按 `worldId`/分块 `isIn(450)` 下推、`BookletHtmlBuilder` 线性归组、`.ocpkg` 事务批插（导入 `245.46ms → 85.76ms`，**-65.1%**）；[`app_database.dart`](lib/data/database/app_database.dart) 磁盘连接配置 `WAL`/`synchronous=NORMAL`/`temp_store=MEMORY`/`cache_size=-16384`/`busy_timeout=5000`；`ConsistencyCheckerEngine.checkCharacter` 按需并发查询（`97.38ms → 4.56ms`，**-95.3%**）与 `Backlinks` 快速剪枝（`2.17ms → 0.70ms`）；[`pedigree_analyzer.dart`](lib/features/relation_editor/analysis/pedigree_analyzer.dart) + [`family_pedigree_layout.dart`](lib/features/relation_editor/analysis/family_pedigree_layout.dart) 增量代际对齐与局部减交叉（500N 家谱排布 `169.01ms → 21.46ms`，**-87.3%**）。
+- **验证**：`dart format --output=none --set-exit-if-changed lib test tool`（362 文件 0 变更），`flutter analyze` **0 issues**，全量 `flutter test --reporter compact` **426 / 426** 通过（26s），基准套件 `flutter test tool/perf_benchmark.dart --reporter expanded` **6 / 6** 通过（12s）；完整数据记入 [`docs/OC_Manager_性能基准测试报告.md`](docs/OC_Manager_%E6%80%A7%E8%83%BD%E5%9F%BA%E5%87%86%E6%B5%8B%E8%AF%95%E6%8A%A5%E5%91%8A.md)（本次未重编 Windows/Android Release 发布包）。
 
 ### [2026-12-10] 阶段 BB：现代精工创作工作台 UI 升级（阶段二：世界观详情 / 人物档案 / Relation Studio 工作台精修）
 - **世界观详情页 ([`world_detail_page.dart`](file:///C:/Users/IceLolly/Music/idea/oc_manager/lib/features/world/world_detail_page.dart))**：顶栏新增角色计数微章，精修 `SegmentedButton<WorldViewMode>` 桌面样式并将宽屏 4 项世界工具收纳进发丝边框分段条；改造只读防误改锁定条（`AppColors.warning` 语义微底+底边框）、节头发丝延伸线与方圆角扩展悬浮按钮。

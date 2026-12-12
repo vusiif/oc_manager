@@ -129,14 +129,25 @@ Future<void> exportHtmlBooklet({
 
   // 4. Groups & Factions
   if (options.includeGroups && groups.isNotEmpty) {
+    final groupMembersMap = <int, List<Character>>{};
+    for (final c in characters) {
+      final gids = charGroupMap[c.id];
+      if (gids == null) continue;
+      for (final gid in gids) {
+        final members = groupMembersMap.putIfAbsent(gid, () => []);
+        if (members.isEmpty || members.last.id != c.id) {
+          members.add(c);
+        }
+      }
+    }
+
     sb.writeln('''
         <section class="page section-page">
           <h2 class="section-heading">第二章 · 势力与组织</h2>
           <div class="groups-grid">
       ''');
     for (final g in groups) {
-      final memberNames = characters
-          .where((c) => (charGroupMap[c.id] ?? []).contains(g.id))
+      final memberNames = (groupMembersMap[g.id] ?? const <Character>[])
           .map((c) => escapeHtml(c.name))
           .toList();
       sb.writeln('''
@@ -184,25 +195,37 @@ Future<void> exportHtmlBooklet({
 
   // 6. Character Profiles
   if (options.includeCharacters && characters.isNotEmpty) {
+    final charRelationsMap = <int, List<Relation>>{};
+    for (final r in relations) {
+      charRelationsMap.putIfAbsent(r.fromCharacterId, () => []).add(r);
+      if (r.toCharacterId != r.fromCharacterId) {
+        charRelationsMap.putIfAbsent(r.toCharacterId, () => []).add(r);
+      }
+    }
+
+    final charTimelineMap = <int, List<TimelineEvent>>{};
+    for (final e in timelineEvents) {
+      final cid = e.characterId;
+      if (cid != null) {
+        charTimelineMap.putIfAbsent(cid, () => []).add(e);
+      }
+    }
+
     for (var i = 0; i < characters.length; i++) {
       final c = characters[i];
       final avatarUrl = avatarBase64Map[c.id];
-      final charStats = statsMap[c.id] ?? [];
-      final charGalleries = galleriesMap[c.id] ?? [];
-      final charGroups = (charGroupMap[c.id] ?? [])
+      final charStats = statsMap[c.id] ?? const <CharacterStat>[];
+      final charGalleries = galleriesMap[c.id] ?? const <CharacterGallery>[];
+      final charGroups = (charGroupMap[c.id] ?? const <int>[])
           .map((gid) => groupMap[gid]?.name)
           .whereType<String>()
           .toList();
 
       // Specific character relations
-      final charRels = relations
-          .where((r) => r.fromCharacterId == c.id || r.toCharacterId == c.id)
-          .toList();
+      final charRels = charRelationsMap[c.id] ?? const <Relation>[];
 
       // Specific character timeline events
-      final charTimeline = timelineEvents
-          .where((e) => e.characterId == c.id)
-          .toList();
+      final charTimeline = charTimelineMap[c.id] ?? const <TimelineEvent>[];
 
       sb.writeln('''
           <section class="page character-profile-page">

@@ -91,41 +91,57 @@ class _TreeSidebarState extends ConsumerState<TreeSidebar> {
                     ),
                   );
                 }
-                return ListView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
-                  children: worlds.map((world) {
-                    return WorldTreeNode(
-                      world: world,
-                      isExpanded: _expandedWorlds.contains(world.id),
-                      isSelected:
-                          widget.selectedWorldId == world.id &&
-                          widget.selectedGroupId == null &&
-                          widget.selectedCharacterId == null,
-                      selectedGroupId: widget.selectedGroupId,
-                      selectedCharacterId: widget.selectedCharacterId,
-                      onToggle: () {
-                        setState(() {
-                          if (_expandedWorlds.contains(world.id)) {
-                            _expandedWorlds.remove(world.id);
-                          } else {
-                            _expandedWorlds.add(world.id);
-                          }
-                        });
-                      },
-                      onWorldTap: () {
-                        widget.onSelectLocation(world.id, null, null);
-                      },
-                      onGroupSelected: (groupId) {
-                        widget.onSelectLocation(world.id, groupId, null);
-                      },
-                      onCharacterSelected: (characterId, groupId) {
-                        widget.onSelectLocation(world.id, groupId, characterId);
-                      },
-                    );
-                  }).toList(),
+                return CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 8,
+                      ),
+                      sliver: SliverMainAxisGroup(
+                        slivers: [
+                          for (final world in worlds)
+                            WorldTreeNode(
+                              key: ValueKey('world_${world.id}'),
+                              world: world,
+                              isExpanded: _expandedWorlds.contains(world.id),
+                              isSelected:
+                                  widget.selectedWorldId == world.id &&
+                                  widget.selectedGroupId == null &&
+                                  widget.selectedCharacterId == null,
+                              selectedGroupId: widget.selectedGroupId,
+                              selectedCharacterId: widget.selectedCharacterId,
+                              onToggle: () {
+                                setState(() {
+                                  if (_expandedWorlds.contains(world.id)) {
+                                    _expandedWorlds.remove(world.id);
+                                  } else {
+                                    _expandedWorlds.add(world.id);
+                                  }
+                                });
+                              },
+                              onWorldTap: () {
+                                widget.onSelectLocation(world.id, null, null);
+                              },
+                              onGroupSelected: (groupId) {
+                                widget.onSelectLocation(
+                                  world.id,
+                                  groupId,
+                                  null,
+                                );
+                              },
+                              onCharacterSelected: (characterId, groupId) {
+                                widget.onSelectLocation(
+                                  world.id,
+                                  groupId,
+                                  characterId,
+                                );
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),

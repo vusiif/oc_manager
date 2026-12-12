@@ -75,6 +75,40 @@ void main() {
       expect(WikiLinkParser.hasReferenceTo(text, '博尔特'), isFalse);
     });
 
+    test('WikiLinkParser hasReferenceTo fast-path edge cases', () {
+      // No opening brackets at all
+      expect(
+        WikiLinkParser.hasReferenceTo('普通文本包含 艾莉丝 和 Alice', '艾莉丝'),
+        isFalse,
+      );
+      expect(WikiLinkParser.hasReferenceTo('普通文本包含 Alice', 'Alice'), isFalse);
+
+      // Unclosed or reversed brackets
+      expect(WikiLinkParser.hasReferenceTo('未闭合 [[艾莉丝', '艾莉丝'), isFalse);
+      expect(WikiLinkParser.hasReferenceTo('反向 ]]艾莉丝[[', '艾莉丝'), isFalse);
+
+      // Whitespace-only target or empty links
+      expect(WikiLinkParser.hasReferenceTo('[[   ]]', '   '), isFalse);
+      expect(WikiLinkParser.hasReferenceTo('[[Alice]]', '   '), isFalse);
+
+      // Case-insensitive ASCII matching with surrounding whitespace
+      expect(WikiLinkParser.hasReferenceTo('遇见了 [[ALICE]]', 'alice'), isTrue);
+      expect(
+        WikiLinkParser.hasReferenceTo('遇见了 [[  aLiCe  ]]', '  Alice  '),
+        isTrue,
+      );
+      expect(WikiLinkParser.hasReferenceTo('遇见了 [[Bob]]', 'alice'), isFalse);
+
+      // Multiline link is invalid per wikiLinkRegex
+      expect(
+        WikiLinkParser.hasReferenceTo('跨行 [[Alice\nBob]] 链接', 'Alice\nBob'),
+        isFalse,
+      );
+
+      // CJK fast-path mismatch when brackets exist for a different name
+      expect(WikiLinkParser.hasReferenceTo('只有 [[罗兰]] 在场', '艾莉丝'), isFalse);
+    });
+
     test('WikiLinkParser extractContextSnippets extracts matching line', () {
       const story =
           '第一章：启程之日。\n'
@@ -169,6 +203,75 @@ void main() {
         // 只有博尔特提到了艾莉丝
         expect(aliceBacklinks.length, equals(1));
         expect(aliceBacklinks.first.sourceCharacter.name, equals('博尔特'));
+      },
+    );
+
+    test(
+      'characterBacklinksProvider handles ASCII case-insensitive links and prunes non-linking descriptions',
+      () async {
+        final charArthur = Character(
+          id: 10,
+          worldId: 20,
+          name: 'Arthur',
+          avatarPath: null,
+          gender: '男',
+          description: 'King of Camelot.',
+          status: 0,
+          isFavorite: false,
+          isPinned: false,
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        );
+        final charMerlin = Character(
+          id: 11,
+          worldId: 20,
+          name: 'Merlin',
+          avatarPath: null,
+          gender: '男',
+          description: 'Mentor to [[ARTHUR]] in Avalon.',
+          status: 0,
+          isFavorite: false,
+          isPinned: false,
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        );
+        final charPlain = Character(
+          id: 12,
+          worldId: 20,
+          name: 'Lancelot',
+          avatarPath: null,
+          gender: '男',
+          description: 'Sworn knight of Arthur without wiki brackets.',
+          status: 0,
+          isFavorite: false,
+          isPinned: false,
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            charactersByWorldProvider(20).overrideWith(
+              (ref) => Stream.value([charArthur, charMerlin, charPlain]),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(charactersByWorldProvider(20).future);
+
+        final arthurBacklinks = container.read(
+          characterBacklinksProvider(
+            const BacklinkQuery(
+              worldId: 20,
+              characterId: 10,
+              characterName: 'Arthur',
+            ),
+          ),
+        );
+        expect(arthurBacklinks.length, equals(1));
+        expect(arthurBacklinks.first.sourceCharacter.name, equals('Merlin'));
       },
     );
 

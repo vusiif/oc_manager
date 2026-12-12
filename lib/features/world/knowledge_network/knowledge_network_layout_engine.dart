@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'knowledge_network_models.dart';
 
@@ -105,8 +106,8 @@ class KnowledgeNetworkLayoutEngine {
     List<NetworkEdge> edges,
     Offset center,
   ) {
-    // 初始位置以微小随机散开的星系或环状为基底
-    final positions = _computeGalaxyLayout(nodes, edges, center);
+    // 初始位置以星系同心圆为基底
+    final initialPositions = _computeGalaxyLayout(nodes, edges, center);
 
     const int iterations = 60;
     double temperature = 120.0;
@@ -115,88 +116,348 @@ class KnowledgeNetworkLayoutEngine {
     const double kSpring = 0.04; // 连线引力系数
     const double idealLength = 220.0; // 期望边长
     const double centerGravity = 0.015; // 向心力系数
+    const double maxRepulsionDist = 1800.0;
+    const double maxRepulsionDistSq = maxRepulsionDist * maxRepulsionDist;
+    const int spatialGridThreshold = 64;
 
-    final idList = nodes.map((n) => n.id).toList();
-    final n = idList.length;
+    final n = nodes.length;
+    final idList = List<String>.generate(
+      n,
+      (i) => nodes[i].id,
+      growable: false,
+    );
+    final idToIndex = <String, int>{};
+    final px = Float64List(n);
+    final py = Float64List(n);
+    final fx = Float64List(n);
+    final fy = Float64List(n);
 
-    // 构建邻接边快速索引
-    final edgePairs = <(String, String)>[];
+    for (int i = 0; i < n; i++) {
+      final id = idList[i];
+      idToIndex[id] = i;
+      final pos = initialPositions[id] ?? center;
+      px[i] = pos.dx;
+      py[i] = pos.dy;
+    }
+
+    // 扁平化有效边索引数组，消除迭代期 Map 查找与 Offset 分配
+    final edgeFrom = Int32List(edges.length);
+    final edgeTo = Int32List(edges.length);
+    int edgeCount = 0;
     for (final e in edges) {
-      if (positions.containsKey(e.fromId) && positions.containsKey(e.toId)) {
-        edgePairs.add((e.fromId, e.toId));
+      final u = idToIndex[e.fromId];
+      final v = idToIndex[e.toId];
+      if (u != null && v != null && u != v) {
+        edgeFrom[edgeCount] = u;
+        edgeTo[edgeCount] = v;
+        edgeCount++;
       }
     }
 
+    // 大图启用零分配均匀空间哈希网格，将斥力检测从 O(N^2) 收敛至邻近格网
+    final useSpatialGrid = n >= spatialGridThreshold;
+    const double invCellSize = 1.0 / maxRepulsionDist;
+
+    int bucketMask = 0;
+    Int32List? bucketHead;
+    Int32List? nextNode;
+    Int32List? nodeCellX;
+    Int32List? nodeCellY;
+    Int32List? touchedBuckets;
+
+    if (useSpatialGrid) {
+      final bucketCount = _nextPowerOfTwo(n * 4);
+      bucketMask = bucketCount - 1;
+      bucketHead = Int32List(bucketCount)..fillRange(0, bucketCount, -1);
+      nextNode = Int32List(n);
+      nodeCellX = Int32List(n);
+      nodeCellY = Int32List(n);
+      touchedBuckets = Int32List(n);
+    }
+
+    final centerX = center.dx;
+    final centerY = center.dy;
+
     for (int iter = 0; iter < iterations; iter++) {
-      final forces = <String, Offset>{for (final id in idList) id: Offset.zero};
+      fx.fillRange(0, n, 0.0);
+      fy.fillRange(0, n, 0.0);
 
-      // A. 节点间库仑斥力 (O(N^2))
-      for (int i = 0; i < n; i++) {
-        final id1 = idList[i];
-        final p1 = positions[id1]!;
+      // A. 节点间库仑斥力
+      if (!useSpatialGrid) {
+        for (int i = 0; i < n; i++) {
+          final x1 = px[i];
+          final y1 = py[i];
+          for (int j = i + 1; j < n; j++) {
+            _accumulateRepulsion(
+              i,
+              j,
+              x1,
+              y1,
+              px[j],
+              py[j],
+              fx,
+              fy,
+              kRepulsion,
+              maxRepulsionDistSq,
+            );
+          }
+        }
+      } else {
+        final head = bucketHead!;
+        final next = nextNode!;
+        final cellX = nodeCellX!;
+        final cellY = nodeCellY!;
+        final touched = touchedBuckets!;
+        int touchedCount = 0;
 
-        for (int j = i + 1; j < n; j++) {
-          final id2 = idList[j];
-          final p2 = positions[id2]!;
+        // 1. 将节点写入可复用的整型链表空间哈希格网（每轮零堆分配）
+        for (int i = 0; i < n; i++) {
+          final cx = (px[i] * invCellSize).floor();
+          final cy = (py[i] * invCellSize).floor();
+          cellX[i] = cx;
+          cellY[i] = cy;
+          final h = _hashCell(cx, cy, bucketMask);
+          final prevHead = head[h];
+          if (prevHead == -1) {
+            touched[touchedCount++] = h;
+          }
+          next[i] = prevHead;
+          head[h] = i;
+        }
 
-          var delta = p1 - p2;
-          var dist = delta.distance;
-          if (dist < 1.0) {
-            delta = Offset(1.0 + (i % 3), 1.0 + (j % 3));
-            dist = delta.distance;
+        // 2. 遍历同格网链尾与 4 个前向相邻格网，保证每对邻近节点精确计算一次
+        for (int i = 0; i < n; i++) {
+          final cx = cellX[i];
+          final cy = cellY[i];
+          final x1 = px[i];
+          final y1 = py[i];
+
+          int j = next[i];
+          while (j != -1) {
+            if (cellX[j] == cx && cellY[j] == cy) {
+              _accumulateRepulsion(
+                i,
+                j,
+                x1,
+                y1,
+                px[j],
+                py[j],
+                fx,
+                fy,
+                kRepulsion,
+                maxRepulsionDistSq,
+              );
+            }
+            j = next[j];
           }
 
-          // 距离过大时斥力衰减，保护性能
-          if (dist > 1800.0) continue;
+          _accumulateCellRepulsion(
+            i,
+            x1,
+            y1,
+            cx + 1,
+            cy,
+            bucketMask,
+            head,
+            next,
+            cellX,
+            cellY,
+            px,
+            py,
+            fx,
+            fy,
+            kRepulsion,
+            maxRepulsionDistSq,
+          );
+          _accumulateCellRepulsion(
+            i,
+            x1,
+            y1,
+            cx - 1,
+            cy + 1,
+            bucketMask,
+            head,
+            next,
+            cellX,
+            cellY,
+            px,
+            py,
+            fx,
+            fy,
+            kRepulsion,
+            maxRepulsionDistSq,
+          );
+          _accumulateCellRepulsion(
+            i,
+            x1,
+            y1,
+            cx,
+            cy + 1,
+            bucketMask,
+            head,
+            next,
+            cellX,
+            cellY,
+            px,
+            py,
+            fx,
+            fy,
+            kRepulsion,
+            maxRepulsionDistSq,
+          );
+          _accumulateCellRepulsion(
+            i,
+            x1,
+            y1,
+            cx + 1,
+            cy + 1,
+            bucketMask,
+            head,
+            next,
+            cellX,
+            cellY,
+            px,
+            py,
+            fx,
+            fy,
+            kRepulsion,
+            maxRepulsionDistSq,
+          );
+        }
 
-          final repForceMag = kRepulsion / (dist * dist);
-          final norm = delta / dist;
-          final fVec = norm * repForceMag;
-
-          forces[id1] = forces[id1]! + fVec;
-          forces[id2] = forces[id2]! - fVec;
+        // 3. 仅重置本轮非空桶头
+        for (int k = 0; k < touchedCount; k++) {
+          head[touched[k]] = -1;
         }
       }
 
       // B. 连线胡克引力 (Spring Attraction)
-      for (final pair in edgePairs) {
-        final p1 = positions[pair.$1]!;
-        final p2 = positions[pair.$2]!;
-
-        var delta = p2 - p1;
-        var dist = delta.distance;
-        if (dist < 1.0) dist = 1.0;
-
-        final springForceMag = kSpring * (dist - idealLength);
-        final norm = delta / dist;
-        final fVec = norm * springForceMag;
-
-        forces[pair.$1] = forces[pair.$1]! + fVec;
-        forces[pair.$2] = forces[pair.$2]! - fVec;
+      for (int e = 0; e < edgeCount; e++) {
+        final u = edgeFrom[e];
+        final v = edgeTo[e];
+        final dx = px[v] - px[u];
+        final dy = py[v] - py[u];
+        final distSq = dx * dx + dy * dy;
+        final dist = distSq < 1.0 ? 1.0 : sqrt(distSq);
+        final factor = (kSpring * (dist - idealLength)) / dist;
+        final fxVal = dx * factor;
+        final fyVal = dy * factor;
+        fx[u] += fxVal;
+        fy[u] += fyVal;
+        fx[v] -= fxVal;
+        fy[v] -= fyVal;
       }
 
-      // C. 向心力 (Gravitation toward Center)
-      for (final id in idList) {
-        final p = positions[id]!;
-        final toCenter = center - p;
-        forces[id] = forces[id]! + toCenter * centerGravity;
-      }
-
-      // D. 位移应用与温度退火约束
-      for (final id in idList) {
-        final f = forces[id]!;
-        final fMag = f.distance;
-        if (fMag > 0.001) {
-          final step = min(fMag, temperature);
-          final displacement = (f / fMag) * step;
-          positions[id] = positions[id]! + displacement;
+      // C & D. 向心力 + 位移应用与温度退火约束
+      for (int i = 0; i < n; i++) {
+        final totalFx = fx[i] + (centerX - px[i]) * centerGravity;
+        final totalFy = fy[i] + (centerY - py[i]) * centerGravity;
+        final fMagSq = totalFx * totalFx + totalFy * totalFy;
+        if (fMagSq > 1e-6) {
+          final fMag = sqrt(fMagSq);
+          final step = fMag < temperature ? fMag : temperature;
+          final invMag = step / fMag;
+          px[i] += totalFx * invMag;
+          py[i] += totalFy * invMag;
         }
       }
 
       temperature *= coolingFactor;
     }
 
-    return positions;
+    final result = <String, Offset>{};
+    for (int i = 0; i < n; i++) {
+      result[idList[i]] = Offset(px[i], py[i]);
+    }
+    return result;
+  }
+
+  static int _nextPowerOfTwo(int value) {
+    int power = 1;
+    while (power < value) {
+      power <<= 1;
+    }
+    return power;
+  }
+
+  static int _hashCell(int cx, int cy, int bucketMask) {
+    return ((cx * 73856093) ^ (cy * 19349663)) & bucketMask;
+  }
+
+  static void _accumulateCellRepulsion(
+    int i,
+    double x1,
+    double y1,
+    int targetCellX,
+    int targetCellY,
+    int bucketMask,
+    Int32List head,
+    Int32List next,
+    Int32List cellX,
+    Int32List cellY,
+    Float64List px,
+    Float64List py,
+    Float64List fx,
+    Float64List fy,
+    double kRepulsion,
+    double maxRepulsionDistSq,
+  ) {
+    int j = head[_hashCell(targetCellX, targetCellY, bucketMask)];
+    while (j != -1) {
+      if (cellX[j] == targetCellX && cellY[j] == targetCellY) {
+        _accumulateRepulsion(
+          i,
+          j,
+          x1,
+          y1,
+          px[j],
+          py[j],
+          fx,
+          fy,
+          kRepulsion,
+          maxRepulsionDistSq,
+        );
+      }
+      j = next[j];
+    }
+  }
+
+  static void _accumulateRepulsion(
+    int i,
+    int j,
+    double x1,
+    double y1,
+    double x2,
+    double y2,
+    Float64List fx,
+    Float64List fy,
+    double kRepulsion,
+    double maxRepulsionDistSq,
+  ) {
+    double dx = x1 - x2;
+    double dy = y1 - y2;
+    double distSq = dx * dx + dy * dy;
+    if (distSq > maxRepulsionDistSq) return;
+
+    if (distSq < 1.0) {
+      if (i < j) {
+        dx = 1.0 + (i % 3);
+        dy = 1.0 + (j % 3);
+      } else {
+        dx = -(1.0 + (j % 3));
+        dy = -(1.0 + (i % 3));
+      }
+      distSq = dx * dx + dy * dy;
+    }
+
+    final dist = sqrt(distSq);
+    final factor = kRepulsion / (distSq * dist);
+    final fxVal = dx * factor;
+    final fyVal = dy * factor;
+    fx[i] += fxVal;
+    fy[i] += fyVal;
+    fx[j] -= fxVal;
+    fy[j] -= fyVal;
   }
 
   /// 3. 单同心圆环形排布 (Radial Layout)

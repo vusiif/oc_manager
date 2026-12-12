@@ -1,4 +1,5 @@
 import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
@@ -145,6 +146,54 @@ class RelationStyleHelper {
     );
   }
 
+  static final Paint _arrowFillPaint = Paint()
+    ..style = PaintingStyle.fill
+    ..isAntiAlias = true;
+
+  static final Paint _glowOuterPaint = Paint()
+    ..strokeWidth = 10.5
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..isAntiAlias = true
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
+
+  static final Paint _glowInnerPaint = Paint()
+    ..strokeWidth = 5.2
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..isAntiAlias = true;
+
+  static final Paint _badgeShadowSelectedPaint = Paint()
+    ..style = PaintingStyle.fill
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0);
+
+  static final Paint _badgeShadowPlainPaint = Paint()
+    ..style = PaintingStyle.fill;
+
+  static final Paint _badgeBgPaint = Paint()..style = PaintingStyle.fill;
+
+  static final Paint _badgeBorderPaint = Paint()..style = PaintingStyle.stroke;
+
+  /// Resolves the badge label text color for the given relation state.
+  static Color resolveBadgeTextColor({
+    required Color color,
+    bool isSelected = false,
+    bool isDark = false,
+    bool isDimmed = false,
+  }) {
+    final alphaMultiplier = isDimmed ? 0.25 : 1.0;
+    return (isSelected
+            ? (color.computeLuminance() > 0.42
+                  ? const Color(0xFF0F172A)
+                  : Colors.white)
+            : (isDark
+                  ? Colors.white.withValues(alpha: 0.95)
+                  : const Color(0xFF0F172A)))
+        .withValues(alpha: alphaMultiplier);
+  }
+
   /// Draws a modern filled arrowhead with an aerodynamic dart notch.
   static void drawFilledArrow(
     Canvas canvas, {
@@ -181,16 +230,263 @@ class RelationStyleHelper {
       ..lineTo(right.dx, right.dy)
       ..close();
 
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.fill
-        ..isAntiAlias = true,
-    );
+    _arrowFillPaint.color = color;
+    canvas.drawPath(path, _arrowFillPaint);
   }
 
-  /// Draws a dashed path using PathMetrics.
+  /// Appends dashed segments along a polyline (optionally corner-rounded) into
+  /// [outPath] without calling [Path.computeMetrics].
+  static void addDashedPolyline(
+    Path outPath,
+    List<Offset> points, {
+    double radius = 0.0,
+    double dashLength = 7.0,
+    double dashSpace = 4.5,
+  }) {
+    if (points.length < 2 || dashLength <= 0.0) return;
+
+    var drawing = true;
+    var remaining = dashLength;
+    var needsMoveTo = true;
+
+    void walkSegment(double ax, double ay, double bx, double by) {
+      final dx = bx - ax;
+      final dy = by - ay;
+      final segLen = sqrt(dx * dx + dy * dy);
+      if (segLen <= 1e-6) return;
+      if (dashSpace <= 0.0) {
+        if (needsMoveTo) {
+          outPath.moveTo(ax, ay);
+          needsMoveTo = false;
+        }
+        outPath.lineTo(bx, by);
+        return;
+      }
+
+      final invLen = 1.0 / segLen;
+      final ux = dx * invLen;
+      final uy = dy * invLen;
+      var traveled = 0.0;
+      while (traveled < segLen) {
+        final step = min(remaining, segLen - traveled);
+        if (drawing) {
+          if (needsMoveTo) {
+            outPath.moveTo(ax + ux * traveled, ay + uy * traveled);
+            needsMoveTo = false;
+          }
+          final nextTraveled = traveled + step;
+          outPath.lineTo(ax + ux * nextTraveled, ay + uy * nextTraveled);
+        }
+        traveled += step;
+        remaining -= step;
+        if (remaining <= 1e-6) {
+          drawing = !drawing;
+          remaining = drawing ? dashLength : dashSpace;
+          if (drawing) {
+            needsMoveTo = true;
+          }
+        }
+      }
+    }
+
+    if (points.length == 2 || radius <= 0.0) {
+      for (int i = 1; i < points.length; i++) {
+        final a = points[i - 1];
+        final b = points[i];
+        walkSegment(a.dx, a.dy, b.dx, b.dy);
+      }
+      return;
+    }
+
+    var cursor = points.first;
+    for (int i = 1; i < points.length - 1; i++) {
+      final prev = points[i - 1];
+      final curr = points[i];
+      final next = points[i + 1];
+      final d1 = (curr - prev).distance;
+      final d2 = (next - curr).distance;
+      if (d1 < 1e-3 || d2 < 1e-3) {
+        walkSegment(cursor.dx, cursor.dy, curr.dx, curr.dy);
+        cursor = curr;
+        continue;
+      }
+      final r = min(radius, min(d1, d2) / 2.0);
+      final u1 = (curr - prev) / d1;
+      final u2 = (next - curr) / d2;
+      final pBefore = curr - u1 * r;
+      final pAfter = curr + u2 * r;
+      walkSegment(cursor.dx, cursor.dy, pBefore.dx, pBefore.dy);
+
+      // Flatten small rounded corner quadratic arc into 4 linear chords.
+      const cornerSteps = 4;
+      var px = pBefore.dx;
+      var py = pBefore.dy;
+      for (int s = 1; s <= cornerSteps; s++) {
+        final t = s / cornerSteps;
+        final mt = 1.0 - t;
+        final qx = s == cornerSteps
+            ? pAfter.dx
+            : mt * mt * pBefore.dx + 2.0 * mt * t * curr.dx + t * t * pAfter.dx;
+        final qy = s == cornerSteps
+            ? pAfter.dy
+            : mt * mt * pBefore.dy + 2.0 * mt * t * curr.dy + t * t * pAfter.dy;
+        walkSegment(px, py, qx, qy);
+        px = qx;
+        py = qy;
+      }
+      cursor = pAfter;
+    }
+    final last = points.last;
+    walkSegment(cursor.dx, cursor.dy, last.dx, last.dy);
+  }
+
+  /// Draws a dashed polyline in a single [Canvas.drawPath] call without
+  /// invoking [Path.computeMetrics].
+  static void drawDashedPolyline(
+    Canvas canvas,
+    List<Offset> points,
+    Paint paint, {
+    double radius = 0.0,
+    double dashLength = 7.0,
+    double dashSpace = 4.5,
+  }) {
+    if (points.length < 2 || dashLength <= 0.0) return;
+    final dashedPath = Path();
+    addDashedPolyline(
+      dashedPath,
+      points,
+      radius: radius,
+      dashLength: dashLength,
+      dashSpace: dashSpace,
+    );
+    canvas.drawPath(dashedPath, paint);
+  }
+
+  /// Appends dashed segments along a quadratic Bezier curve into [outPath]
+  /// without calling [Path.computeMetrics].
+  static void addDashedQuadratic(
+    Path outPath,
+    Offset start,
+    Offset control,
+    Offset end, {
+    double dashLength = 7.0,
+    double dashSpace = 4.5,
+  }) {
+    if (dashLength <= 0.0) return;
+
+    final midX = (start.dx + end.dx) * 0.5;
+    final midY = (start.dy + end.dy) * 0.5;
+    final devX = control.dx - midX;
+    final devY = control.dy - midY;
+    final devSq = devX * devX + devY * devY;
+
+    final int steps;
+    if (devSq < 0.25) {
+      steps = 1;
+    } else {
+      final approxLen = (control - start).distance + (end - control).distance;
+      if (approxLen <= 1e-4) return;
+      final dev = sqrt(devSq);
+      steps = max(
+        6,
+        min(48, max((approxLen / 20.0).ceil(), (sqrt(dev * 2.0)).ceil() * 2)),
+      );
+    }
+
+    var drawing = true;
+    var remaining = dashLength;
+    var needsMoveTo = true;
+
+    var prevX = start.dx;
+    var prevY = start.dy;
+    for (int i = 1; i <= steps; i++) {
+      final double currX;
+      final double currY;
+      if (i == steps) {
+        currX = end.dx;
+        currY = end.dy;
+      } else {
+        final t = i / steps;
+        final mt = 1.0 - t;
+        final mt2 = mt * mt;
+        final twoMtT = 2.0 * mt * t;
+        final t2 = t * t;
+        currX = mt2 * start.dx + twoMtT * control.dx + t2 * end.dx;
+        currY = mt2 * start.dy + twoMtT * control.dy + t2 * end.dy;
+      }
+
+      final dx = currX - prevX;
+      final dy = currY - prevY;
+      final segLen = sqrt(dx * dx + dy * dy);
+      if (segLen > 1e-6) {
+        if (dashSpace <= 0.0) {
+          if (needsMoveTo) {
+            outPath.moveTo(prevX, prevY);
+            needsMoveTo = false;
+          }
+          outPath.lineTo(currX, currY);
+        } else {
+          final invLen = 1.0 / segLen;
+          final ux = dx * invLen;
+          final uy = dy * invLen;
+          var traveled = 0.0;
+          while (traveled < segLen) {
+            final step = min(remaining, segLen - traveled);
+            if (drawing) {
+              if (needsMoveTo) {
+                outPath.moveTo(prevX + ux * traveled, prevY + uy * traveled);
+                needsMoveTo = false;
+              }
+              final nextTraveled = traveled + step;
+              outPath.lineTo(
+                prevX + ux * nextTraveled,
+                prevY + uy * nextTraveled,
+              );
+            }
+            traveled += step;
+            remaining -= step;
+            if (remaining <= 1e-6) {
+              drawing = !drawing;
+              remaining = drawing ? dashLength : dashSpace;
+              if (drawing) {
+                needsMoveTo = true;
+              }
+            }
+          }
+        }
+      }
+
+      prevX = currX;
+      prevY = currY;
+    }
+  }
+
+  /// Draws a dashed quadratic Bezier curve in a single [Canvas.drawPath] call
+  /// without invoking [Path.computeMetrics].
+  static void drawDashedQuadratic(
+    Canvas canvas,
+    Offset start,
+    Offset control,
+    Offset end,
+    Paint paint, {
+    double dashLength = 7.0,
+    double dashSpace = 4.5,
+  }) {
+    if (dashLength <= 0.0) return;
+    final dashedPath = Path();
+    addDashedQuadratic(
+      dashedPath,
+      start,
+      control,
+      end,
+      dashLength: dashLength,
+      dashSpace: dashSpace,
+    );
+    canvas.drawPath(dashedPath, paint);
+  }
+
+  /// Draws a dashed path using PathMetrics, batching extracted segments into a
+  /// single [Canvas.drawPath] call.
   static void drawDashedPath(
     Canvas canvas,
     Path path,
@@ -198,14 +494,27 @@ class RelationStyleHelper {
     double dashLength = 7.0,
     double dashSpace = 4.5,
   }) {
+    if (dashLength <= 0.0) return;
+    if (dashSpace <= 0.0) {
+      canvas.drawPath(path, paint);
+      return;
+    }
+    final dashedPath = Path();
+    var hasSegments = false;
     for (final metric in path.computeMetrics()) {
       double distance = 0.0;
       while (distance < metric.length) {
         final len = min(dashLength, metric.length - distance);
-        final extractPath = metric.extractPath(distance, distance + len);
-        canvas.drawPath(extractPath, paint);
+        dashedPath.addPath(
+          metric.extractPath(distance, distance + len),
+          Offset.zero,
+        );
+        hasSegments = true;
         distance += dashLength + dashSpace;
       }
+    }
+    if (hasSegments) {
+      canvas.drawPath(dashedPath, paint);
     }
   }
 
@@ -217,34 +526,21 @@ class RelationStyleHelper {
     bool isDark = true,
   }) {
     // Outer soft semantic glow
-    final outerHalo = Paint()
-      ..color = color.withValues(alpha: isDark ? 0.34 : 0.22)
-      ..strokeWidth = 10.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..isAntiAlias = true
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
-    canvas.drawPath(path, outerHalo);
+    _glowOuterPaint.color = color.withValues(alpha: isDark ? 0.34 : 0.22);
+    canvas.drawPath(path, _glowOuterPaint);
 
     // Inner crisp contrast casing so overlapping edges never swallow selection
-    final innerCasing = Paint()
-      ..color = isDark
-          ? Colors.white.withValues(alpha: 0.45)
-          : Colors.white.withValues(alpha: 0.88)
-      ..strokeWidth = 5.2
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..isAntiAlias = true;
-    canvas.drawPath(path, innerCasing);
+    _glowInnerPaint.color = isDark
+        ? Colors.white.withValues(alpha: 0.45)
+        : Colors.white.withValues(alpha: 0.88);
+    canvas.drawPath(path, _glowInnerPaint);
   }
 
-  /// Draws an elegant pill badge for the relation label.
-  static void drawRelationBadge(
+  /// Draws an elegant pill badge using a pre-laid-out cached [TextPainter] with
+  /// zero per-frame text relayout.
+  static void drawCachedRelationBadge(
     Canvas canvas,
-    TextPainter tp,
-    String text,
+    TextPainter preLaidOutPainter,
     Offset center, {
     required Color color,
     bool isSelected = false,
@@ -256,17 +552,82 @@ class RelationStyleHelper {
         !isSelected) {
       return;
     }
+    _paintBadgeChromeAndText(
+      canvas,
+      preLaidOutPainter,
+      center,
+      color: color,
+      isSelected: isSelected,
+      isDark: isDark,
+      isDimmed: isDimmed,
+    );
+  }
 
+  /// Draws an elegant pill badge for the relation label.
+  ///
+  /// When [preLaidOutPainter] is supplied, it is painted directly without
+  /// mutating or re-laying out [tp].
+  static void drawRelationBadge(
+    Canvas canvas,
+    TextPainter tp,
+    String text,
+    Offset center, {
+    required Color color,
+    bool isSelected = false,
+    bool isDark = false,
+    bool isDimmed = false,
+    double scale = 1.0,
+    TextPainter? preLaidOutPainter,
+  }) {
+    if (GraphViewportCulling.getLodLevel(scale) != GraphLodLevel.full &&
+        !isSelected) {
+      return;
+    }
+
+    final TextPainter activePainter;
+    if (preLaidOutPainter != null) {
+      activePainter = preLaidOutPainter;
+    } else {
+      final textColor = resolveBadgeTextColor(
+        color: color,
+        isSelected: isSelected,
+        isDark: isDark,
+        isDimmed: isDimmed,
+      );
+      tp.text = TextSpan(
+        text: text,
+        style: AppFonts.textStyle(
+          color: textColor,
+          fontSize: 11,
+          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+          letterSpacing: 0.3,
+        ),
+      );
+      tp.layout();
+      activePainter = tp;
+    }
+
+    _paintBadgeChromeAndText(
+      canvas,
+      activePainter,
+      center,
+      color: color,
+      isSelected: isSelected,
+      isDark: isDark,
+      isDimmed: isDimmed,
+    );
+  }
+
+  static void _paintBadgeChromeAndText(
+    Canvas canvas,
+    TextPainter tp,
+    Offset center, {
+    required Color color,
+    required bool isSelected,
+    required bool isDark,
+    required bool isDimmed,
+  }) {
     final alphaMultiplier = isDimmed ? 0.25 : 1.0;
-    final textColor =
-        (isSelected
-                ? (color.computeLuminance() > 0.42
-                      ? const Color(0xFF0F172A)
-                      : Colors.white)
-                : (isDark
-                      ? Colors.white.withValues(alpha: 0.95)
-                      : const Color(0xFF0F172A)))
-            .withValues(alpha: alphaMultiplier);
 
     final bgBase = isDark
         ? const Color(0xFF0F172A).withValues(alpha: 0.92)
@@ -288,17 +649,6 @@ class RelationStyleHelper {
                 : color.withValues(alpha: isDark ? 0.55 : 0.45))
             .withValues(alpha: alphaMultiplier);
 
-    tp.text = TextSpan(
-      text: text,
-      style: AppFonts.textStyle(
-        color: textColor,
-        fontSize: 11,
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-        letterSpacing: 0.3,
-      ),
-    );
-    tp.layout();
-
     final rect = Rect.fromCenter(
       center: center,
       width: tp.width + 16,
@@ -306,35 +656,35 @@ class RelationStyleHelper {
     );
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(12));
 
-    // Badge shadow
+    // Badge shadow: Gaussian blur ONLY for selected badges; crisp offset fill
+    // without MaskFilter.blur for normal unselected badges.
     if (!isDimmed) {
-      final shadowColor = isSelected
-          ? color.withValues(alpha: 0.45)
-          : (isDark
-                ? Colors.black.withValues(alpha: 0.5)
-                : color.withValues(alpha: 0.15));
-      final shadowPaint = Paint()
-        ..color = shadowColor
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.0);
-      canvas.drawRRect(rrect.shift(const Offset(0, 1.2)), shadowPaint);
+      if (isSelected) {
+        _badgeShadowSelectedPaint.color = color.withValues(alpha: 0.45);
+        canvas.drawRRect(
+          rrect.shift(const Offset(0, 1.2)),
+          _badgeShadowSelectedPaint,
+        );
+      } else {
+        _badgeShadowPlainPaint.color = isDark
+            ? Colors.black.withValues(alpha: 0.32)
+            : color.withValues(alpha: 0.14);
+        canvas.drawRRect(
+          rrect.shift(const Offset(0, 1.2)),
+          _badgeShadowPlainPaint,
+        );
+      }
     }
 
     // Badge background
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..color = bgColor
-        ..style = PaintingStyle.fill,
-    );
+    _badgeBgPaint.color = bgColor;
+    canvas.drawRRect(rrect, _badgeBgPaint);
 
     // Badge border
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..color = borderColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 1.8 : 1.0,
-    );
+    _badgeBorderPaint
+      ..color = borderColor
+      ..strokeWidth = isSelected ? 1.8 : 1.0;
+    canvas.drawRRect(rrect, _badgeBorderPaint);
 
     // Label text
     tp.paint(

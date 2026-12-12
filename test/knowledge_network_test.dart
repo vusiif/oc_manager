@@ -413,6 +413,83 @@ void main() {
         }
       }
     });
+
+    test(
+      'Force layout on 1000 nodes / 2500 edges produces finite, distinct, well-distributed coordinates',
+      () {
+        const nodeCount = 1000;
+        const edgeCount = 2500;
+        final nodes = List<NetworkNode>.generate(
+          nodeCount,
+          (i) => NetworkNode(
+            id: 'n_$i',
+            rawId: i,
+            type: NetworkNodeType.values[i % NetworkNodeType.values.length],
+            label: '节点_$i',
+          ),
+        );
+        final edges = <NetworkEdge>[
+          for (int i = 0; i < edgeCount; i++)
+            NetworkEdge(
+              id: 'e_$i',
+              fromId: 'n_${i % nodeCount}',
+              toId: 'n_${(i * 13 + 1) % nodeCount}',
+              label: '关联_${i % 10}',
+              type: NetworkEdgeType.values[i % NetworkEdgeType.values.length],
+            ),
+          // Self-loop and dangling edge should be ignored safely
+          const NetworkEdge(
+            id: 'e_self',
+            fromId: 'n_0',
+            toId: 'n_0',
+            label: '自环',
+            type: NetworkEdgeType.social,
+          ),
+          const NetworkEdge(
+            id: 'e_dangling',
+            fromId: 'n_0',
+            toId: 'missing_node',
+            label: '悬空',
+            type: NetworkEdgeType.social,
+          ),
+        ];
+
+        final posMap = KnowledgeNetworkLayoutEngine.computeLayout(
+          mode: NetworkLayoutMode.force,
+          nodes: nodes,
+          edges: edges,
+        );
+
+        expect(posMap.length, nodeCount);
+
+        double minX = double.infinity;
+        double maxX = double.negativeInfinity;
+        double minY = double.infinity;
+        double maxY = double.negativeInfinity;
+        final distinctKeys = <String>{};
+
+        for (final node in nodes) {
+          final pos = posMap[node.id];
+          expect(pos, isNotNull);
+          expect(pos!.dx.isFinite, isTrue);
+          expect(pos.dy.isFinite, isTrue);
+          expect(pos.dx.isNaN, isFalse);
+          expect(pos.dy.isNaN, isFalse);
+
+          if (pos.dx < minX) minX = pos.dx;
+          if (pos.dx > maxX) maxX = pos.dx;
+          if (pos.dy < minY) minY = pos.dy;
+          if (pos.dy > maxY) maxY = pos.dy;
+          distinctKeys.add(
+            '${pos.dx.toStringAsFixed(2)},${pos.dy.toStringAsFixed(2)}',
+          );
+        }
+
+        expect(distinctKeys.length, nodeCount);
+        expect(maxX - minX, greaterThan(1000.0));
+        expect(maxY - minY, greaterThan(1000.0));
+      },
+    );
   });
 
   group('Knowledge Network Painter Tests (LORE-007)', () {
@@ -473,7 +550,160 @@ void main() {
       culledPainter.paint(canvas2, const Size(1000, 1000));
       final picture2 = recorder2.endRecording();
       expect(picture2, isNotNull);
+      picture.dispose();
+      picture2.dispose();
     });
+
+    test(
+      'KnowledgeNetworkTextCache enforces O(1) LRU eviction and disposal',
+      () {
+        final cache = KnowledgeNetworkTextCache(maxEntries: 2);
+        expect(cache.length, 0);
+        expect(cache.isDisposed, isFalse);
+
+        final tpA1 = cache.obtainEdgeLabelPainter(
+          text: '同盟',
+          isDark: false,
+          isHighlighted: false,
+        );
+        final tpB1 = cache.obtainEdgeLabelPainter(
+          text: '宿敌',
+          isDark: false,
+          isHighlighted: false,
+        );
+        expect(cache.length, 2);
+
+        // Hit on '同盟' returns identical TextPainter and promotes it to MRU
+        final tpA2 = cache.obtainEdgeLabelPainter(
+          text: '同盟',
+          isDark: false,
+          isHighlighted: false,
+        );
+        expect(identical(tpA1, tpA2), isTrue);
+        expect(cache.length, 2);
+
+        // Inserting a third entry evicts LRU ('宿敌') while keeping '同盟'
+        final tpC1 = cache.obtainEdgeLabelPainter(
+          text: '师徒',
+          isDark: true,
+          isHighlighted: true,
+        );
+        expect(cache.length, 2);
+        expect(tpC1.width, greaterThan(0));
+
+        final tpA3 = cache.obtainEdgeLabelPainter(
+          text: '同盟',
+          isDark: false,
+          isHighlighted: false,
+        );
+        expect(identical(tpA1, tpA3), isTrue);
+
+        // Re-requesting evicted entry creates a fresh TextPainter instance
+        final tpB2 = cache.obtainEdgeLabelPainter(
+          text: '宿敌',
+          isDark: false,
+          isHighlighted: false,
+        );
+        expect(identical(tpB1, tpB2), isFalse);
+        expect(cache.length, 2);
+
+        // Deterministic, idempotent disposal
+        cache.dispose();
+        expect(cache.isDisposed, isTrue);
+        expect(cache.length, 0);
+        expect(() => cache.dispose(), returnsNormally);
+        expect(
+          () => cache.obtainEdgeLabelPainter(
+            text: '同盟',
+            isDark: false,
+            isHighlighted: false,
+          ),
+          throwsStateError,
+        );
+      },
+    );
+
+    test(
+      'KnowledgeNetworkPainter uses injected textCache and handles overview/hierarchy/arrows',
+      () {
+        final nodes = {
+          'n_1': NetworkNode(
+            id: 'n_1',
+            rawId: 1,
+            type: NetworkNodeType.location,
+            label: '王城',
+          ),
+          'n_2': NetworkNode(
+            id: 'n_2',
+            rawId: 2,
+            type: NetworkNodeType.location,
+            label: '议事厅',
+          ),
+          'n_3': NetworkNode(
+            id: 'n_3',
+            rawId: 3,
+            type: NetworkNodeType.character,
+            label: '骑士',
+          ),
+        };
+        final edges = const [
+          NetworkEdge(
+            id: 'e_hier',
+            fromId: 'n_1',
+            toId: 'n_2',
+            label: '下辖',
+            type: NetworkEdgeType.hierarchy,
+            isBidirectional: false,
+          ),
+          NetworkEdge(
+            id: 'e_mem',
+            fromId: 'n_3',
+            toId: 'n_1',
+            label: '驻守',
+            type: NetworkEdgeType.residence,
+            isBidirectional: false,
+          ),
+        ];
+        final positions = const {
+          'n_1': Offset(100, 100),
+          'n_2': Offset(420, 260),
+          'n_3': Offset(260, 420),
+        };
+
+        final textCache = KnowledgeNetworkTextCache(maxEntries: 16);
+        try {
+          // Overview scale (< 0.45): omits labels, draws hierarchy as solid line, skips non-highlighted arrows
+          final overviewPainter = KnowledgeNetworkPainter(
+            edges: edges,
+            positions: positions,
+            nodes: nodes,
+            scale: 0.25,
+            focusedNodeId: 'n_1',
+            textCache: textCache,
+          );
+          final recOverview = PictureRecorder();
+          overviewPainter.paint(Canvas(recOverview), const Size(800, 600));
+          recOverview.endRecording().dispose();
+          expect(textCache.length, 0);
+
+          // Normal scale (>= 0.45): populates injected textCache and batches dashed path
+          final normalPainter = KnowledgeNetworkPainter(
+            edges: edges,
+            positions: positions,
+            nodes: nodes,
+            scale: 1.0,
+            visibleRect: const Rect.fromLTWH(0, 0, 600, 600),
+            textCache: textCache,
+          );
+          final recNormal = PictureRecorder();
+          normalPainter.paint(Canvas(recNormal), const Size(800, 600));
+          recNormal.endRecording().dispose();
+          expect(textCache.length, 2);
+        } finally {
+          textCache.dispose();
+        }
+      },
+    );
   });
 
   group('Knowledge Network Full Graph Provider Tests (LORE-007)', () {

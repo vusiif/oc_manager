@@ -9,6 +9,7 @@ import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
 import '../geometry/scene_geometry.dart';
 import '../geometry/scene_geometry_builder.dart';
+import 'relation_style_helper.dart';
 
 /// Manages reusable [TextPainter] instances with O(1) LRU eviction and
 /// deterministic native paragraph disposal.
@@ -16,7 +17,10 @@ class PainterTextCache {
   static const int defaultMaxEntries = 512;
 
   final int maxEntries;
+  final int maxBadgeEntries;
   final LinkedHashMap<String, TextPainter> _labelCache =
+      LinkedHashMap<String, TextPainter>();
+  final LinkedHashMap<String, TextPainter> _badgeCache =
       LinkedHashMap<String, TextPainter>();
   final TextPainter badgePainter = TextPainter(
     textDirection: TextDirection.ltr,
@@ -27,10 +31,13 @@ class PainterTextCache {
 
   bool _isDisposed = false;
 
-  PainterTextCache({this.maxEntries = defaultMaxEntries})
-    : assert(maxEntries > 0);
+  PainterTextCache({this.maxEntries = defaultMaxEntries, int? maxBadgeEntries})
+    : maxBadgeEntries = maxBadgeEntries ?? maxEntries,
+      assert(maxEntries > 0),
+      assert((maxBadgeEntries ?? maxEntries) > 0);
 
   int get labelCacheLength => _labelCache.length;
+  int get badgeCacheLength => _badgeCache.length;
   bool get isDisposed => _isDisposed;
 
   /// Returns a laid-out [TextPainter] for a node label, promoting hits to the
@@ -81,6 +88,53 @@ class PainterTextCache {
     return tp;
   }
 
+  /// Returns a laid-out [TextPainter] for a relation badge, promoting hits to
+  /// the MRU tail and evicting + disposing only the single LRU entry at
+  /// capacity.
+  TextPainter obtainBadgePainter({
+    required String text,
+    required Color color,
+    bool isSelected = false,
+    bool isDark = false,
+    bool isDimmed = false,
+  }) {
+    final textColor = RelationStyleHelper.resolveBadgeTextColor(
+      color: color,
+      isSelected: isSelected,
+      isDark: isDark,
+      isDimmed: isDimmed,
+    );
+    final key =
+        '${isSelected ? 1 : 0}|${isDark ? 1 : 0}|${isDimmed ? 1 : 0}|${textColor.toARGB32()}|$text';
+    final cached = _badgeCache.remove(key);
+    if (cached != null) {
+      _badgeCache[key] = cached;
+      return cached;
+    }
+
+    while (_badgeCache.length >= maxBadgeEntries) {
+      final oldestKey = _badgeCache.keys.first;
+      final evicted = _badgeCache.remove(oldestKey);
+      evicted?.dispose();
+    }
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: AppFonts.textStyle(
+          color: textColor,
+          fontSize: 11,
+          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+          letterSpacing: 0.3,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    _badgeCache[key] = tp;
+    return tp;
+  }
+
   /// Disposes all cached native paragraph resources. Safe to call multiple times.
   void dispose() {
     if (_isDisposed) return;
@@ -89,6 +143,10 @@ class PainterTextCache {
       tp.dispose();
     }
     _labelCache.clear();
+    for (final tp in _badgeCache.values) {
+      tp.dispose();
+    }
+    _badgeCache.clear();
     badgePainter.dispose();
     initialPainter.dispose();
   }

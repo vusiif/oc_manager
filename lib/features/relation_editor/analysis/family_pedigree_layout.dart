@@ -487,41 +487,81 @@ class FamilyPedigreeLayoutEngine {
   }) {
     if (sortedGenKeys.length < 2) return;
 
-    List<int> flattenRow(int g) => [
-      for (final u in rowClusters[g] ?? const <List<int>>[]) ...u,
-    ];
-
-    int countRowCrossings(int rIdx) {
-      final g = sortedGenKeys[rIdx];
-      final cur = flattenRow(g);
-      int total = 0;
-
-      if (rIdx > 0) {
-        final prevG = sortedGenKeys[rIdx - 1];
-        final prev = flattenRow(prevG);
-        final adj = <int, Set<int>>{
-          for (final u in prev)
-            u: {
-              ...(dagChildrenOf[u] ?? const <int>{}),
-              ...(crossGenPartnersOf[u] ?? const <int>{}),
-            },
-        };
-        total += _countAdjacentRowCrossings(prev, cur, adj);
+    // Precompute reverse upper-neighbor map for cross-generation partners so
+    // upper-row adjacency lookups do not rescan the full previous row per swap.
+    final reverseCrossGenOf = <int, Set<int>>{};
+    for (final entry in crossGenPartnersOf.entries) {
+      for (final target in entry.value) {
+        reverseCrossGenOf.putIfAbsent(target, () => <int>{}).add(entry.key);
       }
+    }
 
-      if (rIdx + 1 < sortedGenKeys.length) {
-        final nextG = sortedGenKeys[rIdx + 1];
-        final next = flattenRow(nextG);
-        final adj = <int, Set<int>>{
-          for (final u in cur)
-            u: {
-              ...(dagChildrenOf[u] ?? const <int>{}),
-              ...(crossGenPartnersOf[u] ?? const <int>{}),
-            },
-        };
-        total += _countAdjacentRowCrossings(cur, next, adj);
+    Map<int, int> buildRowIndex(int g) {
+      final map = <int, int>{};
+      int idx = 0;
+      for (final unit in rowClusters[g] ?? const <List<int>>[]) {
+        for (final id in unit) {
+          map[id] = idx++;
+        }
       }
-      return total;
+      return map;
+    }
+
+    List<int> collectUpperIndices(List<int> unit, Map<int, int> prevIdx) {
+      final result = <int>[];
+      for (final id in unit) {
+        final seen = <int>{};
+        for (final p in dagParentsOf[id] ?? const <int>{}) {
+          final pi = prevIdx[p];
+          if (pi != null && seen.add(p)) {
+            result.add(pi);
+          }
+        }
+        for (final p in reverseCrossGenOf[id] ?? const <int>{}) {
+          final pi = prevIdx[p];
+          if (pi != null && seen.add(p)) {
+            result.add(pi);
+          }
+        }
+      }
+      return result;
+    }
+
+    List<int> collectLowerIndices(List<int> unit, Map<int, int> nextIdx) {
+      final result = <int>[];
+      for (final id in unit) {
+        final seen = <int>{};
+        for (final c in dagChildrenOf[id] ?? const <int>{}) {
+          final ci = nextIdx[c];
+          if (ci != null && seen.add(c)) {
+            result.add(ci);
+          }
+        }
+        for (final c in crossGenPartnersOf[id] ?? const <int>{}) {
+          final ci = nextIdx[c];
+          if (ci != null && seen.add(c)) {
+            result.add(ci);
+          }
+        }
+      }
+      return result;
+    }
+
+    ({int ab, int ba}) pairCrossings(List<int> aIdx, List<int> bIdx) {
+      int ab = 0;
+      int ba = 0;
+      for (int i = 0; i < aIdx.length; i++) {
+        final ai = aIdx[i];
+        for (int j = 0; j < bIdx.length; j++) {
+          final bj = bIdx[j];
+          if (ai > bj) {
+            ab++;
+          } else if (ai < bj) {
+            ba++;
+          }
+        }
+      }
+      return (ab: ab, ba: ba);
     }
 
     for (int sweep = 0; sweep < 2; sweep++) {
@@ -531,58 +571,53 @@ class FamilyPedigreeLayoutEngine {
         final list = rowClusters[g]!;
         if (list.length < 2) continue;
 
+        final prevIdx = rIdx > 0
+            ? buildRowIndex(sortedGenKeys[rIdx - 1])
+            : null;
+        final nextIdx = rIdx + 1 < sortedGenKeys.length
+            ? buildRowIndex(sortedGenKeys[rIdx + 1])
+            : null;
+
+        final upperByCluster = prevIdx == null
+            ? null
+            : [for (final unit in list) collectUpperIndices(unit, prevIdx)];
+        final lowerByCluster = nextIdx == null
+            ? null
+            : [for (final unit in list) collectLowerIndices(unit, nextIdx)];
+
         for (int i = 0; i < list.length - 1; i++) {
-          final before = countRowCrossings(rIdx);
-          final a = list[i];
-          final b = list[i + 1];
-          list[i] = b;
-          list[i + 1] = a;
-          final after = countRowCrossings(rIdx);
+          int before = 0;
+          int after = 0;
+          if (upperByCluster != null) {
+            final u = pairCrossings(upperByCluster[i], upperByCluster[i + 1]);
+            before += u.ab;
+            after += u.ba;
+          }
+          if (lowerByCluster != null) {
+            final l = pairCrossings(lowerByCluster[i], lowerByCluster[i + 1]);
+            before += l.ab;
+            after += l.ba;
+          }
           if (after < before) {
+            final tmpCluster = list[i];
+            list[i] = list[i + 1];
+            list[i + 1] = tmpCluster;
+            if (upperByCluster != null) {
+              final tmpUpper = upperByCluster[i];
+              upperByCluster[i] = upperByCluster[i + 1];
+              upperByCluster[i + 1] = tmpUpper;
+            }
+            if (lowerByCluster != null) {
+              final tmpLower = lowerByCluster[i];
+              lowerByCluster[i] = lowerByCluster[i + 1];
+              lowerByCluster[i + 1] = tmpLower;
+            }
             improved = true;
-          } else {
-            list[i] = a;
-            list[i + 1] = b;
           }
         }
       }
       if (!improved) break;
     }
-  }
-
-  static int _countAdjacentRowCrossings(
-    List<int> upperRow,
-    List<int> lowerRow,
-    Map<int, Set<int>> upperToLower,
-  ) {
-    if (upperRow.length < 2 || lowerRow.length < 2) return 0;
-    final upperIdx = <int, int>{
-      for (int i = 0; i < upperRow.length; i++) upperRow[i]: i,
-    };
-    final lowerIdx = <int, int>{
-      for (int i = 0; i < lowerRow.length; i++) lowerRow[i]: i,
-    };
-    final pairs = <({int u, int v})>[];
-    for (final u in upperRow) {
-      final ui = upperIdx[u]!;
-      for (final v in upperToLower[u] ?? const <int>{}) {
-        final vi = lowerIdx[v];
-        if (vi != null) {
-          pairs.add((u: ui, v: vi));
-        }
-      }
-    }
-    int crossings = 0;
-    for (int i = 0; i < pairs.length; i++) {
-      final p1 = pairs[i];
-      for (int j = i + 1; j < pairs.length; j++) {
-        final p2 = pairs[j];
-        if ((p1.u < p2.u && p1.v > p2.v) || (p1.u > p2.u && p1.v < p2.v)) {
-          crossings++;
-        }
-      }
-    }
-    return crossings;
   }
 
   /// Centers high-degree hubs inside multi-spouse clusters (e.g. A - Hub - B)

@@ -8,7 +8,7 @@ class WikiLinkParser {
 
   /// 从一段文本中提取所有被引用的名字（去重并保留出现次序）
   static List<String> extractTargetNames(String text) {
-    if (text.isEmpty) return const [];
+    if (text.isEmpty || !text.contains('[[')) return const [];
     final matches = wikiLinkRegex.allMatches(text);
     final names = <String>{};
     for (final m in matches) {
@@ -23,9 +23,30 @@ class WikiLinkParser {
   /// 检查文本是否引用了指定的角色名
   static bool hasReferenceTo(String text, String targetName) {
     if (text.isEmpty || targetName.isEmpty) return false;
-    final cleanTarget = targetName.trim().toLowerCase();
-    final names = extractTargetNames(text);
-    return names.any((n) => n.trim().toLowerCase() == cleanTarget);
+    final firstOpen = text.indexOf('[[');
+    if (firstOpen < 0) return false;
+    if (text.indexOf(']]', firstOpen + 2) < 0) return false;
+
+    final cleanTarget = targetName.trim();
+    if (cleanTarget.isEmpty) return false;
+
+    final lowerTarget = cleanTarget.toLowerCase();
+    // 对无大小写区分的目标名（如中文/数字），直接做 O(n) 原生子串快速剪枝
+    if (lowerTarget == cleanTarget.toUpperCase() &&
+        !text.contains(cleanTarget)) {
+      return false;
+    }
+
+    for (final match in wikiLinkRegex.allMatches(text)) {
+      final raw = match.group(1);
+      if (raw == null) continue;
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      if (trimmed == cleanTarget || trimmed.toLowerCase() == lowerTarget) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// 提取包含指定角色名引用的上下文摘要句子（前后截取）
@@ -79,6 +100,10 @@ class WikiLinkParser {
           height: 1.6,
           color: theme.colorScheme.onSurface,
         );
+
+    if (!text.contains('[[')) {
+      return [TextSpan(text: text, style: baseStyle)];
+    }
 
     final spans = <InlineSpan>[];
     int lastEnd = 0;

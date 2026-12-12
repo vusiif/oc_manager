@@ -533,5 +533,95 @@ void main() {
         }
       },
     );
+
+    test(
+      'OPT-05: configureDiskDatabasePragmas applies WAL & tuning PRAGMAs cleanly with backup/restore',
+      () async {
+        final tunedDbFile = File(p.join(tempDir.path, 'tuned_pragmas.db'));
+        if (tunedDbFile.existsSync()) tunedDbFile.deleteSync();
+        for (final suffix in ['-wal', '-shm']) {
+          final f = File('${tunedDbFile.path}$suffix');
+          if (f.existsSync()) f.deleteSync();
+        }
+
+        final tunedDb = AppDatabase.forTesting(
+          NativeDatabase(tunedDbFile, setup: configureDiskDatabasePragmas),
+        );
+        try {
+          // Verify all disk performance PRAGMAs are active
+          final journalMode =
+              (await tunedDb.customSelect('PRAGMA journal_mode;').getSingle())
+                  .data
+                  .values
+                  .first
+                  .toString()
+                  .toLowerCase();
+          final synchronous =
+              (await tunedDb.customSelect('PRAGMA synchronous;').getSingle())
+                  .data
+                  .values
+                  .first;
+          final tempStore =
+              (await tunedDb.customSelect('PRAGMA temp_store;').getSingle())
+                  .data
+                  .values
+                  .first;
+          final cacheSize =
+              (await tunedDb.customSelect('PRAGMA cache_size;').getSingle())
+                  .data
+                  .values
+                  .first;
+          final busyTimeout =
+              (await tunedDb.customSelect('PRAGMA busy_timeout;').getSingle())
+                  .data
+                  .values
+                  .first;
+          final foreignKeys =
+              (await tunedDb.customSelect('PRAGMA foreign_keys;').getSingle())
+                  .data
+                  .values
+                  .first;
+
+          expect(journalMode, equals('wal'));
+          expect(synchronous, equals(1)); // NORMAL
+          expect(tempStore, equals(2)); // MEMORY
+          expect(cacheSize, equals(-16384));
+          expect(busyTimeout, equals(5000));
+          expect(foreignKeys, equals(1)); // enabled in migration.beforeOpen
+
+          await tunedDb
+              .into(tunedDb.worlds)
+              .insert(
+                WorldsCompanion.insert(
+                  id: const drift.Value(1),
+                  name: 'PRAGMA调优世界',
+                ),
+              );
+          await tunedDb
+              .into(tunedDb.characters)
+              .insert(
+                CharactersCompanion.insert(
+                  id: const drift.Value(1),
+                  worldId: 1,
+                  name: '测试角色',
+                ),
+              );
+
+          // Verify backupTo (wal_checkpoint + VACUUM INTO) and inspectBackup work seamlessly
+          final snapshotPath = p.join(tempDir.path, 'tuned_snapshot.db');
+          final tunedBackupSvc = ProjectBackupService(tunedDb);
+          await tunedBackupSvc.exportDatabaseSnapshot(snapshotPath);
+
+          final inspection = await tunedBackupSvc.inspectBackup(snapshotPath);
+          expect(inspection.type, equals(BackupType.databaseOnly));
+          expect(inspection.worldCount, equals(1));
+          expect(inspection.characterCount, equals(1));
+          expect(inspection.schemaVersion, equals(tunedDb.schemaVersion));
+          expect(await tunedDb.checkIntegrity(), isTrue);
+        } finally {
+          await tunedDb.close();
+        }
+      },
+    );
   });
 }

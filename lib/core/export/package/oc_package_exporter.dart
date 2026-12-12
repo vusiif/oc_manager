@@ -9,9 +9,30 @@ import '../models/export_bundle.dart';
 
 /// Handles exporting world or characters into a packaged .ocpkg archive.
 class OcPackageExporter {
+  static const int _inClauseChunkSize = 450;
+
   final AppDatabase db;
 
   OcPackageExporter(this.db);
+
+  Future<List<T>> _queryInChunks<T>(
+    Iterable<int> ids,
+    Future<List<T>> Function(List<int> chunk) fetchChunk,
+  ) async {
+    final idList = ids is List<int> ? ids : ids.toList();
+    if (idList.isEmpty) return <T>[];
+    if (idList.length <= _inClauseChunkSize) {
+      return await fetchChunk(idList);
+    }
+    final results = <T>[];
+    for (var i = 0; i < idList.length; i += _inClauseChunkSize) {
+      final end = (i + _inClauseChunkSize < idList.length)
+          ? i + _inClauseChunkSize
+          : idList.length;
+      results.addAll(await fetchChunk(idList.sublist(i, end)));
+    }
+    return results;
+  }
 
   /// Exports an entire world and all its characters/galleries/events into a single .ocpkg archive
   Future<void> exportWorldPackage({
@@ -47,9 +68,12 @@ class OcPackageExporter {
     required String outputPath,
     String? description,
   }) async {
-    final characters = await (db.select(
-      db.characters,
-    )..where((t) => t.id.isIn(characterIds))).get();
+    final uniqueCharacterIds = characterIds.toSet();
+    final characters = await _queryInChunks(
+      uniqueCharacterIds,
+      (chunk) =>
+          (db.select(db.characters)..where((t) => t.id.isIn(chunk))).get(),
+    );
     if (characters.isEmpty) {
       throw Exception('No characters selected for export');
     }
@@ -79,35 +103,64 @@ class OcPackageExporter {
     final archive = Archive();
     final imageService = ImageStorageService.instance;
 
-    // 1. Gather auxiliary data
-    final fields = await (db.select(
-      db.characterFields,
-    )..where((t) => t.characterId.isIn(characterIds))).get();
-    final stats = await (db.select(
-      db.characterStats,
-    )..where((t) => t.characterId.isIn(characterIds))).get();
-    final galleries = await (db.select(
-      db.characterGalleries,
-    )..where((t) => t.characterId.isIn(characterIds))).get();
-    final charGroups = await (db.select(
-      db.characterGroups,
-    )..where((t) => t.characterId.isIn(characterIds))).get();
+    // 1. Gather auxiliary data (chunked to stay safely below SQLite's bind parameter limit)
+    final fields = await _queryInChunks(
+      characterIds,
+      (chunk) => (db.select(
+        db.characterFields,
+      )..where((t) => t.characterId.isIn(chunk))).get(),
+    );
+    final stats = await _queryInChunks(
+      characterIds,
+      (chunk) => (db.select(
+        db.characterStats,
+      )..where((t) => t.characterId.isIn(chunk))).get(),
+    );
+    final galleries = await _queryInChunks(
+      characterIds,
+      (chunk) => (db.select(
+        db.characterGalleries,
+      )..where((t) => t.characterId.isIn(chunk))).get(),
+    );
+    final charGroups = await _queryInChunks(
+      characterIds,
+      (chunk) => (db.select(
+        db.characterGroups,
+      )..where((t) => t.characterId.isIn(chunk))).get(),
+    );
     final groupIds = charGroups.map((cg) => cg.groupId).toSet();
-    final groups = groupIds.isNotEmpty
-        ? await (db.select(db.groups)..where((t) => t.id.isIn(groupIds))).get()
-        : <Group>[];
+    final groups = await _queryInChunks(
+      groupIds,
+      (chunk) => (db.select(db.groups)..where((t) => t.id.isIn(chunk))).get(),
+    );
 
-    final charTags = await (db.select(
-      db.characterTags,
-    )..where((t) => t.characterId.isIn(characterIds))).get();
+    final charTags = await _queryInChunks(
+      characterIds,
+      (chunk) => (db.select(
+        db.characterTags,
+      )..where((t) => t.characterId.isIn(chunk))).get(),
+    );
     final tagIds = charTags.map((ct) => ct.tagId).toSet();
-    final tags = tagIds.isNotEmpty
-        ? await (db.select(db.tags)..where((t) => t.id.isIn(tagIds))).get()
-        : <Tag>[];
+    final tags = await _queryInChunks(
+      tagIds,
+      (chunk) => (db.select(db.tags)..where((t) => t.id.isIn(chunk))).get(),
+    );
 
-    // Relations between exported characters
-    final allRelations = await db.select(db.relations).get();
-    final relations = allRelations
+    // Relations between exported characters (world-scoped or chunked by fromCharacterId)
+    final List<Relation> rawRelations;
+    if (characterIds.isEmpty) {
+      rawRelations = const <Relation>[];
+    } else if (worldId != null) {
+      rawRelations = await db.relationDao.getRelationsByWorld(worldId);
+    } else {
+      rawRelations = await _queryInChunks(
+        characterIds,
+        (chunk) => (db.select(
+          db.relations,
+        )..where((t) => t.fromCharacterId.isIn(chunk))).get(),
+      );
+    }
+    final relations = rawRelations
         .where(
           (r) =>
               characterIds.contains(r.fromCharacterId) &&
@@ -144,16 +197,25 @@ class OcPackageExporter {
       storyWorks = await db.storyDao.getWorksByWorld(worldId);
       if (storyWorks.isNotEmpty) {
         final workIds = storyWorks.map((w) => w.id).toList();
-        storyChapters = await db.storyDao.getChaptersByWorks(workIds);
+        storyChapters = await _queryInChunks(
+          workIds,
+          (chunk) => db.storyDao.getChaptersByWorks(chunk),
+        );
         if (storyChapters.isNotEmpty) {
           final chapterIds = storyChapters.map((c) => c.id).toList();
-          storyScenes = await db.storyDao.getScenesByChapters(chapterIds);
+          storyScenes = await _queryInChunks(
+            chapterIds,
+            (chunk) => db.storyDao.getScenesByChapters(chunk),
+          );
         }
       }
     } else {
-      timelineEvents = await (db.select(
-        db.timelineEvents,
-      )..where((t) => t.characterId.isIn(characterIds))).get();
+      timelineEvents = await _queryInChunks(
+        characterIds,
+        (chunk) => (db.select(
+          db.timelineEvents,
+        )..where((t) => t.characterId.isIn(chunk))).get(),
+      );
     }
 
     // 2. Package media files into media/ folder in zip

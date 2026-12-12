@@ -1076,5 +1076,502 @@ void main() {
         );
       },
     );
+
+    test(
+      'OPT-04: exportWorldPackage and exportCharactersPackage strictly isolate multi-world data',
+      () async {
+        // Seed World 2 with separate characters, relations, events, lore, and stories
+        await db
+            .into(db.worlds)
+            .insert(
+              WorldsCompanion.insert(
+                id: const drift.Value(2),
+                name: '第二世界',
+                description: const drift.Value('隔离测试世界'),
+              ),
+            );
+        await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion.insert(
+                id: const drift.Value(501),
+                worldId: 2,
+                name: '世界2角色A',
+              ),
+            );
+        await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion.insert(
+                id: const drift.Value(502),
+                worldId: 2,
+                name: '世界2角色B',
+              ),
+            );
+        await db
+            .into(db.relations)
+            .insert(
+              RelationsCompanion.insert(
+                fromCharacterId: 501,
+                toCharacterId: 502,
+                relationType: '世界2羁绊',
+              ),
+            );
+        await db
+            .into(db.timelineEvents)
+            .insert(
+              TimelineEventsCompanion.insert(
+                worldId: 2,
+                characterId: const drift.Value(501),
+                year: 'W2-01',
+                title: '世界2事件',
+              ),
+            );
+
+        // 1. World 1 package export must contain only World 1 relations/events
+        final worldPkgPath = '${tempDir.path}/w1_isolated.ocpkg';
+        await service.exportWorldPackage(worldId: 1, outputPath: worldPkgPath);
+        final worldArchive = ZipDecoder().decodeBytes(
+          File(worldPkgPath).readAsBytesSync(),
+        );
+        final worldBundle = OcPackageBundle.fromJson(
+          jsonDecode(
+                utf8.decode(
+                  worldArchive.findFile('data.json')!.content as List<int>,
+                ),
+              )
+              as Map<String, dynamic>,
+        );
+        expect(worldBundle.characters.length, equals(2));
+        expect(worldBundle.relations.length, equals(1));
+        expect(worldBundle.relations.first['relationType'], equals('共生寄宿'));
+        expect(worldBundle.timelineEvents.length, equals(1));
+        expect(worldBundle.timelineEvents.first['title'], equals('荒坂塔潜入行动'));
+
+        // 2. Character package export for [101, 102] must exclude World 2 relations/events
+        final charPkgPath = '${tempDir.path}/chars_isolated.ocpkg';
+        await service.exportCharactersPackage(
+          characterIds: [101, 102],
+          title: '夜之城双人包',
+          outputPath: charPkgPath,
+        );
+        final charArchive = ZipDecoder().decodeBytes(
+          File(charPkgPath).readAsBytesSync(),
+        );
+        final charBundle = OcPackageBundle.fromJson(
+          jsonDecode(
+                utf8.decode(
+                  charArchive.findFile('data.json')!.content as List<int>,
+                ),
+              )
+              as Map<String, dynamic>,
+        );
+        expect(charBundle.characters.length, equals(2));
+        expect(charBundle.relations.length, equals(1));
+        expect(charBundle.relations.first['relationType'], equals('共生寄宿'));
+        expect(charBundle.timelineEvents.length, equals(1));
+        expect(charBundle.timelineEvents.first['title'], equals('荒坂塔潜入行动'));
+      },
+    );
+
+    test(
+      'OPT-04: >1,000-character world and character packages round-trip safely via chunked queries and batched inserts',
+      () async {
+        const totalChars = 1050;
+        const totalRelations = 500;
+        const totalTimeline = 100;
+        const totalScenes = 50;
+        const largeWorldId = 10;
+
+        await db
+            .into(db.worlds)
+            .insert(
+              WorldsCompanion.insert(
+                id: const drift.Value(largeWorldId),
+                name: '超大规模测试世界',
+                description: const drift.Value('验证 >1000 角色分片导出与批量导入'),
+              ),
+            );
+
+        final parentLoreId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: largeWorldId,
+            entityType: 'location',
+            name: '母星联邦',
+          ),
+        );
+        final childLoreId = await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: largeWorldId,
+            parentId: drift.Value(parentLoreId),
+            entityType: 'location',
+            name: '轨道港',
+          ),
+        );
+        await db.loreDao.addEntityRelation(
+          worldId: largeWorldId,
+          fromLoreId: parentLoreId,
+          toLoreId: childLoreId,
+          relationType: '管辖',
+        );
+
+        final canvasId = await db
+            .into(db.graphCanvases)
+            .insert(
+              GraphCanvasesCompanion.insert(
+                worldId: largeWorldId,
+                name: '全景画布',
+                isDefault: const drift.Value(true),
+              ),
+            );
+        final workId = await db
+            .into(db.storyWorks)
+            .insert(
+              StoryWorksCompanion.insert(worldId: largeWorldId, title: '星海编年'),
+            );
+        final chapterId = await db
+            .into(db.storyChapters)
+            .insert(StoryChaptersCompanion.insert(workId: workId, title: '序章'));
+
+        await db.batch((batch) {
+          batch.insertAll(db.groups, [
+            for (var g = 0; g < 5; g++)
+              GroupsCompanion.insert(
+                id: drift.Value(2000 + g),
+                worldId: largeWorldId,
+                name: '分队_$g',
+                sortOrder: drift.Value(g),
+              ),
+          ]);
+          batch.insertAll(db.tags, [
+            for (var t = 0; t < 3; t++)
+              TagsCompanion.insert(
+                id: drift.Value(3000 + t),
+                name: '大世界标签_$t',
+                color: '#3366FF',
+              ),
+          ]);
+          batch.insertAll(db.characters, [
+            for (var i = 0; i < totalChars; i++)
+              CharactersCompanion.insert(
+                id: drift.Value(10000 + i),
+                worldId: largeWorldId,
+                name: '角色_$i',
+              ),
+          ]);
+          batch.insertAll(db.characterFields, [
+            for (var i = 0; i < totalChars; i++)
+              CharacterFieldsCompanion.insert(
+                characterId: 10000 + i,
+                fieldName: '代号',
+                fieldType: 'text',
+                value: drift.Value('CODE_$i'),
+              ),
+          ]);
+          batch.insertAll(db.characterStats, [
+            for (var i = 0; i < totalChars; i++)
+              CharacterStatsCompanion.insert(
+                characterId: 10000 + i,
+                label: '精神',
+                value: drift.Value((i % 100).toDouble()),
+              ),
+          ]);
+          batch.insertAll(db.characterGroups, [
+            for (var i = 0; i < totalChars; i++)
+              CharacterGroupsCompanion.insert(
+                characterId: 10000 + i,
+                groupId: 2000 + (i % 5),
+              ),
+          ]);
+          batch.insertAll(db.characterTags, [
+            for (var i = 0; i < totalChars; i++)
+              CharacterTagsCompanion.insert(
+                characterId: 10000 + i,
+                tagId: 3000 + (i % 3),
+              ),
+          ]);
+          batch.insertAll(db.relations, [
+            for (var i = 0; i < totalRelations; i++)
+              RelationsCompanion.insert(
+                fromCharacterId: 10000 + i,
+                toCharacterId: 10000 + i + 1,
+                relationType: '战友',
+              ),
+          ]);
+          batch.insertAll(db.timelineEvents, [
+            for (var i = 0; i < totalTimeline; i++)
+              TimelineEventsCompanion.insert(
+                worldId: largeWorldId,
+                characterId: drift.Value(10000 + i),
+                year: 'Y$i',
+                title: '事件_$i',
+              ),
+          ]);
+          batch.insertAll(db.loreRelations, [
+            for (var i = 0; i < 40; i++)
+              LoreRelationsCompanion.insert(
+                worldId: largeWorldId,
+                loreId: childLoreId,
+                characterId: 10000 + i,
+                role: const drift.Value('驻守'),
+              ),
+          ]);
+          batch.insertAll(db.graphLayouts, [
+            for (var i = 0; i < totalChars; i++)
+              GraphLayoutsCompanion.insert(
+                worldId: largeWorldId,
+                characterId: 10000 + i,
+                canvasId: drift.Value(canvasId),
+                x: drift.Value(i.toDouble()),
+                y: drift.Value((i * 2).toDouble()),
+              ),
+          ]);
+          batch.insertAll(db.storyScenes, [
+            for (var i = 0; i < totalScenes; i++)
+              StoryScenesCompanion.insert(
+                chapterId: chapterId,
+                title: '场景_$i',
+                povCharacterId: drift.Value(10000 + i),
+                locationId: drift.Value(childLoreId),
+                characterIds: drift.Value('[${10000 + i}, ${10000 + i + 1}]'),
+                sortOrder: drift.Value(i),
+              ),
+          ]);
+        });
+
+        // 1. Export >1,000-character world package
+        final largeWorldPkg = '${tempDir.path}/large_world.ocpkg';
+        await service.exportWorldPackage(
+          worldId: largeWorldId,
+          outputPath: largeWorldPkg,
+        );
+        final worldInspect = await service.inspectPackage(largeWorldPkg);
+        expect(worldInspect.manifest.entityCounts['characters'], equals(1050));
+        expect(worldInspect.manifest.entityCounts['stats'], equals(1050));
+        expect(worldInspect.manifest.entityCounts['relations'], equals(500));
+        expect(
+          worldInspect.manifest.entityCounts['timelineEvents'],
+          equals(100),
+        );
+
+        // 2. Export >1,000-character standalone character package
+        final largeCharsPkg = '${tempDir.path}/large_chars.ocpkg';
+        await service.exportCharactersPackage(
+          characterIds: [for (var i = 0; i < totalChars; i++) 10000 + i],
+          title: '千人角色包',
+          outputPath: largeCharsPkg,
+        );
+        final charsInspect = await service.inspectPackage(largeCharsPkg);
+        expect(charsInspect.manifest.entityCounts['characters'], equals(1050));
+        expect(charsInspect.manifest.entityCounts['relations'], equals(500));
+        expect(
+          charsInspect.manifest.entityCounts['timelineEvents'],
+          equals(100),
+        );
+
+        // 3. Batch-import world package into clean DB and verify full fidelity
+        final targetDb = AppDatabase.forTesting(NativeDatabase.memory());
+        final targetService = OcPackageService(targetDb);
+        try {
+          final importResult = await targetService.importPackage(
+            packagePath: largeWorldPkg,
+            conflictPolicy: ConflictPolicy.renameCopy,
+          );
+          expect(importResult.importedCharacters, equals(totalChars));
+          expect(importResult.importedFields, equals(totalChars));
+          expect(importResult.importedRelations, equals(totalRelations));
+          expect(importResult.importedTimelineEvents, equals(totalTimeline));
+          expect(importResult.importedGroups, equals(5));
+          expect(importResult.importedTags, equals(3));
+          expect(importResult.importedLoreEntities, equals(2));
+          expect(importResult.importedCanvases, equals(1));
+          expect(importResult.importedStoryWorks, equals(1));
+
+          final importedChars = await targetDb
+              .select(targetDb.characters)
+              .get();
+          expect(importedChars.length, equals(totalChars));
+          expect(
+            (await targetDb.select(targetDb.characterFields).get()).length,
+            equals(totalChars),
+          );
+          expect(
+            (await targetDb.select(targetDb.characterStats).get()).length,
+            equals(totalChars),
+          );
+          expect(
+            (await targetDb.select(targetDb.characterGroups).get()).length,
+            equals(totalChars),
+          );
+          expect(
+            (await targetDb.select(targetDb.characterTags).get()).length,
+            equals(totalChars),
+          );
+          expect(
+            (await targetDb.select(targetDb.relations).get()).length,
+            equals(totalRelations),
+          );
+          expect(
+            (await targetDb.select(targetDb.timelineEvents).get()).length,
+            equals(totalTimeline),
+          );
+          expect(
+            (await targetDb.select(targetDb.loreRelations).get()).length,
+            equals(40),
+          );
+          expect(
+            (await targetDb.select(targetDb.loreEntityRelations).get()).length,
+            equals(1),
+          );
+          expect(
+            (await targetDb.select(targetDb.graphLayouts).get()).length,
+            equals(totalChars),
+          );
+
+          final importedLores = await targetDb
+              .select(targetDb.loreEntities)
+              .get();
+          final importedParent = importedLores.firstWhere(
+            (l) => l.name == '母星联邦',
+          );
+          final importedChild = importedLores.firstWhere(
+            (l) => l.name == '轨道港',
+          );
+          expect(importedChild.parentId, equals(importedParent.id));
+
+          final importedScenes = await targetDb
+              .select(targetDb.storyScenes)
+              .get();
+          expect(importedScenes.length, equals(totalScenes));
+          final charIdSet = importedChars.map((c) => c.id).toSet();
+          for (final scene in importedScenes) {
+            expect(scene.locationId, equals(importedChild.id));
+            expect(charIdSet.contains(scene.povCharacterId), isTrue);
+            final cast = (jsonDecode(scene.characterIds) as List).cast<int>();
+            expect(cast.length, equals(2));
+            expect(charIdSet.containsAll(cast), isTrue);
+          }
+        } finally {
+          await targetDb.close();
+        }
+      },
+    );
+
+    test(
+      'OPT-04: batched import handles duplicate characterTags on overwrite/skip and rolls back DB + media atomically on mid-batch constraint failure',
+      () async {
+        // 1. Re-import world 1 with overwrite and skip: batched characterTags must not fail on PK conflict
+        final pkgPath = '${tempDir.path}/conflict_tags.ocpkg';
+        await service.exportWorldPackage(worldId: 1, outputPath: pkgPath);
+
+        await service.importPackage(
+          packagePath: pkgPath,
+          conflictPolicy: ConflictPolicy.overwrite,
+          targetWorldId: 1,
+        );
+        final tagsAfterOverwrite = await db.select(db.characterTags).get();
+        expect(tagsAfterOverwrite.length, equals(1));
+
+        await service.importPackage(
+          packagePath: pkgPath,
+          conflictPolicy: ConflictPolicy.skip,
+          targetWorldId: 1,
+        );
+        final tagsAfterSkip = await db.select(db.characterTags).get();
+        expect(tagsAfterSkip.length, equals(1));
+
+        // 2. Craft a package with valid media + valid world/characters/canvas, but duplicate (canvasId, characterId)
+        // in graphLayouts so the v2 db.batch fails on idx_graph_layouts_unique_canvas_char mid-transaction.
+        final archive = Archive();
+        final manifestJson = {
+          'format': 'ocpkg',
+          'version': '2.0',
+          'appVersion': '2.2.0',
+          'exportDate': DateTime.now().toUtc().toIso8601String(),
+          'packageType': 'world',
+          'title': '批量回滚测试包',
+          'entityCounts': {'worlds': 1, 'characters': 1, 'canvases': 1},
+        };
+        final dataJson = {
+          'manifest': manifestJson,
+          'world': {'id': 1, 'name': '回滚测试世界'},
+          'characters': [
+            {
+              'id': 1,
+              'worldId': 1,
+              'name': '回滚测试角色',
+              'avatarPath': 'media/avatar_1.png',
+              'gender': '未知',
+              'description': 'should roll back',
+            },
+          ],
+          'characterFields': [
+            {
+              'id': 1,
+              'characterId': 1,
+              'fieldName': '属性',
+              'fieldType': 'text',
+              'value': '会被回滚',
+            },
+          ],
+          'graphCanvases': [
+            {'id': 1, 'worldId': 1, 'name': '唯一画布', 'isDefault': true},
+          ],
+          'graphLayouts': [
+            {'characterId': 1, 'canvasId': 1, 'x': 10.0, 'y': 20.0},
+            {'characterId': 1, 'canvasId': 1, 'x': 30.0, 'y': 40.0},
+          ],
+        };
+        final mBytes = utf8.encode(jsonEncode(manifestJson));
+        final dBytes = utf8.encode(jsonEncode(dataJson));
+        final fakePng = Uint8List.fromList([
+          0x89,
+          0x50,
+          0x4E,
+          0x47,
+          0x0D,
+          0x0A,
+        ]);
+        archive.addFile(ArchiveFile('manifest.json', mBytes.length, mBytes));
+        archive.addFile(ArchiveFile('data.json', dBytes.length, dBytes));
+        archive.addFile(
+          ArchiveFile('media/avatar_1.png', fakePng.length, fakePng),
+        );
+
+        final badPkgPath = '${tempDir.path}/batch_rollback.ocpkg';
+        await File(badPkgPath).writeAsBytes(ZipEncoder().encode(archive));
+
+        final targetDb = AppDatabase.forTesting(NativeDatabase.memory());
+        final targetService = OcPackageService(targetDb);
+        final avatarsDir = await ImageStorageService.instance.getAvatarsDir();
+        final avatarsBefore = avatarsDir.listSync().map((f) => f.path).toSet();
+
+        try {
+          await expectLater(
+            () => targetService.importPackage(
+              packagePath: badPkgPath,
+              conflictPolicy: ConflictPolicy.renameCopy,
+            ),
+            throwsA(isA<Object>()),
+          );
+
+          // Full transaction rollback: zero rows committed across all tables
+          expect(await targetDb.select(targetDb.worlds).get(), isEmpty);
+          expect(await targetDb.select(targetDb.characters).get(), isEmpty);
+          expect(
+            await targetDb.select(targetDb.characterFields).get(),
+            isEmpty,
+          );
+          expect(await targetDb.select(targetDb.graphCanvases).get(), isEmpty);
+          expect(await targetDb.select(targetDb.graphLayouts).get(), isEmpty);
+
+          // Zero orphan sandbox media files left behind
+          final avatarsAfter = avatarsDir.listSync().map((f) => f.path).toSet();
+          expect(avatarsAfter.difference(avatarsBefore), isEmpty);
+        } finally {
+          await targetDb.close();
+        }
+      },
+    );
   });
 }

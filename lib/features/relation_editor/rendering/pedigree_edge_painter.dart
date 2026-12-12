@@ -10,6 +10,7 @@ import '../domain/graph_document.dart';
 import '../geometry/scene_geometry.dart';
 import '../geometry/scene_geometry_builder.dart';
 import 'relation_style_helper.dart';
+import 'scene_render_cache.dart';
 
 /// Paints orthogonal family pedigree trunks/branches and individual relation
 /// edges from unified [SceneGeometry].
@@ -17,9 +18,88 @@ class PedigreeEdgePainter {
   static const Color pathHighlightColor = Color(0xFFF59E0B);
 
   final bool isDark;
-  final TextPainter badgePainter;
+  final PainterTextCache? textCache;
+  final TextPainter? badgePainter;
 
-  const PedigreeEdgePainter({required this.isDark, required this.badgePainter});
+  final Paint _strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..isAntiAlias = true;
+
+  final Paint _overviewStrokePaint = Paint()
+    ..strokeWidth = 1.2
+    ..style = PaintingStyle.stroke;
+
+  final Paint _ringFillPaint = Paint()
+    ..style = PaintingStyle.fill
+    ..isAntiAlias = true;
+
+  final Paint _ringStrokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..isAntiAlias = true;
+
+  final Paint _junctionFillPaint = Paint()
+    ..style = PaintingStyle.fill
+    ..isAntiAlias = true;
+
+  final Paint _junctionStrokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.4
+    ..isAntiAlias = true;
+
+  PedigreeEdgePainter({
+    required this.isDark,
+    this.textCache,
+    TextPainter? badgePainter,
+  }) : badgePainter = badgePainter ?? textCache?.badgePainter,
+       assert(
+         textCache != null || badgePainter != null,
+         'Either textCache or badgePainter must be provided.',
+       );
+
+  void _paintBadge({
+    required Canvas canvas,
+    required String text,
+    required Offset center,
+    required Color color,
+    required bool isSelected,
+    required double scale,
+    bool isDimmed = false,
+  }) {
+    final cache = textCache;
+    if (cache != null) {
+      final cachedTp = cache.obtainBadgePainter(
+        text: text,
+        color: color,
+        isSelected: isSelected,
+        isDark: isDark,
+        isDimmed: isDimmed,
+      );
+      RelationStyleHelper.drawCachedRelationBadge(
+        canvas,
+        cachedTp,
+        center,
+        color: color,
+        isSelected: isSelected,
+        isDark: isDark,
+        isDimmed: isDimmed,
+        scale: scale,
+      );
+      return;
+    }
+    RelationStyleHelper.drawRelationBadge(
+      canvas,
+      badgePainter!,
+      text,
+      center,
+      color: color,
+      isSelected: isSelected,
+      isDark: isDark,
+      isDimmed: isDimmed,
+      scale: scale,
+    );
+  }
 
   void paintFamilyGroups({
     required Canvas canvas,
@@ -30,236 +110,295 @@ class PedigreeEdgePainter {
     required double scale,
     Set<int>? matchingEdgeIds,
   }) {
+    if (geometry.familyGroups.isEmpty) return;
+
+    final selectedFamilyGroupKey = state.session.selectedFamilyGroupKey;
+    final selectedEdgeIds = state.session.selectedEdgeIds;
     final highlightedEdgeIds = state.session.filter.highlightedPathEdgeIds;
+    final hasForegroundCandidates =
+        selectedFamilyGroupKey != null ||
+        selectedEdgeIds.isNotEmpty ||
+        highlightedEdgeIds.isNotEmpty;
+    final arrowCullRect = visibleWorldRect.inflate(24.0);
+    final badgeCullRect = visibleWorldRect.inflate(100.0);
+    final canvasBg = isDark ? AppColors.darkBg : AppColors.lightBg;
 
-    void drawGroup(
-      FamilyGroupGeometry group, {
-      required bool paintSelectedPass,
-    }) {
-      if (!visibleWorldRect.overlaps(group.bounds)) return;
+    List<FamilyGroupGeometry>? foregroundGroups;
 
-      final isGroupSelected =
-          state.session.selectedFamilyGroupKey == group.groupKey ||
-          group.memberRelationIds.every(state.session.selectedEdgeIds.contains);
-      final anyBranchSelected = group.memberRelationIds.any(
-        state.session.selectedEdgeIds.contains,
+    for (final group in geometry.familyGroups) {
+      if (!visibleWorldRect.overlaps(group.bounds)) continue;
+
+      if (hasForegroundCandidates) {
+        final isGroupSelected =
+            selectedFamilyGroupKey == group.groupKey ||
+            (selectedEdgeIds.isNotEmpty &&
+                group.memberRelationIds.isNotEmpty &&
+                group.memberRelationIds.every(selectedEdgeIds.contains));
+        final anyBranchSelected =
+            selectedEdgeIds.isNotEmpty &&
+            group.memberRelationIds.any(selectedEdgeIds.contains);
+        final anyBranchHighlighted =
+            highlightedEdgeIds.isNotEmpty &&
+            group.memberRelationIds.any(highlightedEdgeIds.contains);
+        if (isGroupSelected || anyBranchSelected || anyBranchHighlighted) {
+          (foregroundGroups ??= <FamilyGroupGeometry>[]).add(group);
+          continue;
+        }
+      }
+
+      _drawFamilyGroup(
+        canvas: canvas,
+        group: group,
+        lod: lod,
+        scale: scale,
+        canvasBg: canvasBg,
+        arrowCullRect: arrowCullRect,
+        badgeCullRect: badgeCullRect,
+        matchingEdgeIds: matchingEdgeIds,
+        selectedEdgeIds: selectedEdgeIds,
+        highlightedEdgeIds: highlightedEdgeIds,
+        isGroupSelected: false,
+        anyBranchSelected: false,
+        anyBranchHighlighted: false,
       );
-      final anyBranchHighlighted = group.memberRelationIds.any(
-        highlightedEdgeIds.contains,
+    }
+
+    if (foregroundGroups != null) {
+      for (final group in foregroundGroups) {
+        final isGroupSelected =
+            selectedFamilyGroupKey == group.groupKey ||
+            (selectedEdgeIds.isNotEmpty &&
+                group.memberRelationIds.isNotEmpty &&
+                group.memberRelationIds.every(selectedEdgeIds.contains));
+        final anyBranchSelected =
+            selectedEdgeIds.isNotEmpty &&
+            group.memberRelationIds.any(selectedEdgeIds.contains);
+        final anyBranchHighlighted =
+            highlightedEdgeIds.isNotEmpty &&
+            group.memberRelationIds.any(highlightedEdgeIds.contains);
+        _drawFamilyGroup(
+          canvas: canvas,
+          group: group,
+          lod: lod,
+          scale: scale,
+          canvasBg: canvasBg,
+          arrowCullRect: arrowCullRect,
+          badgeCullRect: badgeCullRect,
+          matchingEdgeIds: matchingEdgeIds,
+          selectedEdgeIds: selectedEdgeIds,
+          highlightedEdgeIds: highlightedEdgeIds,
+          isGroupSelected: isGroupSelected,
+          anyBranchSelected: anyBranchSelected,
+          anyBranchHighlighted: anyBranchHighlighted,
+        );
+      }
+    }
+  }
+
+  void _drawFamilyGroup({
+    required Canvas canvas,
+    required FamilyGroupGeometry group,
+    required GraphLodLevel lod,
+    required double scale,
+    required Color canvasBg,
+    required Rect arrowCullRect,
+    required Rect badgeCullRect,
+    required Set<int>? matchingEdgeIds,
+    required Set<int> selectedEdgeIds,
+    required Set<int> highlightedEdgeIds,
+    required bool isGroupSelected,
+    required bool anyBranchSelected,
+    required bool anyBranchHighlighted,
+  }) {
+    final isGroupDimmed =
+        matchingEdgeIds != null &&
+        !isGroupSelected &&
+        !anyBranchHighlighted &&
+        group.memberRelationIds.every((id) => !matchingEdgeIds.contains(id));
+
+    final isCrossGen = group.unionKind == PedigreeUnionKind.crossGeneration;
+    final isSameGenConsang =
+        group.unionKind == PedigreeUnionKind.sameGenConsanguineous;
+
+    final Color baseColor;
+    if (anyBranchHighlighted) {
+      baseColor = pathHighlightColor;
+    } else if (isCrossGen) {
+      final crossRaw = isDark
+          ? const Color(0xFFF472B6)
+          : const Color(0xFFDB2777);
+      baseColor = isGroupSelected
+          ? (isDark
+                ? Color.lerp(crossRaw, Colors.white, 0.28)!
+                : Color.lerp(crossRaw, Colors.black, 0.14)!)
+          : (isGroupDimmed ? crossRaw.withValues(alpha: 0.18) : crossRaw);
+    } else {
+      baseColor = RelationStyleHelper.getRelationColor(
+        group.relationType,
+        isBidirectional: false,
+        isDark: isDark,
+        isSelected: isGroupSelected,
+        isDimmed: isGroupDimmed,
       );
-      final isForeground =
-          isGroupSelected || anyBranchSelected || anyBranchHighlighted;
-      if (isForeground != paintSelectedPass) return;
+    }
 
-      final isGroupDimmed =
-          matchingEdgeIds != null &&
-          !isGroupSelected &&
-          !anyBranchHighlighted &&
-          group.memberRelationIds.every((id) => !matchingEdgeIds.contains(id));
-
-      final isCrossGen = group.unionKind == PedigreeUnionKind.crossGeneration;
-      final isSameGenConsang =
-          group.unionKind == PedigreeUnionKind.sameGenConsanguineous;
-
-      final Color baseColor;
-      if (anyBranchHighlighted) {
-        baseColor = pathHighlightColor;
-      } else if (isCrossGen) {
-        final crossRaw = isDark
-            ? const Color(0xFFF472B6)
-            : const Color(0xFFDB2777);
-        baseColor = isGroupSelected
-            ? (isDark
-                  ? Color.lerp(crossRaw, Colors.white, 0.28)!
-                  : Color.lerp(crossRaw, Colors.black, 0.14)!)
-            : (isGroupDimmed ? crossRaw.withValues(alpha: 0.18) : crossRaw);
+    final solidPath = Path();
+    var hasDashedCross = false;
+    List<List<Offset>>? dashedCrossPolylines;
+    for (final poly in group.parentConnectorPolylines) {
+      final dySpan = poly.length >= 2
+          ? (poly.first.dy - poly.last.dy).abs()
+          : 0.0;
+      if (isCrossGen && dySpan > 80.0 && lod != GraphLodLevel.overview) {
+        hasDashedCross = true;
+        (dashedCrossPolylines ??= <List<Offset>>[]).add(poly);
       } else {
-        baseColor = RelationStyleHelper.getRelationColor(
-          group.relationType,
-          isBidirectional: false,
-          isDark: isDark,
-          isSelected: isGroupSelected,
-          isDimmed: isGroupDimmed,
+        addRoundedPolyline(solidPath, poly, radius: 8.0);
+      }
+    }
+    if (group.trunkSegments.length >= 2) {
+      solidPath.moveTo(
+        group.trunkSegments.first.dx,
+        group.trunkSegments.first.dy,
+      );
+      for (int i = 1; i < group.trunkSegments.length; i++) {
+        solidPath.lineTo(group.trunkSegments[i].dx, group.trunkSegments[i].dy);
+      }
+    }
+    if (group.siblingBarSegments.length >= 2) {
+      solidPath.moveTo(
+        group.siblingBarSegments.first.dx,
+        group.siblingBarSegments.first.dy,
+      );
+      for (int i = 1; i < group.siblingBarSegments.length; i++) {
+        solidPath.lineTo(
+          group.siblingBarSegments[i].dx,
+          group.siblingBarSegments[i].dy,
         );
       }
+    }
 
-      final solidPath = Path();
-      final dashedCrossPath = Path();
-      for (final poly in group.parentConnectorPolylines) {
-        final dySpan = poly.length >= 2
-            ? (poly.first.dy - poly.last.dy).abs()
-            : 0.0;
-        if (isCrossGen && dySpan > 80.0 && lod != GraphLodLevel.overview) {
-          addRoundedPolyline(dashedCrossPath, poly, radius: 8.0);
-        } else {
-          addRoundedPolyline(solidPath, poly, radius: 8.0);
-        }
-      }
-      if (group.trunkSegments.length >= 2) {
-        solidPath.moveTo(
-          group.trunkSegments.first.dx,
-          group.trunkSegments.first.dy,
-        );
-        for (int i = 1; i < group.trunkSegments.length; i++) {
-          solidPath.lineTo(
-            group.trunkSegments[i].dx,
-            group.trunkSegments[i].dy,
-          );
-        }
-      }
-      if (group.siblingBarSegments.length >= 2) {
-        solidPath.moveTo(
-          group.siblingBarSegments.first.dx,
-          group.siblingBarSegments.first.dy,
-        );
-        for (int i = 1; i < group.siblingBarSegments.length; i++) {
-          solidPath.lineTo(
-            group.siblingBarSegments[i].dx,
-            group.siblingBarSegments[i].dy,
-          );
-        }
-      }
+    _strokePaint
+      ..color = baseColor
+      ..strokeWidth = (isGroupSelected || anyBranchHighlighted)
+          ? 3.0
+          : (lod == GraphLodLevel.overview ? 1.4 : 2.0);
 
-      final strokePaint = Paint()
-        ..color = baseColor
-        ..strokeWidth = (isGroupSelected || anyBranchHighlighted)
-            ? 3.0
-            : (lod == GraphLodLevel.overview ? 1.4 : 2.0)
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..isAntiAlias = true;
-
-      if (isGroupSelected || anyBranchHighlighted) {
+    if (isGroupSelected || anyBranchHighlighted) {
+      RelationStyleHelper.drawGlow(
+        canvas,
+        solidPath,
+        baseColor,
+        isDark: isDark,
+      );
+      if (hasDashedCross) {
+        final dashedCrossGlowPath = Path();
+        for (final poly in dashedCrossPolylines!) {
+          addRoundedPolyline(dashedCrossGlowPath, poly, radius: 8.0);
+        }
         RelationStyleHelper.drawGlow(
           canvas,
-          solidPath,
+          dashedCrossGlowPath,
           baseColor,
           isDark: isDark,
         );
-        if (dashedCrossPath.computeMetrics().isNotEmpty) {
-          RelationStyleHelper.drawGlow(
-            canvas,
-            dashedCrossPath,
-            baseColor,
-            isDark: isDark,
-          );
-        }
+      }
+    }
+
+    canvas.drawPath(solidPath, _strokePaint);
+    if (hasDashedCross) {
+      final dashedPath = Path();
+      for (final poly in dashedCrossPolylines!) {
+        RelationStyleHelper.addDashedPolyline(dashedPath, poly, radius: 8.0);
+      }
+      canvas.drawPath(dashedPath, _strokePaint);
+    }
+
+    if (lod != GraphLodLevel.overview) {
+      _ringFillPaint.color = canvasBg;
+      _ringStrokePaint
+        ..color = baseColor
+        ..strokeWidth = isGroupSelected ? 2.4 : 1.9;
+      for (final anchor in group.parentAnchors) {
+        canvas.drawCircle(anchor, 4.2, _ringFillPaint);
+        canvas.drawCircle(anchor, 4.2, _ringStrokePaint);
       }
 
-      canvas.drawPath(solidPath, strokePaint);
-      if (dashedCrossPath.computeMetrics().isNotEmpty) {
-        RelationStyleHelper.drawDashedPath(
+      final unionPt = group.unionPoint;
+      if (unionPt != null) {
+        _paintUnionJunctionMarker(
+          canvas: canvas,
+          group: group,
+          unionPt: unionPt,
+          baseColor: baseColor,
+          canvasBg: canvasBg,
+          isSameGenConsang: isSameGenConsang,
+        );
+      }
+    }
+
+    for (final branch in group.branches) {
+      if (branch.segments.length < 2) continue;
+      final isBranchSelected =
+          isGroupSelected ||
+          (selectedEdgeIds.isNotEmpty &&
+              branch.relationIds.any(selectedEdgeIds.contains));
+      final isBranchHighlighted =
+          highlightedEdgeIds.isNotEmpty &&
+          branch.relationIds.any(highlightedEdgeIds.contains);
+      final isBranchDimmed =
+          matchingEdgeIds != null &&
+          !isBranchSelected &&
+          !isBranchHighlighted &&
+          branch.relationIds.every((id) => !matchingEdgeIds.contains(id));
+      final branchColor = isBranchHighlighted
+          ? pathHighlightColor
+          : RelationStyleHelper.getRelationColor(
+              group.relationType,
+              isBidirectional: false,
+              isDark: isDark,
+              isSelected: isBranchSelected,
+              isDimmed: isBranchDimmed,
+            );
+      final branchPath = Path();
+      addRoundedPolyline(branchPath, branch.segments, radius: 8.0);
+      if (isBranchSelected || isBranchHighlighted) {
+        RelationStyleHelper.drawGlow(
           canvas,
-          dashedCrossPath,
-          strokePaint,
-        );
-      }
-
-      final canvasBg = isDark ? AppColors.darkBg : AppColors.lightBg;
-      if (lod != GraphLodLevel.overview) {
-        final ringFill = Paint()
-          ..color = canvasBg
-          ..style = PaintingStyle.fill
-          ..isAntiAlias = true;
-        final ringStroke = Paint()
-          ..color = baseColor
-          ..strokeWidth = isGroupSelected ? 2.4 : 1.9
-          ..style = PaintingStyle.stroke
-          ..isAntiAlias = true;
-        for (final anchor in group.parentAnchors) {
-          canvas.drawCircle(anchor, 4.2, ringFill);
-          canvas.drawCircle(anchor, 4.2, ringStroke);
-        }
-
-        final unionPt = group.unionPoint;
-        if (unionPt != null) {
-          _paintUnionJunctionMarker(
-            canvas: canvas,
-            group: group,
-            unionPt: unionPt,
-            baseColor: baseColor,
-            canvasBg: canvasBg,
-            isSameGenConsang: isSameGenConsang,
-          );
-        }
-      }
-
-      for (final branch in group.branches) {
-        if (branch.segments.length < 2) continue;
-        final isBranchSelected =
-            isGroupSelected ||
-            branch.relationIds.any(state.session.selectedEdgeIds.contains);
-        final isBranchHighlighted = branch.relationIds.any(
-          highlightedEdgeIds.contains,
-        );
-        final isBranchDimmed =
-            matchingEdgeIds != null &&
-            !isBranchSelected &&
-            !isBranchHighlighted &&
-            branch.relationIds.every((id) => !matchingEdgeIds.contains(id));
-        final branchColor = isBranchHighlighted
-            ? pathHighlightColor
-            : RelationStyleHelper.getRelationColor(
-                group.relationType,
-                isBidirectional: false,
-                isDark: isDark,
-                isSelected: isBranchSelected,
-                isDimmed: isBranchDimmed,
-              );
-        final branchPath = Path();
-        addRoundedPolyline(branchPath, branch.segments, radius: 8.0);
-        if (isBranchSelected || isBranchHighlighted) {
-          RelationStyleHelper.drawGlow(
-            canvas,
-            branchPath,
-            branchColor,
-            isDark: isDark,
-          );
-        }
-        canvas.drawPath(
           branchPath,
-          Paint()
-            ..color = branchColor
-            ..strokeWidth = (isBranchSelected || isBranchHighlighted)
-                ? 3.0
-                : (lod == GraphLodLevel.overview ? 1.4 : 2.0)
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..isAntiAlias = true,
-        );
-        if (lod != GraphLodLevel.overview) {
-          RelationStyleHelper.drawFilledArrow(
-            canvas,
-            tip: branch.arrowhead.tip,
-            direction: branch.arrowhead.directionRad,
-            color: branchColor,
-            length: (isBranchSelected || isBranchHighlighted) ? 14.0 : 13.0,
-            width: (isBranchSelected || isBranchHighlighted) ? 10.0 : 9.2,
-          );
-        }
-      }
-
-      if (lod == GraphLodLevel.full || isGroupSelected || anyBranchSelected) {
-        RelationStyleHelper.drawRelationBadge(
-          canvas,
-          badgePainter,
-          group.displayLabel,
-          group.labelCenter,
-          color: baseColor,
-          isSelected: isGroupSelected || anyBranchSelected,
+          branchColor,
           isDark: isDark,
-          scale: scale,
+        );
+      }
+      _strokePaint
+        ..color = branchColor
+        ..strokeWidth = (isBranchSelected || isBranchHighlighted)
+            ? 3.0
+            : (lod == GraphLodLevel.overview ? 1.4 : 2.0);
+      canvas.drawPath(branchPath, _strokePaint);
+      if (lod != GraphLodLevel.overview &&
+          arrowCullRect.contains(branch.arrowhead.tip)) {
+        RelationStyleHelper.drawFilledArrow(
+          canvas,
+          tip: branch.arrowhead.tip,
+          direction: branch.arrowhead.directionRad,
+          color: branchColor,
+          length: (isBranchSelected || isBranchHighlighted) ? 14.0 : 13.0,
+          width: (isBranchSelected || isBranchHighlighted) ? 10.0 : 9.2,
         );
       }
     }
 
-    for (final group in geometry.familyGroups) {
-      drawGroup(group, paintSelectedPass: false);
-    }
-    for (final group in geometry.familyGroups) {
-      drawGroup(group, paintSelectedPass: true);
+    if ((lod == GraphLodLevel.full || isGroupSelected || anyBranchSelected) &&
+        badgeCullRect.contains(group.labelCenter)) {
+      _paintBadge(
+        canvas: canvas,
+        text: group.displayLabel,
+        center: group.labelCenter,
+        color: baseColor,
+        isSelected: isGroupSelected || anyBranchSelected,
+        scale: scale,
+      );
     }
   }
 
@@ -275,22 +414,14 @@ class PedigreeEdgePainter {
       final spouseAccent = isSameGenConsang
           ? (isDark ? const Color(0xFFFB7185) : const Color(0xFFE11D48))
           : baseColor;
+      _junctionFillPaint.color = spouseAccent;
       canvas.drawCircle(
         unionPt,
         isSameGenConsang ? 5.2 : 4.2,
-        Paint()
-          ..color = spouseAccent
-          ..style = PaintingStyle.fill
-          ..isAntiAlias = true,
+        _junctionFillPaint,
       );
-      canvas.drawCircle(
-        unionPt,
-        1.9,
-        Paint()
-          ..color = canvasBg
-          ..style = PaintingStyle.fill
-          ..isAntiAlias = true,
-      );
+      _junctionFillPaint.color = canvasBg;
+      canvas.drawCircle(unionPt, 1.9, _junctionFillPaint);
     } else if (group.parentIds.length >= 2) {
       const r = 5.2;
       if (isSameGenConsang) {
@@ -301,14 +432,8 @@ class PedigreeEdgePainter {
           ..lineTo(unionPt.dx, unionPt.dy + outerR)
           ..lineTo(unionPt.dx - outerR, unionPt.dy)
           ..close();
-        canvas.drawPath(
-          outerDiamond,
-          Paint()
-            ..color = baseColor
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.4
-            ..isAntiAlias = true,
-        );
+        _junctionStrokePaint.color = baseColor;
+        canvas.drawPath(outerDiamond, _junctionStrokePaint);
       }
       final diamond = Path()
         ..moveTo(unionPt.dx, unionPt.dy - r)
@@ -316,30 +441,13 @@ class PedigreeEdgePainter {
         ..lineTo(unionPt.dx, unionPt.dy + r)
         ..lineTo(unionPt.dx - r, unionPt.dy)
         ..close();
-      canvas.drawPath(
-        diamond,
-        Paint()
-          ..color = baseColor
-          ..style = PaintingStyle.fill
-          ..isAntiAlias = true,
-      );
-      canvas.drawCircle(
-        unionPt,
-        2.0,
-        Paint()
-          ..color = canvasBg
-          ..style = PaintingStyle.fill
-          ..isAntiAlias = true,
-      );
+      _junctionFillPaint.color = baseColor;
+      canvas.drawPath(diamond, _junctionFillPaint);
+      _junctionFillPaint.color = canvasBg;
+      canvas.drawCircle(unionPt, 2.0, _junctionFillPaint);
     } else if (group.childIds.length >= 2) {
-      canvas.drawCircle(
-        unionPt,
-        3.2,
-        Paint()
-          ..color = baseColor
-          ..style = PaintingStyle.fill
-          ..isAntiAlias = true,
-      );
+      _junctionFillPaint.color = baseColor;
+      canvas.drawCircle(unionPt, 3.2, _junctionFillPaint);
     }
   }
 
@@ -352,82 +460,160 @@ class PedigreeEdgePainter {
     required double scale,
     Set<int>? matchingEdgeIds,
   }) {
+    if (geometry.edges.isEmpty) return;
+
+    final selectedEdgeIds = state.session.selectedEdgeIds;
     final highlightedEdgeIds = state.session.filter.highlightedPathEdgeIds;
+    final hasForegroundCandidates =
+        selectedEdgeIds.isNotEmpty || highlightedEdgeIds.isNotEmpty;
+    final isFamilyWorkspace =
+        state.document.workspaceMode == GraphWorkspaceMode.family;
+    final arrowCullRect = visibleWorldRect.inflate(24.0);
+    final badgeCullRect = visibleWorldRect.inflate(100.0);
 
-    void drawEdge(EdgeGeometry edge, {required bool paintSelectedPass}) {
-      if (!visibleWorldRect.overlaps(edge.pathBounds)) return;
+    List<EdgeGeometry>? foregroundEdges;
 
-      final isSelected = state.session.selectedEdgeIds.contains(
-        edge.relationId,
+    for (final edge in geometry.edges) {
+      if (!visibleWorldRect.overlaps(edge.pathBounds)) continue;
+
+      if (hasForegroundCandidates) {
+        final isSelected = selectedEdgeIds.contains(edge.relationId);
+        final isHighlighted = highlightedEdgeIds.contains(edge.relationId);
+        if (isSelected || isHighlighted) {
+          (foregroundEdges ??= <EdgeGeometry>[]).add(edge);
+          continue;
+        }
+      }
+
+      _drawEdge(
+        canvas: canvas,
+        edge: edge,
+        lod: lod,
+        scale: scale,
+        isFamilyWorkspace: isFamilyWorkspace,
+        arrowCullRect: arrowCullRect,
+        badgeCullRect: badgeCullRect,
+        matchingEdgeIds: matchingEdgeIds,
+        isSelected: false,
+        isHighlighted: false,
       );
-      final isHighlighted = highlightedEdgeIds.contains(edge.relationId);
-      final isForeground = isSelected || isHighlighted;
-      if (isForeground != paintSelectedPass) return;
+    }
 
-      final isDimmed =
-          matchingEdgeIds != null &&
-          !isSelected &&
-          !isHighlighted &&
-          !matchingEdgeIds.contains(edge.relationId);
-
-      final Color color;
-      if (isHighlighted) {
-        color = pathHighlightColor;
-      } else if (edge.pedigreeKind == PedigreeEdgeKind.crossGenMarriage) {
-        final raw = isDark ? const Color(0xFFE879F9) : const Color(0xFFC026D3);
-        color = isSelected
-            ? (isDark
-                  ? Color.lerp(raw, Colors.white, 0.28)!
-                  : Color.lerp(raw, Colors.black, 0.14)!)
-            : (isDimmed ? raw.withValues(alpha: 0.18) : raw);
-      } else if (edge.pedigreeKind == PedigreeEdgeKind.cyclicParentChild ||
-          edge.pedigreeKind == PedigreeEdgeKind.selfLoop) {
-        final raw = isDark ? const Color(0xFFFB923C) : const Color(0xFFEA580C);
-        color = isSelected
-            ? (isDark
-                  ? Color.lerp(raw, Colors.white, 0.28)!
-                  : Color.lerp(raw, Colors.black, 0.14)!)
-            : (isDimmed ? raw.withValues(alpha: 0.18) : raw);
-      } else {
-        color = RelationStyleHelper.getRelationColor(
-          edge.relationType,
-          isBidirectional: edge.isBidirectional,
-          isDark: isDark,
+    if (foregroundEdges != null) {
+      for (final edge in foregroundEdges) {
+        final isSelected = selectedEdgeIds.contains(edge.relationId);
+        final isHighlighted = highlightedEdgeIds.contains(edge.relationId);
+        _drawEdge(
+          canvas: canvas,
+          edge: edge,
+          lod: lod,
+          scale: scale,
+          isFamilyWorkspace: isFamilyWorkspace,
+          arrowCullRect: arrowCullRect,
+          badgeCullRect: badgeCullRect,
+          matchingEdgeIds: matchingEdgeIds,
           isSelected: isSelected,
-          isDimmed: isDimmed,
+          isHighlighted: isHighlighted,
         );
       }
+    }
+  }
 
-      if (lod == GraphLodLevel.overview && !isSelected && !isHighlighted) {
-        final fastPaint = Paint()
-          ..color = color
-          ..strokeWidth = 1.2
-          ..style = PaintingStyle.stroke;
-        if (edge.orthogonalWaypoints != null &&
-            edge.orthogonalWaypoints!.length >= 2) {
-          final fastPath = Path();
-          addRoundedPolyline(fastPath, edge.orthogonalWaypoints!, radius: 10.0);
-          canvas.drawPath(fastPath, fastPaint);
-        } else if (edge.laneCount <= 1) {
-          canvas.drawLine(edge.start, edge.end, fastPaint);
-        } else {
-          final fastPath = Path()
-            ..moveTo(edge.start.dx, edge.start.dy)
-            ..quadraticBezierTo(
-              edge.controlPoint.dx,
-              edge.controlPoint.dy,
-              edge.end.dx,
-              edge.end.dy,
-            );
-          canvas.drawPath(fastPath, fastPaint);
-        }
-        return;
+  void _drawEdge({
+    required Canvas canvas,
+    required EdgeGeometry edge,
+    required GraphLodLevel lod,
+    required double scale,
+    required bool isFamilyWorkspace,
+    required Rect arrowCullRect,
+    required Rect badgeCullRect,
+    required Set<int>? matchingEdgeIds,
+    required bool isSelected,
+    required bool isHighlighted,
+  }) {
+    final isDimmed =
+        matchingEdgeIds != null &&
+        !isSelected &&
+        !isHighlighted &&
+        !matchingEdgeIds.contains(edge.relationId);
+
+    final Color color;
+    if (isHighlighted) {
+      color = pathHighlightColor;
+    } else if (edge.pedigreeKind == PedigreeEdgeKind.crossGenMarriage) {
+      final raw = isDark ? const Color(0xFFE879F9) : const Color(0xFFC026D3);
+      color = isSelected
+          ? (isDark
+                ? Color.lerp(raw, Colors.white, 0.28)!
+                : Color.lerp(raw, Colors.black, 0.14)!)
+          : (isDimmed ? raw.withValues(alpha: 0.18) : raw);
+    } else if (edge.pedigreeKind == PedigreeEdgeKind.cyclicParentChild ||
+        edge.pedigreeKind == PedigreeEdgeKind.selfLoop) {
+      final raw = isDark ? const Color(0xFFFB923C) : const Color(0xFFEA580C);
+      color = isSelected
+          ? (isDark
+                ? Color.lerp(raw, Colors.white, 0.28)!
+                : Color.lerp(raw, Colors.black, 0.14)!)
+          : (isDimmed ? raw.withValues(alpha: 0.18) : raw);
+    } else {
+      color = RelationStyleHelper.getRelationColor(
+        edge.relationType,
+        isBidirectional: edge.isBidirectional,
+        isDark: isDark,
+        isSelected: isSelected,
+        isDimmed: isDimmed,
+      );
+    }
+
+    final hasOrthogonal =
+        edge.orthogonalWaypoints != null &&
+        edge.orthogonalWaypoints!.length >= 2;
+
+    if (lod == GraphLodLevel.overview && !isSelected && !isHighlighted) {
+      _overviewStrokePaint.color = color;
+      if (hasOrthogonal) {
+        final fastPath = Path();
+        addRoundedPolyline(fastPath, edge.orthogonalWaypoints!, radius: 10.0);
+        canvas.drawPath(fastPath, _overviewStrokePaint);
+      } else if (edge.laneCount <= 1) {
+        canvas.drawLine(edge.start, edge.end, _overviewStrokePaint);
+      } else {
+        final fastPath = Path()
+          ..moveTo(edge.start.dx, edge.start.dy)
+          ..quadraticBezierTo(
+            edge.controlPoint.dx,
+            edge.controlPoint.dy,
+            edge.end.dx,
+            edge.end.dy,
+          );
+        canvas.drawPath(fastPath, _overviewStrokePaint);
       }
+      return;
+    }
 
+    final isNormalMarriage =
+        edge.pedigreeKind == PedigreeEdgeKind.normalMarriage;
+    final isConsangMarriage =
+        edge.pedigreeKind == PedigreeEdgeKind.consanguineousMarriage;
+    final isCrossGenMarriage =
+        edge.pedigreeKind == PedigreeEdgeKind.crossGenMarriage;
+    final isMarriageKind =
+        isNormalMarriage || isConsangMarriage || isCrossGenMarriage;
+    final isCyclicOrUndirected =
+        edge.pedigreeKind == PedigreeEdgeKind.cyclicParentChild ||
+        edge.pedigreeKind == PedigreeEdgeKind.selfLoop ||
+        edge.pedigreeKind == PedigreeEdgeKind.genderbendLink ||
+        edge.pedigreeKind == PedigreeEdgeKind.undirectedParentChild;
+    final isDashed =
+        !isConsangMarriage &&
+        lod != GraphLodLevel.overview &&
+        (isCrossGenMarriage ||
+            isCyclicOrUndirected ||
+            RelationStyleHelper.isDashedRelation(edge.relationType));
+
+    Path? solidPath;
+    if (!isDashed || isSelected || isHighlighted) {
       final path = Path();
-      final hasOrthogonal =
-          edge.orthogonalWaypoints != null &&
-          edge.orthogonalWaypoints!.length >= 2;
       if (hasOrthogonal) {
         addRoundedPolyline(path, edge.orthogonalWaypoints!, radius: 10.0);
       } else {
@@ -440,102 +626,88 @@ class PedigreeEdgePainter {
             edge.end.dy,
           );
       }
-
-      final isNormalMarriage =
-          edge.pedigreeKind == PedigreeEdgeKind.normalMarriage;
-      final isConsangMarriage =
-          edge.pedigreeKind == PedigreeEdgeKind.consanguineousMarriage;
-      final isCrossGenMarriage =
-          edge.pedigreeKind == PedigreeEdgeKind.crossGenMarriage;
-      final isMarriageKind =
-          isNormalMarriage || isConsangMarriage || isCrossGenMarriage;
-      final isCyclicOrUndirected =
-          edge.pedigreeKind == PedigreeEdgeKind.cyclicParentChild ||
-          edge.pedigreeKind == PedigreeEdgeKind.selfLoop ||
-          edge.pedigreeKind == PedigreeEdgeKind.genderbendLink ||
-          edge.pedigreeKind == PedigreeEdgeKind.undirectedParentChild;
-
+      solidPath = path;
       if (isSelected || isHighlighted) {
         RelationStyleHelper.drawGlow(canvas, path, color, isDark: isDark);
       }
+    }
 
-      final strokePaint = Paint()
-        ..color = color
-        ..strokeWidth = isSelected || isHighlighted
-            ? 3.0
-            : (lod == GraphLodLevel.overview
-                  ? 1.2
-                  : (isNormalMarriage ? 2.0 : 1.7))
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..isAntiAlias = true;
+    _strokePaint
+      ..color = color
+      ..strokeWidth = isSelected || isHighlighted
+          ? 3.0
+          : (lod == GraphLodLevel.overview
+                ? 1.2
+                : (isNormalMarriage ? 2.0 : 1.7));
 
-      if (isConsangMarriage) {
-        final Offset normal;
-        if (hasOrthogonal) {
-          normal = const Offset(1.8, 1.8);
-        } else {
-          final delta = edge.end - edge.start;
-          final dist = delta.distance;
-          normal = dist > 1e-4
-              ? Offset(-delta.dy / dist, delta.dx / dist) * 2.5
-              : const Offset(0.0, 2.5);
-        }
-        canvas.drawPath(path.shift(normal), strokePaint);
-        canvas.drawPath(path.shift(-normal), strokePaint);
-      } else if ((isCrossGenMarriage ||
-              isCyclicOrUndirected ||
-              RelationStyleHelper.isDashedRelation(edge.relationType)) &&
-          lod != GraphLodLevel.overview) {
-        RelationStyleHelper.drawDashedPath(canvas, path, strokePaint);
+    if (isConsangMarriage) {
+      final Offset normal;
+      if (hasOrthogonal) {
+        normal = const Offset(1.8, 1.8);
       } else {
-        canvas.drawPath(path, strokePaint);
+        final delta = edge.end - edge.start;
+        final dist = delta.distance;
+        normal = dist > 1e-4
+            ? Offset(-delta.dy / dist, delta.dx / dist) * 2.5
+            : const Offset(0.0, 2.5);
       }
-
-      if (lod != GraphLodLevel.overview && !isMarriageKind) {
-        for (final arrow in edge.arrowheads) {
-          RelationStyleHelper.drawFilledArrow(
-            canvas,
-            tip: arrow.tip,
-            direction: arrow.directionRad,
-            color: color,
-            length: (isSelected || isHighlighted) ? 12.5 : 11.0,
-            width: (isSelected || isHighlighted) ? 8.6 : 7.5,
-          );
-        }
-      }
-
-      if ((lod == GraphLodLevel.full &&
-              !edge.labelHiddenByCrowding &&
-              !edge.suppressDefaultBadge) ||
-          isSelected ||
-          isHighlighted) {
-        final badgeText =
-            state.document.workspaceMode == GraphWorkspaceMode.family
-            ? SceneGeometryBuilder.pedigreeEdgeDisplayLabel(
-                edge.relationType,
-                edge.pedigreeKind,
-              )
-            : edge.relationType;
-        RelationStyleHelper.drawRelationBadge(
+      canvas.drawPath(solidPath!.shift(normal), _strokePaint);
+      canvas.drawPath(solidPath.shift(-normal), _strokePaint);
+    } else if (isDashed) {
+      if (hasOrthogonal) {
+        RelationStyleHelper.drawDashedPolyline(
           canvas,
-          badgePainter,
-          badgeText,
-          edge.labelCenter,
+          edge.orthogonalWaypoints!,
+          _strokePaint,
+          radius: 10.0,
+        );
+      } else {
+        RelationStyleHelper.drawDashedQuadratic(
+          canvas,
+          edge.start,
+          edge.controlPoint,
+          edge.end,
+          _strokePaint,
+        );
+      }
+    } else {
+      canvas.drawPath(solidPath!, _strokePaint);
+    }
+
+    if (lod != GraphLodLevel.overview && !isMarriageKind) {
+      for (final arrow in edge.arrowheads) {
+        if (!arrowCullRect.contains(arrow.tip)) continue;
+        RelationStyleHelper.drawFilledArrow(
+          canvas,
+          tip: arrow.tip,
+          direction: arrow.directionRad,
           color: color,
-          isSelected: isSelected || isHighlighted,
-          isDark: isDark,
-          scale: scale,
+          length: (isSelected || isHighlighted) ? 12.5 : 11.0,
+          width: (isSelected || isHighlighted) ? 8.6 : 7.5,
         );
       }
     }
 
-    for (final edge in geometry.edges) {
-      drawEdge(edge, paintSelectedPass: false);
-    }
-    for (final edge in geometry.edges) {
-      drawEdge(edge, paintSelectedPass: true);
+    if (((lod == GraphLodLevel.full &&
+                !edge.labelHiddenByCrowding &&
+                !edge.suppressDefaultBadge) ||
+            isSelected ||
+            isHighlighted) &&
+        badgeCullRect.contains(edge.labelCenter)) {
+      final badgeText = isFamilyWorkspace
+          ? SceneGeometryBuilder.pedigreeEdgeDisplayLabel(
+              edge.relationType,
+              edge.pedigreeKind,
+            )
+          : edge.relationType;
+      _paintBadge(
+        canvas: canvas,
+        text: badgeText,
+        center: edge.labelCenter,
+        color: color,
+        isSelected: isSelected || isHighlighted,
+        scale: scale,
+      );
     }
   }
 

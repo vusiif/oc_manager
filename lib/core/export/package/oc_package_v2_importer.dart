@@ -128,58 +128,64 @@ class OcPackageV2Importer {
         }
       }
 
-      // Pass 2: Remap parentId links safely
+      // Pass 2: Remap parentId links safely (batched)
+      final parentUpdates = <(int newLoreId, int newParentId)>[];
       for (final entry in pendingParents.entries) {
         final newParentId = oldLoreIdToNew[entry.value];
         if (newParentId != null && newParentId != entry.key) {
-          await (db.update(db.loreEntities)
-                ..where((t) => t.id.equals(entry.key)))
-              .write(LoreEntitiesCompanion(parentId: Value(newParentId)));
+          parentUpdates.add((entry.key, newParentId));
         }
+      }
+      if (parentUpdates.isNotEmpty) {
+        await db.batch((batch) {
+          for (final update in parentUpdates) {
+            batch.update(
+              db.loreEntities,
+              LoreEntitiesCompanion(parentId: Value(update.$2)),
+              where: (t) => t.id.equals(update.$1),
+            );
+          }
+        });
       }
     }
 
-    // 2. LoreRelations (character <-> lore)
+    // 2. LoreRelations (character <-> lore, batched below)
+    final loreRelationRows = <LoreRelationsCompanion>[];
     for (final lrJson in bundle.loreRelations) {
       final oldLoreId = (lrJson['loreId'] as num).toInt();
       final oldCharId = (lrJson['characterId'] as num).toInt();
       final newLoreId = oldLoreIdToNew[oldLoreId];
       final newCharId = oldCharIdToNew[oldCharId];
       if (newLoreId != null && newCharId != null) {
-        await db
-            .into(db.loreRelations)
-            .insert(
-              LoreRelationsCompanion.insert(
-                worldId: finalWorldId,
-                loreId: newLoreId,
-                characterId: newCharId,
-                role: Value(lrJson['role'] as String? ?? '成员'),
-              ),
-            );
+        loreRelationRows.add(
+          LoreRelationsCompanion.insert(
+            worldId: finalWorldId,
+            loreId: newLoreId,
+            characterId: newCharId,
+            role: Value(lrJson['role'] as String? ?? '成员'),
+          ),
+        );
       }
     }
 
-    // 3. LoreEntityRelations (lore <-> lore)
+    // 3. LoreEntityRelations (lore <-> lore, batched below)
+    final loreEntityRelationRows = <LoreEntityRelationsCompanion>[];
     for (final erJson in bundle.loreEntityRelations) {
       final oldFrom = (erJson['fromLoreId'] as num).toInt();
       final oldTo = (erJson['toLoreId'] as num).toInt();
       final newFrom = oldLoreIdToNew[oldFrom];
       final newTo = oldLoreIdToNew[oldTo];
       if (newFrom != null && newTo != null && newFrom != newTo) {
-        await db
-            .into(db.loreEntityRelations)
-            .insert(
-              LoreEntityRelationsCompanion.insert(
-                worldId: finalWorldId,
-                fromLoreId: newFrom,
-                toLoreId: newTo,
-                relationType: Value(erJson['relationType'] as String? ?? '同盟'),
-                isBidirectional: Value(
-                  erJson['isBidirectional'] as bool? ?? true,
-                ),
-                note: Value(erJson['note'] as String? ?? ''),
-              ),
-            );
+        loreEntityRelationRows.add(
+          LoreEntityRelationsCompanion.insert(
+            worldId: finalWorldId,
+            fromLoreId: newFrom,
+            toLoreId: newTo,
+            relationType: Value(erJson['relationType'] as String? ?? '同盟'),
+            isBidirectional: Value(erJson['isBidirectional'] as bool? ?? true),
+            note: Value(erJson['note'] as String? ?? ''),
+          ),
+        );
       }
     }
 
@@ -240,6 +246,7 @@ class OcPackageV2Importer {
       }
     }
 
+    final graphLayoutRows = <GraphLayoutsCompanion>[];
     for (final lJson in bundle.graphLayouts) {
       final oldCharId = (lJson['characterId'] as num).toInt();
       final newCharId = oldCharIdToNew[oldCharId];
@@ -248,17 +255,15 @@ class OcPackageV2Importer {
       final newCanvasId = oldCanvasId != null
           ? oldCanvasIdToNew[oldCanvasId]
           : null;
-      await db
-          .into(db.graphLayouts)
-          .insert(
-            GraphLayoutsCompanion.insert(
-              worldId: finalWorldId,
-              characterId: newCharId,
-              canvasId: Value(newCanvasId),
-              x: Value((lJson['x'] as num?)?.toDouble() ?? 0.0),
-              y: Value((lJson['y'] as num?)?.toDouble() ?? 0.0),
-            ),
-          );
+      graphLayoutRows.add(
+        GraphLayoutsCompanion.insert(
+          worldId: finalWorldId,
+          characterId: newCharId,
+          canvasId: Value(newCanvasId),
+          x: Value((lJson['x'] as num?)?.toDouble() ?? 0.0),
+          y: Value((lJson['y'] as num?)?.toDouble() ?? 0.0),
+        ),
+      );
     }
 
     // 5. StoryWorks -> StoryChapters -> StoryScenes
@@ -307,6 +312,7 @@ class OcPackageV2Importer {
       oldChapterIdToNew[oldChId] = newChId;
     }
 
+    final storySceneRows = <StoryScenesCompanion>[];
     for (final scJson in bundle.storyScenes) {
       final oldChId = (scJson['chapterId'] as num).toInt();
       final newChId = oldChapterIdToNew[oldChId];
@@ -330,23 +336,42 @@ class OcPackageV2Importer {
         mappedCharIdsJson = jsonEncode(mapped);
       } catch (_) {}
 
-      await db
-          .into(db.storyScenes)
-          .insert(
-            StoryScenesCompanion.insert(
-              chapterId: newChId,
-              title: scJson['title'] as String? ?? '未命名场景',
-              summary: Value(scJson['summary'] as String? ?? ''),
-              content: Value(scJson['content'] as String? ?? ''),
-              povCharacterId: Value(newPov),
-              locationId: Value(newLoc),
-              locationName: Value(scJson['locationName'] as String? ?? ''),
-              timelineTime: Value(scJson['timelineTime'] as String? ?? ''),
-              mood: Value(scJson['mood'] as String? ?? ''),
-              characterIds: Value(mappedCharIdsJson),
-              sortOrder: Value((scJson['sortOrder'] as num?)?.toInt() ?? 0),
-            ),
-          );
+      storySceneRows.add(
+        StoryScenesCompanion.insert(
+          chapterId: newChId,
+          title: scJson['title'] as String? ?? '未命名场景',
+          summary: Value(scJson['summary'] as String? ?? ''),
+          content: Value(scJson['content'] as String? ?? ''),
+          povCharacterId: Value(newPov),
+          locationId: Value(newLoc),
+          locationName: Value(scJson['locationName'] as String? ?? ''),
+          timelineTime: Value(scJson['timelineTime'] as String? ?? ''),
+          mood: Value(scJson['mood'] as String? ?? ''),
+          characterIds: Value(mappedCharIdsJson),
+          sortOrder: Value((scJson['sortOrder'] as num?)?.toInt() ?? 0),
+        ),
+      );
+    }
+
+    // Batch-insert all extended child rows inside the caller's atomic transaction
+    if (loreRelationRows.isNotEmpty ||
+        loreEntityRelationRows.isNotEmpty ||
+        graphLayoutRows.isNotEmpty ||
+        storySceneRows.isNotEmpty) {
+      await db.batch((batch) {
+        if (loreRelationRows.isNotEmpty) {
+          batch.insertAll(db.loreRelations, loreRelationRows);
+        }
+        if (loreEntityRelationRows.isNotEmpty) {
+          batch.insertAll(db.loreEntityRelations, loreEntityRelationRows);
+        }
+        if (graphLayoutRows.isNotEmpty) {
+          batch.insertAll(db.graphLayouts, graphLayoutRows);
+        }
+        if (storySceneRows.isNotEmpty) {
+          batch.insertAll(db.storyScenes, storySceneRows);
+        }
+      });
     }
 
     return PackageV2ImportCounts(

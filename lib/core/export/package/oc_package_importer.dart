@@ -300,123 +300,110 @@ class OcPackageImporter {
           }
         }
 
-        // Handle Character Fields
-        int importedFieldsCount = 0;
+        // Handle Character Fields (batched below)
+        final fieldRows = <CharacterFieldsCompanion>[];
         for (final fJson in bundle.characterFields) {
           final oldCharId = (fJson['characterId'] as num).toInt();
           final newCharId = oldCharIdToNew[oldCharId];
           if (newCharId != null) {
-            await db
-                .into(db.characterFields)
-                .insert(
-                  CharacterFieldsCompanion.insert(
-                    characterId: newCharId,
-                    fieldName: fJson['fieldName'] as String? ?? '',
-                    fieldType: fJson['fieldType'] as String? ?? 'text',
-                    value: Value(fJson['value'] as String?),
-                  ),
-                );
-            importedFieldsCount++;
+            fieldRows.add(
+              CharacterFieldsCompanion.insert(
+                characterId: newCharId,
+                fieldName: fJson['fieldName'] as String? ?? '',
+                fieldType: fJson['fieldType'] as String? ?? 'text',
+                value: Value(fJson['value'] as String?),
+              ),
+            );
           }
         }
+        final importedFieldsCount = fieldRows.length;
 
-        // Handle Character Stats
+        // Handle Character Stats (batched below)
+        final statRows = <CharacterStatsCompanion>[];
         for (final sJson in bundle.characterStats) {
           final oldCharId = (sJson['characterId'] as num).toInt();
           final newCharId = oldCharIdToNew[oldCharId];
           if (newCharId != null) {
-            await db
-                .into(db.characterStats)
-                .insert(
-                  CharacterStatsCompanion.insert(
-                    characterId: newCharId,
-                    label: sJson['label'] as String? ?? '',
-                    value: Value((sJson['value'] as num?)?.toDouble() ?? 0.0),
-                    maxValue: Value(
-                      (sJson['maxValue'] as num?)?.toDouble() ?? 100.0,
-                    ),
-                    sortOrder: Value(
-                      (sJson['sortOrder'] as num?)?.toInt() ?? 0,
-                    ),
-                  ),
-                );
+            statRows.add(
+              CharacterStatsCompanion.insert(
+                characterId: newCharId,
+                label: sJson['label'] as String? ?? '',
+                value: Value((sJson['value'] as num?)?.toDouble() ?? 0.0),
+                maxValue: Value(
+                  (sJson['maxValue'] as num?)?.toDouble() ?? 100.0,
+                ),
+                sortOrder: Value((sJson['sortOrder'] as num?)?.toInt() ?? 0),
+              ),
+            );
           }
         }
 
-        // Handle Galleries
-        int importedGalleriesCount = 0;
+        // Handle Galleries (batched below)
+        final galleryRows = <CharacterGalleriesCompanion>[];
         for (final gJson in bundle.characterGalleries) {
           final oldCharId = (gJson['characterId'] as num).toInt();
           final newCharId = oldCharIdToNew[oldCharId];
           if (newCharId != null) {
             final rawImg = gJson['imagePath'] as String? ?? '';
             final localImg = mediaMap[rawImg] ?? '';
-            await db
-                .into(db.characterGalleries)
-                .insert(
-                  CharacterGalleriesCompanion.insert(
-                    characterId: newCharId,
-                    imagePath: localImg,
-                    caption: Value(gJson['caption'] as String? ?? ''),
-                    isPrimary: Value(gJson['isPrimary'] as bool? ?? false),
-                    sortOrder: Value(
-                      (gJson['sortOrder'] as num?)?.toInt() ?? 0,
-                    ),
-                  ),
-                );
-            importedGalleriesCount++;
+            galleryRows.add(
+              CharacterGalleriesCompanion.insert(
+                characterId: newCharId,
+                imagePath: localImg,
+                caption: Value(gJson['caption'] as String? ?? ''),
+                isPrimary: Value(gJson['isPrimary'] as bool? ?? false),
+                sortOrder: Value((gJson['sortOrder'] as num?)?.toInt() ?? 0),
+              ),
+            );
           }
         }
+        final importedGalleriesCount = galleryRows.length;
 
-        // Handle Character Groups
+        // Handle Character Groups (batched below)
+        final charGroupRows = <CharacterGroupsCompanion>[];
         for (final cgJson in bundle.characterGroups) {
           final oldCharId = (cgJson['characterId'] as num).toInt();
           final oldGid = (cgJson['groupId'] as num).toInt();
           final newCharId = oldCharIdToNew[oldCharId];
           final newGid = oldGroupIdToNew[oldGid];
           if (newCharId != null && newGid != null) {
-            await db
-                .into(db.characterGroups)
-                .insert(
-                  CharacterGroupsCompanion.insert(
-                    characterId: newCharId,
-                    groupId: newGid,
-                  ),
-                );
+            charGroupRows.add(
+              CharacterGroupsCompanion.insert(
+                characterId: newCharId,
+                groupId: newGid,
+              ),
+            );
           }
         }
 
-        // Handle Timeline Events
-        int importedTimelineCount = 0;
+        // Handle Timeline Events (batched below)
+        final timelineRows = <TimelineEventsCompanion>[];
         for (final evJson in bundle.timelineEvents) {
           final oldCharId = (evJson['characterId'] as num?)?.toInt();
           final newCharId = oldCharId != null
               ? oldCharIdToNew[oldCharId]
               : null;
-          await db
-              .into(db.timelineEvents)
-              .insert(
-                TimelineEventsCompanion.insert(
-                  worldId: finalWorldId,
-                  characterId: Value(newCharId),
-                  year: evJson['year'] as String? ?? '未知纪年',
-                  title: evJson['title'] as String? ?? '未命名事件',
-                  description: Value(evJson['description'] as String? ?? ''),
-                  category: Value(evJson['category'] as String? ?? 'general'),
-                  importance: Value(
-                    (evJson['importance'] as num?)?.toInt() ?? 1,
-                  ),
-                  sortOrder: Value(
-                    (evJson['sortOrder'] as num?)?.toDouble() ?? 0.0,
-                  ),
-                ),
-              );
-          importedTimelineCount++;
+          timelineRows.add(
+            TimelineEventsCompanion.insert(
+              worldId: finalWorldId,
+              characterId: Value(newCharId),
+              year: evJson['year'] as String? ?? '未知纪年',
+              title: evJson['title'] as String? ?? '未命名事件',
+              description: Value(evJson['description'] as String? ?? ''),
+              category: Value(evJson['category'] as String? ?? 'general'),
+              importance: Value((evJson['importance'] as num?)?.toInt() ?? 1),
+              sortOrder: Value(
+                (evJson['sortOrder'] as num?)?.toDouble() ?? 0.0,
+              ),
+            ),
+          );
         }
+        final importedTimelineCount = timelineRows.length;
 
-        // Handle Relations (preserve & remap relationGroupId to maintain family group semantics)
-        int importedRelationsCount = 0;
+        // Handle Relations (preserve & remap relationGroupId to maintain family group semantics; batched below)
+        final relationRows = <RelationsCompanion>[];
         final oldRelGroupIdToNew = <String, String>{};
+        final relGroupTimestamp = DateTime.now().millisecondsSinceEpoch;
         for (final rJson in bundle.relations) {
           final oldFrom = (rJson['fromCharacterId'] as num).toInt();
           final oldTo = (rJson['toCharacterId'] as num).toInt();
@@ -429,27 +416,25 @@ class OcPackageImporter {
               mappedRelGroupId = oldRelGroupIdToNew.putIfAbsent(
                 rawRelGroupId,
                 () =>
-                    'relgrp_${DateTime.now().millisecondsSinceEpoch}_${oldRelGroupIdToNew.length + 1}',
+                    'relgrp_${relGroupTimestamp}_${oldRelGroupIdToNew.length + 1}',
               );
             }
 
-            await db
-                .into(db.relations)
-                .insert(
-                  RelationsCompanion.insert(
-                    fromCharacterId: newFrom,
-                    toCharacterId: newTo,
-                    relationType: rJson['relationType'] as String? ?? '关联',
-                    isBidirectional: Value(
-                      rJson['isBidirectional'] as bool? ?? true,
-                    ),
-                    note: Value(rJson['note'] as String?),
-                    relationGroupId: Value(mappedRelGroupId),
-                  ),
-                );
-            importedRelationsCount++;
+            relationRows.add(
+              RelationsCompanion.insert(
+                fromCharacterId: newFrom,
+                toCharacterId: newTo,
+                relationType: rJson['relationType'] as String? ?? '关联',
+                isBidirectional: Value(
+                  rJson['isBidirectional'] as bool? ?? true,
+                ),
+                note: Value(rJson['note'] as String?),
+                relationGroupId: Value(mappedRelGroupId),
+              ),
+            );
           }
         }
+        final importedRelationsCount = relationRows.length;
 
         // Handle Tags & Character Tags
         final oldTagIdToNew = <int, int>{};
@@ -474,21 +459,57 @@ class OcPackageImporter {
           }
         }
 
+        final charTagRows = <CharacterTagsCompanion>[];
         for (final ctJson in bundle.characterTags) {
           final oldCharId = (ctJson['characterId'] as num).toInt();
           final oldTagId = (ctJson['tagId'] as num).toInt();
           final newCharId = oldCharIdToNew[oldCharId];
           final newTagId = oldTagIdToNew[oldTagId];
           if (newCharId != null && newTagId != null) {
-            await db
-                .into(db.characterTags)
-                .insertOnConflictUpdate(
-                  CharacterTagsCompanion.insert(
-                    characterId: newCharId,
-                    tagId: newTagId,
-                  ),
-                );
+            charTagRows.add(
+              CharacterTagsCompanion.insert(
+                characterId: newCharId,
+                tagId: newTagId,
+              ),
+            );
           }
+        }
+
+        // Batch-insert all child rows inside the atomic transaction
+        if (fieldRows.isNotEmpty ||
+            statRows.isNotEmpty ||
+            galleryRows.isNotEmpty ||
+            charGroupRows.isNotEmpty ||
+            timelineRows.isNotEmpty ||
+            relationRows.isNotEmpty ||
+            charTagRows.isNotEmpty) {
+          await db.batch((batch) {
+            if (fieldRows.isNotEmpty) {
+              batch.insertAll(db.characterFields, fieldRows);
+            }
+            if (statRows.isNotEmpty) {
+              batch.insertAll(db.characterStats, statRows);
+            }
+            if (galleryRows.isNotEmpty) {
+              batch.insertAll(db.characterGalleries, galleryRows);
+            }
+            if (charGroupRows.isNotEmpty) {
+              batch.insertAll(db.characterGroups, charGroupRows);
+            }
+            if (timelineRows.isNotEmpty) {
+              batch.insertAll(db.timelineEvents, timelineRows);
+            }
+            if (relationRows.isNotEmpty) {
+              batch.insertAll(db.relations, relationRows);
+            }
+            if (charTagRows.isNotEmpty) {
+              batch.insertAll(
+                db.characterTags,
+                charTagRows,
+                mode: InsertMode.insertOrReplace,
+              );
+            }
+          });
         }
 
         // Handle Schema v10-v15 extended entities (lore, canvases, stories)

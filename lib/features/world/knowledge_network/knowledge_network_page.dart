@@ -33,6 +33,7 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
   final TransformationController _transformController =
       TransformationController();
   final TextEditingController _searchController = TextEditingController();
+  final KnowledgeNetworkTextCache _textCache = KnowledgeNetworkTextCache();
 
   Map<String, Offset> _positions = {};
   NetworkLayoutMode _currentLayoutMode = NetworkLayoutMode.galaxy;
@@ -60,6 +61,7 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
     _transformController.removeListener(_onTransformChanged);
     _transformController.dispose();
     _searchController.dispose();
+    _textCache.dispose();
     super.dispose();
   }
 
@@ -264,6 +266,7 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
                                   showOrbitGuides:
                                       _currentLayoutMode ==
                                       NetworkLayoutMode.galaxy,
+                                  textCache: _textCache,
                                 ),
                               ),
                             ),

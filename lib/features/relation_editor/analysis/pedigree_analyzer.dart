@@ -197,7 +197,9 @@ class PedigreeAnalyzer {
         continue;
       }
 
-      if (_isReachable(from: to, target: from, adjacency: dagChildrenOf)) {
+      if (dagChildrenOf[to]!.isNotEmpty &&
+          dagParentsOf[from]!.isNotEmpty &&
+          _isReachable(from: to, target: from, adjacency: dagChildrenOf)) {
         cyclicEdgeIds.add(edge.relationId);
         continue;
       }
@@ -260,9 +262,9 @@ class PedigreeAnalyzer {
       final v = pair.high;
       final isDirectLineal =
           ancestorsOf[u]!.contains(v) || ancestorsOf[v]!.contains(u);
-      final sharedAnc = ancestorsOf[u]!.intersection(ancestorsOf[v]!);
       final isCrossGenConsanguineous =
-          sharedAnc.isNotEmpty && baseGen[u]! != baseGen[v]!;
+          baseGen[u]! != baseGen[v]! &&
+          _hasIntersection(ancestorsOf[u]!, ancestorsOf[v]!);
 
       if (isDirectLineal || isCrossGenConsanguineous) {
         crossGenPartnersOf[u]!.add(v);
@@ -343,32 +345,43 @@ class PedigreeAnalyzer {
           return c != 0 ? c : a.high.compareTo(b.high);
         });
 
+    final propQueue = Queue<int>();
     for (int iter = 0; iter < sortedIds.length + 2; iter++) {
       bool changed = false;
       for (final pair in sortedSamePairs) {
         final a = pair.low;
         final b = pair.high;
-        if (gen[a]! == gen[b]!) continue;
+        final genA = gen[a]!;
+        final genB = gen[b]!;
+        if (genA == genB) continue;
 
-        final shared = math.min(maxGenCap, math.max(gen[a]!, gen[b]!));
-        final cand = Map<int, int>.from(gen);
-        cand[a] = shared;
-        cand[b] = shared;
-        for (final cid in topoOrder) {
-          for (final pid in dagParentsOf[cid]!) {
-            final target = math.min(maxGenCap, cand[pid]! + 1);
-            if (cand[cid]! < target) {
-              cand[cid] = target;
+        final lower = genA < genB ? a : b;
+        final higher = genA < genB ? b : a;
+        final shared = math.min(maxGenCap, math.max(genA, genB));
+        // If `higher` is reachable from `lower` in the DAG, raising `lower` to
+        // `shared` could push `higher` past `shared` and violate alignment.
+        if (ancestorsOf[higher]!.contains(lower)) {
+          continue;
+        }
+        if (gen[higher]! != shared) {
+          gen[higher] = shared;
+          propQueue.add(higher);
+        }
+        if (gen[lower]! < shared) {
+          gen[lower] = shared;
+          propQueue.add(lower);
+        }
+        while (propQueue.isNotEmpty) {
+          final pid = propQueue.removeFirst();
+          final target = math.min(maxGenCap, gen[pid]! + 1);
+          for (final cid in dagChildrenOf[pid]!) {
+            if (gen[cid]! < target) {
+              gen[cid] = target;
+              propQueue.add(cid);
             }
           }
         }
-        // Reject alignment if propagating descendants breaks the pair itself.
-        if (cand[a]! == cand[b]! && cand[a]! == shared) {
-          gen
-            ..clear()
-            ..addAll(cand);
-          changed = true;
-        }
+        changed = true;
       }
       if (!changed) break;
     }
@@ -596,6 +609,16 @@ class PedigreeAnalyzer {
     return false;
   }
 
+  static bool _hasIntersection(Set<int> a, Set<int> b) {
+    if (a.isEmpty || b.isEmpty) return false;
+    final smaller = a.length <= b.length ? a : b;
+    final larger = identical(smaller, a) ? b : a;
+    for (final v in smaller) {
+      if (larger.contains(v)) return true;
+    }
+    return false;
+  }
+
   static List<int> _topologicalSort(
     List<int> sortedIds,
     Map<int, Set<int>> parentsOf,
@@ -612,13 +635,23 @@ class PedigreeAnalyzer {
     while (ready.isNotEmpty) {
       final curr = ready.removeAt(0);
       order.add(curr);
-      final children = childrenOf[curr]!.toList()..sort();
+      final children = childrenOf[curr]!;
+      if (children.isEmpty) continue;
       for (final c in children) {
         final next = inDegree[c]! - 1;
         inDegree[c] = next;
         if (next == 0) {
-          ready.add(c);
-          ready.sort();
+          int lo = 0;
+          int hi = ready.length;
+          while (lo < hi) {
+            final mid = (lo + hi) >> 1;
+            if (ready[mid] < c) {
+              lo = mid + 1;
+            } else {
+              hi = mid;
+            }
+          }
+          ready.insert(lo, c);
         }
       }
     }

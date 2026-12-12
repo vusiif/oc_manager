@@ -14,7 +14,12 @@
 - **无限动态画布与手势互斥锁**：关系图谱解除物理视口限制（`constrained: false`），引入 `_isNodeInteracting` 手势互斥锁彻底解决平移抢夺；三级 LOD (`full`, `medium`, `overview`) 全部支持桌面右键与触屏长按，平移缩放无边界限制。
 - **全工程单文件行数合规**：严格执行模块化拆分，保持高内聚低耦合；核心列表已全面虚拟化/分页。
 - **资源安全与无泄漏生命周期**：移除已 EOL 的 `sqlite3_flutter_libs` 直连 `sqlite3` 3.x；补齐世界观只读防误改锁与回收站/导出包全量百科与故事线覆盖。
-- **自动化测试套件**：全量 **404 项测试用例全部 100% 绿色通过**，`dart format` 0 变更（359 个文件），`flutter analyze` 保持 **0 issues**。
+- **自动化测试套件**：全量 **426 项测试用例全部 100% 绿色通过**，`dart format` 0 变更（362 个文件），`flutter analyze` 保持 **0 issues**。
+
+### 全链路性能优化闭环 (2026-12-12 · OPT-01 ~ OPT-06)
+- [x] **图形渲染与力导向排布优化 (OPT-01 & OPT-02)**：`RelationCanvasPainter` / `PedigreeEdgePainter` 落地徽章 `TextPainter` O(1) LRU 缓存、去非选中态逐项高斯模糊、解析式单 `Path` 虚线与单遍前景分桶，1,000N/3,000E Full LOD 单帧由 `210.95ms` 降至 **`13.07ms` (-93.8%)**；`KnowledgeNetworkLayoutEngine` 改用 `Float64List`/`Int32List` + 空间哈希网格、`KnowledgeNetworkPainter` 落地概览 LOD 裁剪与 O(1) LRU 边标签缓存，1,000N 力导向排布由 `865.48ms` 降至 **`11.59ms` (-98.7%)**，1.0x/0.2x 帧耗时降至 **`0.71ms`/`2.03ms` (-99.5%+)**；
+- [x] **大列表 UI 虚拟化与缓存 (OPT-03)**：`WorldTableView` 缓存过滤/排序结果并改用固定列宽表头 + `ListView.builder` 虚拟化与轻量状态菜单（千人首屏 `1,321ms → 547ms`、翻页 `767ms → 305ms`）；`TreeSidebar` / `WorldTreeNode` / `GroupTreeNode` 全面切换至 `CustomScrollView` + `SliverFixedExtentList.builder`（千人未分组节点展开 `1,135ms → 77ms`，**-93.2%**）；
+- [x] **数据层查询、导入导出与谱系算法加速 (OPT-04 ~ OPT-06)**：设定集与 `.ocpkg` 导出查询按 `worldId`/分块 `isIn(450)` 下推且 `.ocpkg` 事务内批量 `db.batch` 写入（300C+200L 导入 `245.46ms → 85.76ms`，**-65.1%**）；磁盘 SQLite 启用 `WAL`/`synchronous=NORMAL`/`temp_store=MEMORY`/`cache_size=-16384`/`busy_timeout=5000`；`ConsistencyCheckerEngine.checkCharacter` 按需并发加载（`97.38ms → 4.56ms`，**-95.3%**）且 `Backlinks` 前置快速子串剪枝（`2.17ms → 0.70ms`）；`PedigreeAnalyzer` 与 `FamilyPedigreeLayoutEngine` 升级增量队列代际对齐与局部 `O(deg(a)×deg(b))` 减交叉（500N 家谱排布 `169.01ms → 21.46ms`，**-87.3%**）。
 
 ### 全栈质量、安全与架构审计整改闭环 (2026-12-11)
 - [x] **安全与数据保真加固 (Batch 1)**：全链路写 Provider / `.ocpkg` `targetWorldId` / 回收站 / `DraftsPage` / `WorldKanbanView` 接入 `WorldLockGuard`；`ImageStorageService` 严格校验沙盒边界（拦截外部绝对/Windows UNC 路径与符号链接越界，修复同毫秒文件覆盖）；新增 `SafeZipSession` 流式防 Zip 炸弹与符号链接校验；`ProjectBackupService` 升级为 `OpenMode.readOnly` 真只读预览、SHA-256 与 Schema 版本校验、WAL-checkpoint + Staging 原子双回滚与 `SettingsPage` `databaseProvider` 失效重建；修复回收站丢失 `canvasType` / 多画布 `graphLayouts`、`TrashDao` 多画布键冲突、`GroupDao` 删除外键约束、HTML `ch.status` XSS、MD ZIP `.`/`..` 路径段与 YAML/SVG 转义；
