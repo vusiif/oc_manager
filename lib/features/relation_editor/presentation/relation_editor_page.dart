@@ -45,7 +45,8 @@ class RelationEditorPage extends ConsumerStatefulWidget {
   ConsumerState<RelationEditorPage> createState() => _RelationEditorPageState();
 }
 
-class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
+class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
+    with WidgetsBindingObserver {
   static const double _compactBreakpoint = 720.0;
   static const double _wideDesktopBreakpoint = 1080.0;
 
@@ -71,6 +72,8 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _keyboardFocusNode.addListener(_onKeyboardFocusChanged);
     _avatarCache = AvatarImageCache();
     _actions = RelationQuickActionCoordinator(
       readContext: () => context,
@@ -161,7 +164,31 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _resetModifiersAndInteraction();
+    }
+  }
+
+  void _onKeyboardFocusChanged() {
+    if (!_keyboardFocusNode.hasFocus) {
+      _resetModifiersAndInteraction();
+    }
+  }
+
+  void _resetModifiersAndInteraction() {
+    _controller.interactionController.setSpacePressed(false);
+    _controller.interactionController.setShiftPressed(false);
+    if (_controller.interactionController.isInteracting) {
+      _controller.interactionController.cancelActiveInteraction();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _keyboardFocusNode.removeListener(_onKeyboardFocusChanged);
     _keyboardFocusNode.dispose();
     _librarySearchFocusNode.dispose();
     _avatarCache.dispose();
@@ -192,11 +219,12 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
     }
   }
 
-  void _switchWorkspace() {
+  Future<void> _switchWorkspace() async {
     if (!mounted) return;
     final router = GoRouter.maybeOf(context);
     if (router == null) return;
-    unawaited(_controller.flushPendingSave());
+    await _controller.flushPendingSave();
+    if (!mounted) return;
     final targetRoute = widget.workspaceMode == GraphWorkspaceMode.family
         ? '/world/${widget.worldId}/graph'
         : '/world/${widget.worldId}/family-tree';
@@ -311,7 +339,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
       onAutoFamilyLayout: () => unawaited(_actions.autoFamilyLayout()),
       onOpenPathFinder: () => unawaited(_actions.openPathFinderDialog()),
       onOpenExport: () => unawaited(_exportCoordinator.openExportDialog()),
-      onSwitchWorkspace: _switchWorkspace,
+      onSwitchWorkspace: () => unawaited(_switchWorkspace()),
       onQuickAddParents: (id) => unawaited(_actions.quickAddParents(id)),
       onQuickAddSpouse: (id) => unawaited(_actions.quickAddSpouse(id)),
       onQuickAddChildren: (id) => unawaited(_actions.quickAddChildren(id)),
@@ -390,18 +418,24 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                     !isCompact && !_isFullscreen && showRightPanel;
                 final minimapExpanded = _minimapExpandedOverride ?? !isCompact;
 
-                return PopScope(
-                  canPop:
-                      !_isFullscreen &&
-                      !_controller.interactionController.isInteracting,
-                  onPopInvokedWithResult: (didPop, _) {
-                    if (didPop) return;
-                    if (_controller.interactionController.isInteracting) {
-                      _controller.interactionController
-                          .cancelActiveInteraction();
-                    } else if (_isFullscreen) {
-                      setState(() => _isFullscreen = false);
-                    }
+                return SelectiveRenderBuilder<bool>(
+                  renderListenable: _controller.renderNotifier,
+                  selector: (state) =>
+                      state.transient.kind != EditorInteractionKind.idle,
+                  builder: (context, isInteracting, child) {
+                    return PopScope(
+                      canPop: !_isFullscreen && !isInteracting,
+                      onPopInvokedWithResult: (didPop, _) {
+                        if (didPop) return;
+                        if (_controller.interactionController.isInteracting) {
+                          _controller.interactionController
+                              .cancelActiveInteraction();
+                        } else if (_isFullscreen) {
+                          setState(() => _isFullscreen = false);
+                        }
+                      },
+                      child: child!,
+                    );
                   },
                   child: Focus(
                     focusNode: _keyboardFocusNode,
@@ -485,7 +519,8 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                               onOpenExport: () => unawaited(
                                 _exportCoordinator.openExportDialog(),
                               ),
-                              onSwitchWorkspace: _switchWorkspace,
+                              onSwitchWorkspace: () =>
+                                  unawaited(_switchWorkspace()),
                             ),
                       body: Row(
                         children: [
@@ -523,9 +558,10 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
                                     ),
                                     _buildEmptyCanvasOverlay(isDark),
                                     _buildTopModeOverlay(isDark),
-                                    _buildFilterBannerOverlay(isDark),
-                                    if (isCompact)
-                                      _buildCompactInspectorButton(),
+                                    _buildFilterAndCompactInspectorOverlay(
+                                      isDark: isDark,
+                                      isCompact: isCompact,
+                                    ),
                                     _buildBottomControlsOverlay(
                                       canvasConstraints,
                                       minimapExpanded,
@@ -628,93 +664,109 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage> {
     );
   }
 
-  Widget _buildFilterBannerOverlay(bool isDark) {
+  Widget _buildFilterAndCompactInspectorOverlay({
+    required bool isDark,
+    required bool isCompact,
+  }) {
     return Positioned(
       top: AppSpacing.xxl + AppSpacing.md,
       left: AppSpacing.md,
       right: AppSpacing.md,
-      child: SelectiveRenderBuilder<EditorFilterState>(
-        renderListenable: _controller.renderNotifier,
-        selector: (state) => state.session.filter,
-        builder: (context, filter, _) {
-          if (filter.isEmpty) {
-            return const SizedBox.shrink();
-          }
-          final parts = <String>[
-            if (filter.hasActiveFilter) '已启用视图筛选',
-            if (filter.highlightedPathSummary != null)
-              filter.highlightedPathSummary!,
-          ];
-          return Align(
-            alignment: Alignment.topCenter,
-            child: Material(
-              elevation: 2,
-              borderRadius: AppRadius.radiusFull,
-              color: (isDark ? AppColors.darkSurface : AppColors.lightSurface)
-                  .withValues(alpha: 0.94),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: 4,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.filter_alt_outlined,
-                      size: 15,
-                      color: AppColors.brand,
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Flexible(
-                      child: Text(
-                        parts.join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelSmall,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SelectiveRenderBuilder<EditorFilterState>(
+            renderListenable: _controller.renderNotifier,
+            selector: (state) => state.session.filter,
+            builder: (context, filter, _) {
+              if (filter.isEmpty) {
+                return const SizedBox.shrink();
+              }
+              final parts = <String>[
+                if (filter.hasActiveFilter) '已启用视图筛选',
+                if (filter.highlightedPathSummary != null)
+                  filter.highlightedPathSummary!,
+              ];
+              return Padding(
+                padding: EdgeInsets.only(bottom: isCompact ? AppSpacing.xs : 0),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Material(
+                    elevation: 2,
+                    borderRadius: AppRadius.radiusFull,
+                    color:
+                        (isDark
+                                ? AppColors.darkSurface
+                                : AppColors.lightSurface)
+                            .withValues(alpha: 0.94),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.filter_alt_outlined,
+                            size: 15,
+                            color: AppColors.brand,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Flexible(
+                            child: Text(
+                              parts.join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 0,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => unawaited(
+                              _controller.clearFilter(clearPath: true),
+                            ),
+                            child: const Text(
+                              '清除',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.xs),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 0,
-                        ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      onPressed: () =>
-                          unawaited(_controller.clearFilter(clearPath: true)),
-                      child: const Text('清除', style: TextStyle(fontSize: 12)),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+              );
+            },
+          ),
+          if (isCompact)
+            SelectiveRenderBuilder<bool>(
+              renderListenable: _controller.renderNotifier,
+              selector: (state) =>
+                  state.session.selectedNodeIds.isNotEmpty ||
+                  state.session.selectedEdgeIds.isNotEmpty,
+              builder: (context, hasSel, _) {
+                if (!hasSel) return const SizedBox.shrink();
+                return Align(
+                  alignment: Alignment.topRight,
+                  child: FilledButton.tonalIcon(
+                    onPressed: _openMobileInspectorSheet,
+                    icon: const Icon(Icons.tune, size: 16),
+                    label: const Text('查看属性'),
+                  ),
+                );
+              },
             ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildCompactInspectorButton() {
-    return Positioned(
-      right: AppSpacing.md,
-      top: AppSpacing.xxl + AppSpacing.md,
-      child: SelectiveRenderBuilder<bool>(
-        renderListenable: _controller.renderNotifier,
-        selector: (state) =>
-            state.session.selectedNodeIds.isNotEmpty ||
-            state.session.selectedEdgeIds.isNotEmpty,
-        builder: (context, hasSel, _) {
-          if (!hasSel) return const SizedBox.shrink();
-          return FilledButton.tonalIcon(
-            onPressed: _openMobileInspectorSheet,
-            icon: const Icon(Icons.tune, size: 16),
-            label: const Text('查看属性'),
-          );
-        },
+        ],
       ),
     );
   }

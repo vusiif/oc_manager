@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:archive/archive.dart';
+import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -85,73 +85,119 @@ class ProjectBackupService {
   Future<void> exportFullProjectBundle(String outputPath) async {
     final tempDir = Directory.systemTemp.createTempSync('oc_export_bundle_');
     final tempDbPath = p.join(tempDir.path, 'database.db');
+    final outputFile = File(outputPath);
+    final tempZipFile = File('$outputPath.tmp');
 
     try {
-      // 1. Export atomic database snapshot
+      // 1. Export atomic database snapshot and stream SHA-256
       await db.backupTo(tempDbPath);
-      final dbBytes = await File(tempDbPath).readAsBytes();
-      final dbChecksum = sha256.convert(dbBytes).toString();
+      final tempDbFile = File(tempDbPath);
+      final dbChecksum = (await sha256.bind(tempDbFile.openRead()).first)
+          .toString();
 
-      final archive = Archive();
+      if (!await outputFile.parent.exists()) {
+        await outputFile.parent.create(recursive: true);
+      }
+      if (await tempZipFile.exists()) {
+        await tempZipFile.delete();
+      }
 
-      // 2. Add database.db to archive
-      archive.addFile(ArchiveFile('database.db', dbBytes.length, dbBytes));
+      final encoder = ZipFileEncoder();
+      encoder.create(tempZipFile.path);
+      bool encoderClosed = false;
 
-      // 3. Collect media files from sandbox
-      final imageService = ImageStorageService.instance;
-      final baseDir = await imageService.getBaseDir();
-      int mediaCount = 0;
+      try {
+        // 2. Stream database.db to archive
+        await encoder.addFile(tempDbFile, 'database.db');
 
-      if (baseDir.existsSync()) {
-        final entities = baseDir.listSync(recursive: true);
-        for (final entity in entities) {
-          if (entity is File) {
-            final ext = p.extension(entity.path).toLowerCase();
+        // 3. Collect media files from sandbox (no symlink traversal, canonical boundary check)
+        final imageService = ImageStorageService.instance;
+        final baseDir = await imageService.getBaseDir();
+        int mediaCount = 0;
+
+        if (baseDir.existsSync()) {
+          final canonicalBase = p.canonicalize(baseDir.path);
+          final realBase = p.canonicalize(baseDir.resolveSymbolicLinksSync());
+          final entities = baseDir.listSync(
+            recursive: true,
+            followLinks: false,
+          );
+          for (final entity in entities) {
+            if (entity is! File) continue;
+
+            final canonicalPath = p.canonicalize(entity.path);
+            if (!p.isWithin(canonicalBase, canonicalPath)) {
+              continue;
+            }
+            try {
+              final realPath = p.canonicalize(
+                entity.resolveSymbolicLinksSync(),
+              );
+              if (!p.isWithin(realBase, realPath)) {
+                continue;
+              }
+            } catch (_) {
+              continue;
+            }
+
+            final ext = p.extension(canonicalPath).toLowerCase();
             if (!allowedBackupMediaExtensions.contains(ext)) {
               continue;
             }
             final relPath = p
-                .relative(entity.path, from: baseDir.path)
+                .relative(canonicalPath, from: canonicalBase)
                 .replaceAll(r'\', '/');
-            final fileBytes = await entity.readAsBytes();
-            archive.addFile(
-              ArchiveFile('media/$relPath', fileBytes.length, fileBytes),
-            );
+            await encoder.addFile(entity, 'media/$relPath');
             mediaCount++;
           }
         }
+
+        // 4. Gather counts for manifest
+        final worlds = await db.select(db.worlds).get();
+        final characters = await db.select(db.characters).get();
+
+        // 5. Build and add manifest.json
+        final manifestMap = {
+          'format': 'oc_project_backup_v1',
+          'schemaVersion': db.schemaVersion,
+          'appVersion': '2.2.0',
+          'createdAt': DateTime.now().toIso8601String(),
+          'worldCount': worlds.length,
+          'characterCount': characters.length,
+          'mediaCount': mediaCount,
+          'databaseSha256': dbChecksum,
+        };
+
+        final manifestBytes = utf8.encode(jsonEncode(manifestMap));
+        encoder.addArchiveFile(
+          ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+        );
+
+        await encoder.close();
+        encoderClosed = true;
+      } catch (_) {
+        if (!encoderClosed) {
+          try {
+            await encoder.close();
+          } catch (_) {}
+        }
+        try {
+          if (await tempZipFile.exists()) {
+            await tempZipFile.delete();
+          }
+        } catch (_) {}
+        rethrow;
       }
 
-      // 4. Gather counts for manifest
-      final worlds = await db.select(db.worlds).get();
-      final characters = await db.select(db.characters).get();
-
-      // 5. Build and add manifest.json
-      final manifestMap = {
-        'format': 'oc_project_backup_v1',
-        'schemaVersion': db.schemaVersion,
-        'appVersion': '2.2.0',
-        'createdAt': DateTime.now().toIso8601String(),
-        'worldCount': worlds.length,
-        'characterCount': characters.length,
-        'mediaCount': mediaCount,
-        'databaseSha256': dbChecksum,
-      };
-
-      final manifestBytes = utf8.encode(jsonEncode(manifestMap));
-      archive.addFile(
-        ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
-      );
-
-      // 6. Encode and write zip
-      final zipEncoder = ZipEncoder();
-      final zipData = zipEncoder.encode(archive);
-
-      final targetFile = File(outputPath);
-      if (await targetFile.exists()) {
-        await targetFile.delete();
-      }
-      await targetFile.writeAsBytes(zipData);
+      // 6. Atomically replace outputPath with completed streaming zip
+      await _replaceFileAtomically(tempZipFile, outputFile);
+    } catch (_) {
+      try {
+        if (await tempZipFile.exists()) {
+          await tempZipFile.delete();
+        }
+      } catch (_) {}
+      rethrow;
     } finally {
       try {
         if (tempDir.existsSync()) {
@@ -187,6 +233,23 @@ class ProjectBackupService {
     }
   }
 
+  void _assertRequiredCoreTables(sqlite.Database rawDb) {
+    final rows = rawDb.select(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('worlds', 'characters');",
+    );
+    final foundTables = rows
+        .map((r) => r['name']?.toString())
+        .whereType<String>()
+        .toSet();
+    const requiredTables = {'worlds', 'characters'};
+    final missingTables = requiredTables.difference(foundTables);
+    if (missingTables.isNotEmpty) {
+      throw FormatException(
+        '无效的 OC Manager 数据库文件：缺少核心数据表 (${missingTables.join(', ')})',
+      );
+    }
+  }
+
   /// Opens [file] strictly READ-ONLY via sqlite3 so inspection NEVER runs
   /// Drift `onUpgrade` or modifies the user's backup `.db` file.
   BackupInspectionResult _inspectDatabaseSnapshot(File file, int fileLength) {
@@ -202,6 +265,8 @@ class ProjectBackupService {
       if (status != 'ok') {
         throw Exception('数据库快照完整性校验失败 (PRAGMA integrity_check failed)');
       }
+
+      _assertRequiredCoreTables(rawDb);
 
       final versionRows = rawDb.select('PRAGMA user_version;');
       final schemaVersion = versionRows.isNotEmpty
@@ -246,6 +311,8 @@ class ProjectBackupService {
       if (status != 'ok') {
         throw Exception('数据库完整性检查失败 (PRAGMA integrity_check failed)');
       }
+
+      _assertRequiredCoreTables(rawDb);
 
       final versionRows = rawDb.select('PRAGMA user_version;');
       final actualSchemaVersion = versionRows.isNotEmpty
@@ -305,13 +372,21 @@ class ProjectBackupService {
 
     final manifestJson =
         jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
+    final format = manifestJson['format'] as String?;
     final schemaVersion = (manifestJson['schemaVersion'] as num?)?.toInt() ?? 9;
     final worldCount = (manifestJson['worldCount'] as num?)?.toInt() ?? 0;
     final characterCount =
         (manifestJson['characterCount'] as num?)?.toInt() ?? 0;
     final mediaCount = (manifestJson['mediaCount'] as num?)?.toInt() ?? 0;
     final createdAtStr = manifestJson['createdAt'] as String?;
-    final checksum = manifestJson['databaseSha256'] as String?;
+    final checksum = (manifestJson['databaseSha256'] as String?)?.trim();
+
+    if (format == 'oc_project_backup_v1' &&
+        (checksum == null || checksum.isEmpty)) {
+      throw const FormatException(
+        '无效的项目备份包：manifest.json 缺少必需的 databaseSha256 校验和',
+      );
+    }
 
     return BackupInspectionResult(
       type: BackupType.fullProject,
@@ -434,14 +509,17 @@ class ProjectBackupService {
           throw Exception('备份包中未找到 database.db');
         }
 
-        // Verify SHA-256 checksum if present in manifest.json
+        // Require non-empty SHA-256 checksum in manifest.json and verify staged database.db
         final expectedChecksum = inspection.checksum?.trim();
-        if (expectedChecksum != null && expectedChecksum.isNotEmpty) {
-          final actualDigest = await sha256.bind(stagedDbFile.openRead()).first;
-          if (actualDigest.toString().toLowerCase() !=
-              expectedChecksum.toLowerCase()) {
-            throw Exception('安全拦截：备份包数据库 SHA-256 校验和不匹配，文件可能已损坏或被篡改');
-          }
+        if (expectedChecksum == null || expectedChecksum.isEmpty) {
+          throw const FormatException(
+            '无效的项目备份包：manifest.json 缺少必需的 databaseSha256 校验和',
+          );
+        }
+        final actualDigest = await sha256.bind(stagedDbFile.openRead()).first;
+        if (actualDigest.toString().toLowerCase() !=
+            expectedChecksum.toLowerCase()) {
+          throw Exception('安全拦截：备份包数据库 SHA-256 校验和不匹配，文件可能已损坏或被篡改');
         }
 
         // Validate staged DB integrity & actual schema version strictly read-only
@@ -476,11 +554,11 @@ class ProjectBackupService {
       bool mediaMovedToBackup = false;
 
       try {
-        // 4. Swap DB file cleanly
+        // 4. Swap DB file cleanly (mark swapped before mutating WAL/SHM/DB so mid-copy failure rolls back)
+        dbSwapped = true;
         if (await walFile.exists()) await walFile.delete();
         if (await shmFile.exists()) await shmFile.delete();
         await stagedDbFile.copy(dbFile.path);
-        dbSwapped = true;
 
         // Verify swapped DB read-only
         _validateDatabaseFileReadOnly(dbFile);
@@ -516,18 +594,16 @@ class ProjectBackupService {
           restoredMediaFiles: extractedMediaCount,
         );
       } catch (e) {
-        // Rollback DB
+        // Rollback DB: only delete rollbackBakFile after copy back to dbFile succeeds
         if (dbSwapped && hasDbRollback && await rollbackBakFile.exists()) {
           try {
             if (await walFile.exists()) await walFile.delete();
             if (await shmFile.exists()) await shmFile.delete();
             await rollbackBakFile.copy(dbFile.path);
             await rollbackBakFile.delete();
-          } catch (_) {}
-        } else if (hasDbRollback && await rollbackBakFile.exists()) {
-          try {
-            await rollbackBakFile.delete();
-          } catch (_) {}
+          } catch (_) {
+            // Preserve rollbackBakFile if rollback failed so manual recovery remains possible
+          }
         }
 
         // Rollback Media
@@ -548,6 +624,21 @@ class ProjectBackupService {
           stagingDir.deleteSync(recursive: true);
         }
       } catch (_) {}
+    }
+  }
+
+  static Future<void> _replaceFileAtomically(
+    File tempFile,
+    File targetFile,
+  ) async {
+    try {
+      await tempFile.rename(targetFile.path);
+      return;
+    } on FileSystemException {
+      if (await targetFile.exists()) {
+        await targetFile.delete();
+      }
+      await tempFile.rename(targetFile.path);
     }
   }
 

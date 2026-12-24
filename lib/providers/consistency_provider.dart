@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/consistency/consistency_checker_engine.dart';
 import 'database_provider.dart';
 
+export '../core/consistency/consistency_models.dart' show IssueHandlingStatus;
+
 final consistencyEngineProvider = Provider<ConsistencyCheckerEngine>((ref) {
   final db = ref.watch(databaseProvider);
   return ConsistencyCheckerEngine(db);
@@ -32,6 +34,8 @@ Map<String, RuleConfig> createDefaultRuleConfigs() => {
 class WorldRuleConfigsNotifier extends StateNotifier<Map<String, RuleConfig>> {
   final ConsistencyConfigService? _service;
   final int? _worldId;
+  bool _hasLocalMutation = false;
+  Future<void> _pendingPersist = Future<void>.value();
 
   WorldRuleConfigsNotifier({
     ConsistencyConfigService? service,
@@ -46,8 +50,11 @@ class WorldRuleConfigsNotifier extends StateNotifier<Map<String, RuleConfig>> {
   }
 
   Future<void> _loadFromDisk() async {
-    if (_service == null || _worldId == null) return;
-    final saved = await _service.loadRuleConfigs(_worldId);
+    final service = _service;
+    final worldId = _worldId;
+    if (service == null || worldId == null) return;
+    final saved = await service.loadRuleConfigs(worldId);
+    if (!mounted || _hasLocalMutation) return;
     if (saved.isNotEmpty) {
       final merged = createDefaultRuleConfigs()..addAll(saved);
       state = merged;
@@ -55,6 +62,7 @@ class WorldRuleConfigsNotifier extends StateNotifier<Map<String, RuleConfig>> {
   }
 
   void toggleRule(String ruleId) {
+    _hasLocalMutation = true;
     final current = state[ruleId] ?? const RuleConfig(enabled: true);
     final updated = Map<String, RuleConfig>.from(state);
     updated[ruleId] = current.copyWith(enabled: !current.enabled);
@@ -63,6 +71,7 @@ class WorldRuleConfigsNotifier extends StateNotifier<Map<String, RuleConfig>> {
   }
 
   void setRuleSeverity(String ruleId, IssueSeverity? customSeverity) {
+    _hasLocalMutation = true;
     final current = state[ruleId] ?? const RuleConfig(enabled: true);
     final updated = Map<String, RuleConfig>.from(state);
     updated[ruleId] = current.copyWith(
@@ -74,6 +83,7 @@ class WorldRuleConfigsNotifier extends StateNotifier<Map<String, RuleConfig>> {
   }
 
   void resetDefaults() {
+    _hasLocalMutation = true;
     state = createDefaultRuleConfigs();
     _persist();
   }
@@ -81,10 +91,15 @@ class WorldRuleConfigsNotifier extends StateNotifier<Map<String, RuleConfig>> {
   void _persist() {
     final service = _service;
     final worldId = _worldId;
-    if (service != null && worldId != null) {
-      service.saveRuleConfigs(worldId, state);
-    }
+    if (service == null || worldId == null) return;
+    final snapshot = Map<String, RuleConfig>.from(state);
+    _pendingPersist = _pendingPersist
+        .catchError((_) {})
+        .then((_) => service.saveRuleConfigs(worldId, snapshot));
   }
+
+  /// Wait until all queued persistence writes have completed.
+  Future<void> waitForPendingWrites() => _pendingPersist;
 }
 
 final worldRuleConfigsProvider =
@@ -127,18 +142,13 @@ final worldEnabledRulesProvider = Provider.family<Set<String>, int>((
       .toSet();
 });
 
-/// Issue 处理状态枚举 (CONSIST-005: 检查结果工作台)
-enum IssueHandlingStatus {
-  active, // 待处理
-  ignored, // 已忽略 (不参与健康指数扣分)
-  resolved, // 创作者标记已解决
-}
-
 /// 维护世界观维度 Issue 的忽略/解决状态 (CONSIST-005 & CONSIST-006: 数据库持久化)
 class IssueStatusNotifier
     extends StateNotifier<Map<String, IssueHandlingStatus>> {
   final ConsistencyConfigService? _service;
   final int? _worldId;
+  bool _hasLocalMutation = false;
+  Future<void> _pendingPersist = Future<void>.value();
 
   IssueStatusNotifier({
     ConsistencyConfigService? service,
@@ -157,12 +167,14 @@ class IssueStatusNotifier
     final worldId = _worldId;
     if (service == null || worldId == null) return;
     final saved = await service.loadIssueStatuses(worldId);
+    if (!mounted || _hasLocalMutation) return;
     if (saved.isNotEmpty) {
       state = saved;
     }
   }
 
   void setStatus(String issueId, IssueHandlingStatus status) {
+    _hasLocalMutation = true;
     if (status == IssueHandlingStatus.active) {
       final updated = Map<String, IssueHandlingStatus>.from(state)
         ..remove(issueId);
@@ -179,6 +191,7 @@ class IssueStatusNotifier
       setStatus(issueId, IssueHandlingStatus.resolved);
   void reset(String issueId) => setStatus(issueId, IssueHandlingStatus.active);
   void clearAll() {
+    _hasLocalMutation = true;
     state = {};
     _persist();
   }
@@ -186,10 +199,15 @@ class IssueStatusNotifier
   void _persist() {
     final service = _service;
     final worldId = _worldId;
-    if (service != null && worldId != null) {
-      service.saveIssueStatuses(worldId, state);
-    }
+    if (service == null || worldId == null) return;
+    final snapshot = Map<String, IssueHandlingStatus>.from(state);
+    _pendingPersist = _pendingPersist
+        .catchError((_) {})
+        .then((_) => service.saveIssueStatuses(worldId, snapshot));
   }
+
+  /// Wait until all queued persistence writes have completed.
+  Future<void> waitForPendingWrites() => _pendingPersist;
 }
 
 final worldIssueStatusProvider =

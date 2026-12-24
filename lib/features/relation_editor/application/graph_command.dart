@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show mapEquals;
 
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
+import '../domain/relation_constants.dart'
+    show genderbendRelationTypes, spouseRelationTypes;
 import 'graph_repository.dart';
 
 /// Transactional, undoable canvas command operating against a fixed
@@ -298,9 +300,29 @@ class UpdateRelationCommand extends GraphCommand {
     required super.worldId,
     required super.canvasId,
     required this.previous,
-    required this.next,
+    required GraphEdgeData next,
   }) : assert(previous.relationId == next.relationId),
+       next = _detachFromFamilyGroup(previous, next),
        super(label: '修改关系「${next.relationType}」');
+
+  /// Moving a relation into spouse or genderbend types must drop its
+  /// `family_*` group so it is never routed as a pedigree trunk, while
+  /// preserving custom parent-child labels (e.g. `'义亲子'`). [previous]
+  /// keeps the original group id, so Undo restores it.
+  static GraphEdgeData _detachFromFamilyGroup(
+    GraphEdgeData previous,
+    GraphEdgeData next,
+  ) {
+    final group = next.relationGroupId;
+    final nextType = next.relationType.trim();
+    if (group != null &&
+        group.startsWith('family_') &&
+        (spouseRelationTypes.contains(nextType) ||
+            genderbendRelationTypes.contains(nextType))) {
+      return next.copyWith(clearRelationGroupId: true);
+    }
+    return next;
+  }
 
   @override
   bool get isNoOp => previous == next;
@@ -361,7 +383,13 @@ class DeleteRelationsCommand extends GraphCommand {
 
   @override
   Future<void> undo(GraphRepository repo) {
-    return repo.restoreRelations(worldId: worldId, relations: deletedEdges);
+    return repo.restoreRelations(
+      worldId: worldId,
+      relations: deletedEdges,
+      allowSelfLoop: deletedEdges.any(
+        (e) => e.fromCharacterId == e.toCharacterId,
+      ),
+    );
   }
 
   @override
@@ -584,8 +612,23 @@ class CompositeGraphCommand extends GraphCommand {
 
   @override
   Future<void> undo(GraphRepository repo) async {
-    for (final cmd in commands.reversed) {
-      await cmd.undo(repo);
+    final undone = <GraphCommand>[];
+    try {
+      for (final cmd in commands.reversed) {
+        await cmd.undo(repo);
+        undone.add(cmd);
+      }
+    } catch (_) {
+      // Re-apply already reverted sub-steps in forward order so a failed undo
+      // leaves the persisted state matching the (unchanged) document.
+      for (final cmd in undone.reversed) {
+        try {
+          await cmd.execute(repo);
+        } catch (_) {
+          // Best-effort restoration for already reverted sub-steps.
+        }
+      }
+      rethrow;
     }
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/timeline_provider.dart';
 import 'widgets/character_timeline_event_card.dart';
@@ -43,9 +44,13 @@ class CharacterTimelineSection extends ConsumerWidget {
                   color: theme.colorScheme.primary,
                 ),
                 const SizedBox(width: 8),
-                const Text(
-                  '生平大事记与时间线',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                const Flexible(
+                  child: Text(
+                    '生平大事记与时间线',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 eventsAsync.when(
@@ -286,8 +291,23 @@ class CharacterTimelineSection extends ConsumerWidget {
           ),
           FilledButton(
             onPressed: () async {
-              Navigator.of(ctx).pop();
-              await ref.read(timelineActionsProvider).deleteEvent(event.id);
+              try {
+                await ref.read(timelineActionsProvider).deleteEvent(event.id);
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              } catch (e) {
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                if (context.mounted) {
+                  final msg = e is WorldLockedException
+                      ? e.toString()
+                      : '删除生平事件失败: $e';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(msg),
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                  );
+                }
+              }
             },
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             child: const Text('确认删除'),

@@ -11,13 +11,20 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **426 / 426 项全部通过 (100%)** | 包含全链路性能优化专项（OPT-01 ~ OPT-06，新增 22 项单测与虚拟化 Widget 测试）、Relation Studio 2.0 双图、现代精工创作工作台 UI 主题/全页测试、人性化家族卡片、复杂谱系与全库核心回归（回收站恢复、`.ocpkg` v2.0、深度检索、只读锁、无障碍等） |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（362 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **495 / 495 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（368 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.47+ / Dart 3.13+ + Riverpod 2.6 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2026-12-24] 阶段 BD：Helium 全量审查与 Batch A–D 系统性整改闭环（零 Schema 变更 · 保持 v17）
+- **Batch A（紧急热修与 30 天回收站自动清理）**：修复世界观专属 `Templates` 外键级联快照清理（`WorldTrashHandler`）、备份恢复后 `trashActionsProvider` 重建 `AppDatabase` 引用并重置导航栈、`App` 启动幂等调度 `cleanExpiredTrash`（30 天）与 `TrashPage` 安全 JSON 解析；修复 `ProjectBackupService` `dbSwapped` 回滚顺序、核心表/SHA-256 强制校验与流式 ZIP/原子替换；Android 清单启用 `allowBackup="false"` 与备份排除规则（包名/签名改名按确认延期）；修复命令面板先 `pop` 丢执行、知识网络空筛选死循环与拖拽重绘失效，以及人物关系/故事分镜/编年史 4 处下拉框非法值断言崩溃。
+- **Batch B（数据安全隔离与核心引擎加固）**：`LoreDao.addCharacterRelation` 事务查重消重复行；`RelationActions.update` 保留 `relationGroupId` 并补齐跨界/自环校验；全链路补齐 `TemplateActions`/`TagActions.update`/`CharacterActions.update`/`Lore`/`Story`/`Timeline`/`Group`/`DriftGraphRepository` 锁守卫与跨世界归属校验及 `createdAt` 保护；升级 `.ocpkg` `skip`/`overwrite` 去重与 `filterConfig` ID 重映射、剧本导出世界观隔离与空章节排序崩溃修复；修复版本历史去重/实体类型/单事务恢复/百科逗号标签与角色 Diff 字段补全；修正一致性日期解析与规则误报、分析引擎图紧密度/入度中心性、`WikiLinkParser` 别名与 `PaletteExtractor` 原生 `Codec`/`Image` 释放。
+- **Batch C（Relation Studio 2.0 内核与 UI 稳定）**：修复 `switchCanvas` 重新订阅外部同步、`saveViewport` 屏蔽自触发重载、拖拽节点与冻结分身单步复合撤销、交叉联姻代际不坍塌与谱系分析拓扑缓存；修复 `SceneHitTester` 家族标签优先级与 1:1 去重、统一 `EdgeGeometry.displayLabel` 与 SVG `escapeXml` 控制字符过滤；修复 Flutter 3.x 文本焦点空格吞噬、失焦重置修饰键、触屏空白长按、头像等比解码、Android 顶栏 100px 防溢出及 5 个弹窗文件 `TextEditingController` 生命周期。
+- **Batch D（全应用 UI、无障碍、CI 与测试对齐）**：角色详情/故事工坊/标签/表格/百科接入锁定只读提示与异常反馈、海报 `ui.Image` 与 `RadarChart` `TextPainter` 释放、侧栏/看板拖放隔离、`SearchPage` 清空竞态修复；升级 `lightTextMuted`/`darkTextMuted`/暗色主按钮及百科/Diff 对比度达 WCAG AA >= 4.5:1，固定行高/网格接入 `textScalerOf` 并补齐 360px 窄屏适配；修正 v6/v12→v17 迁移测试、消除 4 处 `Future.delayed(50ms)` 延时测试、补齐 `TrashPage`/`TagManagementPage`/`BookletExportDialog`/XSS/路径安全测试、更新 Windows 元数据/`SetupIconFile`/CI Windows 测试与产物上传并移出 `.claude/settings.local.json` 跟踪。
+- **验证**：`dart format --output=none --set-exit-if-changed lib test tool`（368 文件 0 变更），`flutter analyze` **0 issues**，全量 `flutter test --reporter compact` **495 / 495** 全部通过（本次未重编 Windows/Android Release 安装包，分发前建议从最新 `HEAD` 重编）。
 
 ### [2026-12-12] 阶段 BC：全链路性能优化闭环（OPT-01 ~ OPT-06 · 零 Schema 变更）
 - **OPT-01 (P0 · Relation Studio 2.0 渲染管线)**：[`scene_render_cache.dart`](lib/features/relation_editor/rendering/scene_render_cache.dart) 新增 O(1) LRU 徽章 `TextPainter` 缓存；[`relation_style_helper.dart`](lib/features/relation_editor/rendering/relation_style_helper.dart) 移除非选中态逐项高斯模糊并新增解析式单 `Path` 虚线；[`pedigree_edge_painter.dart`](lib/features/relation_editor/rendering/pedigree_edge_painter.dart) 落地单遍前景分桶与子元素视口裁剪。`1000N/3000E` Full LOD 单帧 `210.95ms → 13.07ms` (**-93.8%**, 稳入 60fps 预算)。

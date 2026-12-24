@@ -135,10 +135,14 @@ class LoreDao extends DatabaseAccessor<AppDatabase> with _$LoreDaoMixin {
       final entities = await (select(
         loreEntities,
       )..where((t) => t.worldId.equals(worldId))).get();
-      final entityIds = entities.map((e) => e.id).toSet();
-      if (entityIds.isNotEmpty) {
+      final entityIds = entities.map((e) => e.id).toList();
+      for (var i = 0; i < entityIds.length; i += 450) {
+        final chunk = entityIds.sublist(
+          i,
+          i + 450 > entityIds.length ? entityIds.length : i + 450,
+        );
         await (db.update(db.storyScenes)
-              ..where((s) => s.locationId.isIn(entityIds)))
+              ..where((s) => s.locationId.isIn(chunk)))
             .write(const StoryScenesCompanion(locationId: Value(null)));
       }
       await (delete(
@@ -233,14 +237,43 @@ class LoreDao extends DatabaseAccessor<AppDatabase> with _$LoreDaoMixin {
     required int characterId,
     String role = '成员',
   }) async {
-    return into(loreRelations).insertOnConflictUpdate(
-      LoreRelationsCompanion(
-        worldId: Value(worldId),
-        loreId: Value(loreId),
-        characterId: Value(characterId),
-        role: Value(role),
-      ),
-    );
+    return transaction(() async {
+      final existing =
+          await (select(loreRelations)
+                ..where(
+                  (r) =>
+                      r.loreId.equals(loreId) &
+                      r.characterId.equals(characterId),
+                )
+                ..orderBy([(r) => OrderingTerm.asc(r.id)]))
+              .get();
+
+      if (existing.isNotEmpty) {
+        final primary = existing.first;
+        await (update(loreRelations)..where((r) => r.id.equals(primary.id)))
+            .write(LoreRelationsCompanion(role: Value(role)));
+        if (existing.length > 1) {
+          final duplicateIds = existing.skip(1).map((r) => r.id).toList();
+          for (var i = 0; i < duplicateIds.length; i += 450) {
+            final chunk = duplicateIds.sublist(
+              i,
+              i + 450 > duplicateIds.length ? duplicateIds.length : i + 450,
+            );
+            await (delete(loreRelations)..where((r) => r.id.isIn(chunk))).go();
+          }
+        }
+        return primary.id;
+      }
+
+      return into(loreRelations).insert(
+        LoreRelationsCompanion(
+          worldId: Value(worldId),
+          loreId: Value(loreId),
+          characterId: Value(characterId),
+          role: Value(role),
+        ),
+      );
+    });
   }
 
   /// 移除实体与人物的关联

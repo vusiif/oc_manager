@@ -203,11 +203,18 @@ class _CreateWorldNameDialogState
           child: const Text('取消'),
         ),
         FilledButton(
-          onPressed: () {
+          onPressed: () async {
             final name = _controller.text.trim();
-            if (name.isNotEmpty) {
-              ref.read(worldActionsProvider).create(name);
-              Navigator.pop(context);
+            if (name.isEmpty) return;
+            try {
+              await ref.read(worldActionsProvider).create(name);
+              if (context.mounted) Navigator.pop(context);
+            } catch (e) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text('创建世界观失败：$e')));
+              }
             }
           },
           child: const Text('创建'),

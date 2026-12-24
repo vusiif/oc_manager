@@ -3,8 +3,20 @@ import '../../data/database/app_database.dart';
 
 /// 维基式人名双向链接解析工具
 class WikiLinkParser {
-  /// 匹配 [[角色名]] 的正则表达式（排除换行与反括号）
-  static final RegExp wikiLinkRegex = RegExp(r'\[\[([^\]\r\n]+)\]\]');
+  /// 匹配 [[角色名]] 或 [[目标|显示名]] 的正则表达式（排除换行与嵌套方括号）
+  static final RegExp wikiLinkRegex = RegExp(r'\[\[([^\[\]\r\n]+)\]\]');
+
+  /// 解析双链内部语法：`Target` 或 `Target|Display`
+  static ({String target, String display}) parseLinkContent(String raw) {
+    final pipeIdx = raw.indexOf('|');
+    if (pipeIdx < 0) {
+      final trimmed = raw.trim();
+      return (target: trimmed, display: trimmed);
+    }
+    final target = raw.substring(0, pipeIdx).trim();
+    final display = raw.substring(pipeIdx + 1).trim();
+    return (target: target, display: display.isNotEmpty ? display : target);
+  }
 
   /// 从一段文本中提取所有被引用的名字（去重并保留出现次序）
   static List<String> extractTargetNames(String text) {
@@ -12,9 +24,11 @@ class WikiLinkParser {
     final matches = wikiLinkRegex.allMatches(text);
     final names = <String>{};
     for (final m in matches) {
-      final name = m.group(1)?.trim();
-      if (name != null && name.isNotEmpty) {
-        names.add(name);
+      final raw = m.group(1);
+      if (raw == null) continue;
+      final target = parseLinkContent(raw).target;
+      if (target.isNotEmpty) {
+        names.add(target);
       }
     }
     return names.toList();
@@ -40,33 +54,46 @@ class WikiLinkParser {
     for (final match in wikiLinkRegex.allMatches(text)) {
       final raw = match.group(1);
       if (raw == null) continue;
-      final trimmed = raw.trim();
-      if (trimmed.isEmpty) continue;
-      if (trimmed == cleanTarget || trimmed.toLowerCase() == lowerTarget) {
+      final target = parseLinkContent(raw).target;
+      if (target.isEmpty) continue;
+      if (target == cleanTarget || target.toLowerCase() == lowerTarget) {
         return true;
       }
     }
     return false;
   }
 
-  /// 提取包含指定角色名引用的上下文摘要句子（前后截取）
+  /// 提取包含指定角色名双链引用的上下文摘要句子（要求显式 [[...]] 语法匹配，前后截取）
   static List<String> extractContextSnippets(String text, String targetName) {
     if (text.isEmpty || targetName.isEmpty) return const [];
     final cleanTarget = targetName.trim();
+    if (cleanTarget.isEmpty) return const [];
+    final lowerTarget = cleanTarget.toLowerCase();
+
     final lines = text.split('\n');
     final snippets = <String>[];
 
     for (final line in lines) {
       final trimmed = line.trim();
-      if (trimmed.isEmpty) continue;
+      if (trimmed.isEmpty || !trimmed.contains('[[')) continue;
 
-      if (trimmed.contains('[[$cleanTarget]]') ||
-          trimmed.contains(cleanTarget)) {
-        // 如果该行过长，截取包含关键词的前后 80 个字符
-        final idx = trimmed.indexOf(cleanTarget);
-        if (trimmed.length > 120 && idx >= 0) {
-          final start = (idx - 30).clamp(0, trimmed.length);
-          final end = (idx + cleanTarget.length + 50).clamp(0, trimmed.length);
+      RegExpMatch? matchedLink;
+      for (final m in wikiLinkRegex.allMatches(trimmed)) {
+        final raw = m.group(1);
+        if (raw == null) continue;
+        final target = parseLinkContent(raw).target;
+        if (target.isNotEmpty &&
+            (target == cleanTarget || target.toLowerCase() == lowerTarget)) {
+          matchedLink = m;
+          break;
+        }
+      }
+
+      if (matchedLink != null) {
+        // 如果该行过长，截取包含匹配双链的前后上下文
+        if (trimmed.length > 120) {
+          final start = (matchedLink.start - 30).clamp(0, trimmed.length);
+          final end = (matchedLink.end + 50).clamp(0, trimmed.length);
           final sub = trimmed.substring(start, end);
           final prefix = start > 0 ? '…' : '';
           final suffix = end < trimmed.length ? '…' : '';
@@ -119,8 +146,10 @@ class WikiLinkParser {
         );
       }
 
-      // 2. 双向链接 [[实体名]]
-      final rawTargetName = match.group(1)?.trim() ?? '';
+      // 2. 双向链接 [[实体名]] 或 [[实体名|显示别称]]
+      final parsedLink = parseLinkContent(match.group(1) ?? '');
+      final rawTargetName = parsedLink.target;
+      final displayLabel = parsedLink.display;
       final targetChar = nameToCharacterMap[rawTargetName];
       final targetLore = nameToLoreEntityMap?[rawTargetName];
 
@@ -162,7 +191,7 @@ class WikiLinkParser {
                       ),
                       const SizedBox(width: 3),
                       Text(
-                        rawTargetName,
+                        displayLabel,
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -211,7 +240,7 @@ class WikiLinkParser {
                       Icon(loreIcon, size: 13, color: loreColor),
                       const SizedBox(width: 3),
                       Text(
-                        rawTargetName,
+                        displayLabel,
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -255,7 +284,7 @@ class WikiLinkParser {
                     ),
                     const SizedBox(width: 3),
                     Text(
-                      rawTargetName,
+                      displayLabel,
                       style: TextStyle(
                         fontSize: 12.5,
                         color: theme.colorScheme.outline,

@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white&style=flat-square" alt="Dart" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-4CAF50?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v17-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Tests-426%2F426%20Passed-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-495%2F495%20Passed-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(Atomic%20%26%20Isolation)-orange?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
 </p>
@@ -223,7 +223,7 @@ lib/
 
 ### 前置环境要求
 1. **Flutter SDK**：`^3.47.0` 或更高版本（Channel stable）；
-2. **Dart SDK**：`^3.13.0`；
+2. **Dart SDK**：`^3.11.5`（当前验证环境 Dart `3.13.5` / Flutter `3.47.7`）；
 3. **Windows 桌面开发负载**：Visual Studio 2022 生成工具（包含“使用 C++ 的桌面开发”工作负载）；
 4. **Inno Setup**（如需打包 Windows 安装包）：Inno Setup 6.x+；
 5. **Android SDK**（如需构建 Android APK）：API Level 33+。
@@ -243,7 +243,7 @@ dart run build_runner build --delete-conflicting-outputs
 # 4. 运行静态代码检查（保证 0 issues）
 flutter analyze
 
-# 5. 运行完整自动化测试套件（全量 426 项全部通过）
+# 5. 运行完整自动化测试套件（全量 495 项全部通过）
 flutter test
 
 # 6. 本地 Windows 桌面端调试运行
@@ -273,11 +273,12 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 
 ---
 
-## 🧪 自动化测试验证 (426 项全绿)
+## 🧪 自动化测试验证 (495 项全绿)
 
-项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据：
+项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据（另附性能基准脚本 `tool/perf_benchmark.dart`）：
 
-- **`test/relation_editor/` (64 项专项测试)**：**Relation Studio 2.0 双图工作台全链路套件**，覆盖关系图/家族谱系双图工作区过滤与画布隔离、`FamilyPedigreeLayoutEngine` 代际拓扑排版与相对防重定位、视口与负坐标往返、纯 Canvas 零重建交互、事务化 `CommandEngine` 与失败回滚、统一 `SceneGeometry` 多边/防穿卡家谱干支线/双线配偶条及精确曲线命中、响应式三栏与移动端布局、多画布生命周期与 `filterConfig` 持久化、自动布局预览/单步撤销与最短路径、PNG/SVG 统一场景导出、100/500/1000 节点规模压测以及磁盘 SQLite 文件多轮升级往返验证；
+- **`test/relation_editor/` (20 文件 · 113 项专项测试)**：**Relation Studio 2.0 双图工作台全链路套件**，覆盖关系图/家族谱系双图工作区过滤与画布隔离、`FamilyPedigreeLayoutEngine` 代际拓扑排版与相对防重定位、视口与负坐标往返、纯 Canvas 零重建交互、事务化 `CommandEngine` 与失败回滚、统一 `SceneGeometry` 多边/防穿卡家谱干支线/双线配偶条及精确曲线命中、响应式三栏与移动端布局、多画布生命周期与外部同步/`filterConfig` 持久化、自动布局预览/单步撤销与最短路径、PNG/SVG 统一场景导出、100/500/1000 节点规模压测以及磁盘 SQLite 文件多轮升级往返验证；
+- **`test/batch_a_*` / `test/batch_b_remediation_test.dart` / `test/batch_d_ui_security_test.dart`**：**2026-12-24 全量审计整改回归套件**，覆盖世界观模板外键级联回收与 30 天启动自动清理、备份恢复 `TrashActions` 重建与流式校验、命令面板与知识网络死循环/重绘保护、下拉框非法值防御、锁守卫与跨世界归属拦截、`LoreRelations` 去重、`.ocpkg` `skip`/`overwrite` 与 `filterConfig` 重映射、版本历史原子恢复、一致性规则与分析引擎边界、`TrashPage`/`TagManagementPage`/`BookletExportDialog` 窄屏与 XSS/路径安全验证；
 
 - **`test/consistency_timeline_age_test.dart`**：**时间与年龄一致性检查 (CONSIST-002)**，验证 `TimelineDateParser` 正负数与公元前/BCE/星历解析、模糊词条（太古/未知）安全避让不误断言、生卒年时序矛盾诊断、出生前事件与逝世后事件时序交叉验证（放行先祖开天与追思追封纪念类事件）、存活人设状态与死亡事件记录矛盾、以及凡人极端寿命提示；
 - **`test/consistency_rule_engine_test.dart`**：**设定一致性规则引擎基础 (CONSIST-001)**，验证 `ConsistencyRule` 抽象规则契约、`ConsistencyRuleRegistry` 规则注册与动态启停过滤、纯内存 `ConsistencyContext` 零依赖评估、修复建议与依据数据生成、以及 `checkCharacter` 单角色精准定向诊断；
@@ -305,7 +306,7 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 - **`test/character_gallery_test.dart`**：差分画廊 CRUD、封面原子联动与调色板主色提取算法；
 - **`test/character_stats_test.dart`**：六维雷达图属性预设、增删改查与极值边界防除零保护；
 - **`test/trash_and_isolation_test.dart`**：跨世界观数据隔离、软删除全量子表级联快照还原、**单角色删除关系快照与恢复自愈 (P0-03)**、以及**原世界观被物理删除后的孤儿角色安全降级恢复**；
-- **`test/relation_logic_test.dart`**：关系对配对唯一性、外框精确相交射线算法（圆形/矩形/菱形）及切线偏角判定；
+- **`test/relation_advanced_analysis_test.dart`**：图拓扑寻径、自动布局与关系分析算法校验；
 - **`test/settings_theme_test.dart`**：设置项幂等读写与主题模式持久化校验；
 - **`test/widget_test.dart`**：应用核心主流程加载与三栏工作台基础渲染断言。
 

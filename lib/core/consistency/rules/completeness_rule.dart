@@ -148,10 +148,17 @@ class CompletenessRule extends ConsistencyRule {
     // 2. 百科词条完整度检查 (全世界观模式下评估)
     if (!context.isSingleCharacterMode) {
       for (final lore in context.lores) {
-        final intentionalBlank = isIntentionalBlank(
-          name: lore.name,
-          description: '${lore.summary} ${lore.content}',
-        );
+        final intentionalBlank =
+            isIntentionalBlank(
+              name: lore.name,
+              description: lore.summary,
+              tags: lore.tags,
+            ) ||
+            isIntentionalBlank(
+              name: lore.name,
+              description: lore.content,
+              tags: lore.tags,
+            );
 
         // (C) 百科词条未明确分类 (CONSIST-004)
         final entityTypeStr = lore.entityType.trim();

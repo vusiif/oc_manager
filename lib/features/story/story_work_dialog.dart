@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../core/storage/image_storage_service.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/story_provider.dart';
@@ -66,13 +67,14 @@ class _StoryWorkDialogState extends ConsumerState<StoryWorkDialog> {
   }
 
   Future<void> _pickCoverImage() async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(source: ImageSource.gallery);
-    if (picked == null) return;
-
     try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(source: ImageSource.gallery);
+      if (picked == null) return;
+
       final savedRelativePath = await ImageStorageService.instance
           .saveAvatarImage(sourcePath: picked.path);
+      if (!mounted) return;
       setState(() {
         _coverImagePath = savedRelativePath;
       });
@@ -115,9 +117,13 @@ class _StoryWorkDialogState extends ConsumerState<StoryWorkDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存作品失败: $e')));
+        final msg = e is WorldLockedException ? e.toString() : '保存作品失败: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -147,13 +153,16 @@ class _StoryWorkDialogState extends ConsumerState<StoryWorkDialog> {
                     color: theme.colorScheme.primary,
                   ),
                   const SizedBox(width: 10),
-                  Text(
-                    isEdit ? '编辑故事作品' : '新建故事作品',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      isEdit ? '编辑故事作品' : '新建故事作品',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
-                  const Spacer(),
                   IconButton(
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.of(context).pop(),

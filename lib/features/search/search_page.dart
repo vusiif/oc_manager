@@ -20,6 +20,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   List<_SearchResultItem> _results = [];
   List<World> _worlds = [];
   bool _isSearching = false;
+  String? _errorMessage;
 
   Timer? _debounceTimer;
   int _queryVersion = 0;
@@ -58,15 +59,20 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Future<void> _executeSearch() async {
     final keyword = _searchController.text.trim();
     if (keyword.isEmpty) {
+      ++_queryVersion;
       setState(() {
         _results = [];
         _isSearching = false;
+        _errorMessage = null;
       });
       return;
     }
 
     final currentVersion = ++_queryVersion;
-    setState(() => _isSearching = true);
+    setState(() {
+      _isSearching = true;
+      _errorMessage = null;
+    });
 
     try {
       final db = ref.read(databaseProvider);
@@ -89,11 +95,15 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         setState(() {
           _results = items;
           _isSearching = false;
+          _errorMessage = null;
         });
       }
-    } catch (_) {
+    } catch (e) {
       if (mounted && currentVersion == _queryVersion) {
-        setState(() => _isSearching = false);
+        setState(() {
+          _isSearching = false;
+          _errorMessage = '$e';
+        });
       }
     }
   }
@@ -123,7 +133,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               onPressed: () {
                 _searchController.clear();
                 _debounceTimer?.cancel();
-                setState(() => _results = []);
+                ++_queryVersion;
+                setState(() {
+                  _results = [];
+                  _isSearching = false;
+                  _errorMessage = null;
+                });
               },
             ),
         ],
@@ -160,6 +175,37 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           Expanded(
             child: _isSearching
                 ? const Center(child: CircularProgressIndicator())
+                : _errorMessage != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.error_outline_rounded,
+                            size: 56,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            '搜索失败：$_errorMessage',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: _executeSearch,
+                            icon: const Icon(Icons.refresh_rounded, size: 16),
+                            label: const Text('重试'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
                 : _results.isEmpty
                 ? Center(
                     child: Column(
@@ -175,8 +221,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                         const SizedBox(height: 16),
                         Text(
                           _searchController.text.isEmpty
-                              ? '输入关键字（姓名、小传、自定义字段、标签、阵营）检索'
-                              : '没有找到匹配的人物',
+                              ? '输入关键字（姓名、小传、自定义字段、标签、阵营、百科与故事）检索'
+                              : '没有找到匹配的结果',
                           style: const TextStyle(
                             fontSize: 16,
                             color: Colors.grey,

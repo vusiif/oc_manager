@@ -32,6 +32,12 @@ class InteractionController {
   onMoveNodesCommit;
   final Future<void> Function(Map<String, Offset> updatedAliasPositions)?
   onMoveAliasesCommit;
+  final Future<void> Function(
+    Map<int, Offset> previousPositions,
+    Map<int, Offset> nextPositions,
+    Map<String, Offset> updatedAliasPositions,
+  )?
+  onMoveNodesAndAliasesCommit;
   final void Function(int fromCharacterId, int toCharacterId)?
   onConnectionCompleted;
   final void Function(
@@ -80,6 +86,7 @@ class InteractionController {
     required this.viewportController,
     this.onMoveNodesCommit,
     this.onMoveAliasesCommit,
+    this.onMoveNodesAndAliasesCommit,
     this.onConnectionCompleted,
     this.onEdgeDisambiguationRequested,
     this.onNodeDoubleTapped,
@@ -179,7 +186,7 @@ class InteractionController {
     final geometry = getSceneGeometry();
     for (int i = geometry.orderedNodes.length - 1; i >= 0; i--) {
       final node = geometry.orderedNodes[i];
-      if (node.bounds.contains(worldPos)) {
+      if (SceneHitTester.containsNodeShape(geometry, node, worldPos)) {
         return node.characterId;
       }
     }
@@ -228,7 +235,15 @@ class InteractionController {
 
   void handleLongPressAt(Offset localScreenPos) {
     final kind = renderNotifier.value.transient.kind;
-    if (kind != EditorInteractionKind.idle &&
+    if (kind == EditorInteractionKind.panning) {
+      // Touch input starts in `panning` on empty canvas; a stationary press is
+      // still a long press, so allow it while below the drag threshold.
+      final downPos = _downScreenPos;
+      if (downPos == null ||
+          (localScreenPos - downPos).distance >= touchDragThresholdPx) {
+        return;
+      }
+    } else if (kind != EditorInteractionKind.idle &&
         kind != EditorInteractionKind.pressed) {
       return;
     }
@@ -881,14 +896,15 @@ class InteractionController {
 
     if (edgeCandidates.isNotEmpty) {
       final top = edgeCandidates.first;
+      final isFamilySelection =
+          top.kind == HitTargetKind.familyTrunk ||
+          (top.kind == HitTargetKind.edgeLabel && top.familyGroupKey != null);
       renderNotifier.value = current.copyWith(
         session: current.session.copyWith(
           selectedNodeIds: const {},
           selectedEdgeIds: top.relationIds.toSet(),
-          selectedFamilyGroupKey: top.kind == HitTargetKind.familyTrunk
-              ? top.familyGroupKey
-              : null,
-          clearSelectedFamilyGroup: top.kind != HitTargetKind.familyTrunk,
+          selectedFamilyGroupKey: isFamilySelection ? top.familyGroupKey : null,
+          clearSelectedFamilyGroup: !isFamilySelection,
         ),
         transient: InteractionTransientState.idle,
       );
@@ -983,12 +999,24 @@ class InteractionController {
       return;
     }
 
-    if (next.isEmpty || onMoveNodesCommit == null) {
+    if (next.isEmpty ||
+        (onMoveNodesCommit == null && onMoveNodesAndAliasesCommit == null)) {
+      final commitAliases =
+          nextAliases.isNotEmpty && onMoveAliasesCommit != null;
       renderNotifier.value = current.copyWith(
-        transient: InteractionTransientState.idle,
+        // Keep the dropped alias preview until its command commits so the
+        // alias does not flicker back to the auto-planned slot.
+        transient: commitAliases
+            ? InteractionTransientState(
+                kind: EditorInteractionKind.idle,
+                aliasPositionOverrides: nextAliases,
+              )
+            : InteractionTransientState.idle,
       );
-      if (nextAliases.isNotEmpty && onMoveAliasesCommit != null) {
-        unawaited(onMoveAliasesCommit!(nextAliases));
+      if (commitAliases) {
+        unawaited(
+          onMoveAliasesCommit!(nextAliases).whenComplete(_clearIdleOverrides),
+        );
       }
       return;
     }
@@ -996,10 +1024,44 @@ class InteractionController {
     renderNotifier.value = current.copyWith(
       transient: current.transient.copyWith(kind: EditorInteractionKind.idle),
     );
+    if (nextAliases.isNotEmpty && onMoveNodesAndAliasesCommit != null) {
+      unawaited(
+        onMoveNodesAndAliasesCommit!(
+          previous,
+          next,
+          nextAliases,
+        ).whenComplete(_clearIdleOverrides),
+      );
+      return;
+    }
     if (nextAliases.isNotEmpty && onMoveAliasesCommit != null) {
       unawaited(onMoveAliasesCommit!(nextAliases));
     }
-    unawaited(onMoveNodesCommit!(previous, next));
+    if (onMoveNodesCommit != null) {
+      unawaited(
+        onMoveNodesCommit!(previous, next).whenComplete(_clearIdleOverrides),
+      );
+    } else {
+      _clearIdleOverrides();
+    }
+  }
+
+  /// Drops leftover drop-preview overrides once the owning commit settled and
+  /// no new gesture has started in the meantime.
+  void _clearIdleOverrides() {
+    try {
+      final state = renderNotifier.value;
+      if (state.transient.kind != EditorInteractionKind.idle) return;
+      if (state.transient.nodePositionOverrides.isEmpty &&
+          state.transient.aliasPositionOverrides.isEmpty) {
+        return;
+      }
+      renderNotifier.value = state.copyWith(
+        transient: InteractionTransientState.idle,
+      );
+    } on FlutterError {
+      // Caller disposed renderNotifier before the async commit settled.
+    }
   }
 
   void _commitBoxSelection() {

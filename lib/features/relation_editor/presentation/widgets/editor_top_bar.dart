@@ -82,7 +82,7 @@ class EditorTopBar extends StatelessWidget implements PreferredSizeWidget {
 
     return AppBar(
       titleSpacing: AppSpacing.xs,
-      leadingWidth: isCompact && canPop ? 92 : null,
+      leadingWidth: isCompact && canPop ? 100 : null,
       leading: isCompact
           ? Row(
               mainAxisSize: MainAxisSize.min,

@@ -29,7 +29,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 
 ## P0
 
--   [x] **DOC-001：统一项目状态文档**（已对齐 README / PROGRESS / ROADMAP / TODO / pubspec.yaml，Schema v15，全量 293 项测试 100% 通过）
+-   [x] **DOC-001：统一项目状态文档**（已对齐 README / PROGRESS / ROADMAP / TODO / STATUS / pubspec.yaml，当前 Schema v17，全量 495 项测试 100% 通过）
     -   对齐
         `README.md`、`CLAUDE.md`、`PROGRESS.md`、`ROADMAP.md`、`REQUIREMENTS.md`。
     -   统一当前版本（v2.2.0）、Schema（v15）、已实现功能、测试数量（293项通过）和未完成事项。
@@ -39,7 +39,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   开发前核对 TODO 项是未实现、部分实现还是已实现。
     -   已实现项注明代码位置和验证方式。
     -   验收：不因待办未勾选而重复开发。
--   [x] **QA-001：稳定质量门禁**（`flutter analyze` 0 issues，`flutter test` 254 项全绿，Windows & Android 构建验证完成）
+-   [x] **QA-001：稳定质量门禁**（`flutter analyze` 0 issues，`flutter test` 495 项全绿，CI 已纳入 `tool` 格式化、Windows 测试与双端构建验证）
     -   确认 `flutter analyze`、`flutter test` 可在干净环境运行。
     -   建立 Windows / Android 必要构建验证；评估 GitHub Actions。
     -   验收：检查命令、运行环境和失败处理方式有文档。
@@ -84,7 +84,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] **GRAPH-005：导航与导出**
     -   增加 Mini-map 或等价的大画布导航。（完成：悬浮可折叠 `GraphMinimap`，视口反算与点击/拖动居中导航）
     -   评估 SVG 矢量导出，保留 PNG。（完成：纯 Dart `GraphSvgExporter` 矢量导出与双模式导出菜单）
-    -   验收：导出内容完整，大图导出不阻塞 UI。（已验证：`test/graph_navigation_export_test.dart` 7/7 全绿）
+    -   验收：导出内容完整，大图导出不阻塞 UI。（已验证：`test/relation_editor/phase4_export_test.dart`）
 -   [x] **PERF-001：大图谱视口裁剪与虚拟化渲染 (LOD & Frustum Culling)**（已完成，位于 `lib/core/util/graph_viewport_culling.dart`、`lib/features/relation_editor/rendering/` 与 `lib/features/world/knowledge_network/`，通过 `test/graph_viewport_culling_test.dart` 与 `test/relation_editor/phase4_performance_test.dart` 验证）
     -   视口逆向变换数学计算：从 `InteractiveViewer` 变换矩阵与视口像素尺寸反算世界坐标可见矩形 `computeVisibleWorldRect`。
     -   多级细节层次 (LOD)：划分 `full` (>=0.55)、`medium` (0.28~0.55)、`overview` (<0.28) 三级细节层次。
@@ -106,11 +106,11 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   检查死亡后仍参与后续事件等明显矛盾。（完成：`status == 0` 存活状态与死亡事件矛盾报警）
     -   数据不足、日期模糊时不得武断判断。（完成：`TimelineDateParser` 识别太古/未知等模糊留白，安全避让）
     -   验收：单测 `test/consistency_timeline_age_test.dart` 9/9 全绿。
--   [x] **CONSIST-003：关系与引用检查**（已完成，位于 `lib/core/consistency/consistency_rules.dart`，涵盖自关联自环、失效幽灵端点、成对重复冗余关系、孤立家谱分组、断裂双链以及跨世界观越界双链引用诊断，通过 `test/consistency_relation_reference_test.dart` 验证）
+-   [x] **CONSIST-003：关系与引用检查**（已完成，位于 `lib/core/consistency/rules/relation_integrity_rule.dart` 与 `wiki_link_integrity_rule.dart`，涵盖自关联自环、失效幽灵端点、成对重复冗余关系、孤立家谱分组、断裂双链以及跨世界观越界双链引用诊断，通过 `test/consistency_relation_reference_test.dart` 验证）
     -   检查自关联、重复关系、失效关联、异常分组。
     -   检查 Wiki 双链未命中、目标删除/重命名、跨世界观引用。
     -   检查器只报告，不自动删除或改写数据。
--   [x] **CONSIST-004：设定完整度检查**（已完成，位于 `lib/core/consistency/consistency_rules.dart`，支持智能有意留白免检放行、空白孤岛、小传单薄空白、明确立绘需求未配图与百科未分类/空词条诊断，通过 `test/consistency_completeness_test.dart` 验证）
+-   [x] **CONSIST-004：设定完整度检查**（已完成，位于 `lib/core/consistency/rules/completeness_rule.dart`，支持智能有意留白免检放行、空白孤岛、小传单薄空白、明确立绘需求未配图与百科未分类/空词条诊断，通过 `test/consistency_completeness_test.dart` 验证）
     -   根据模板/用户配置检查必填字段。
     -   检查缺少封面、空白描述、未分类条目等可选项。
     -   区分"有意留白"和"可能遗漏"，允许忽略。
@@ -196,7 +196,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] **STORY-003：人物出场记录**（已完成，位于 `lib/data/database/daos/story_dao.dart`、`lib/providers/story_provider.dart`、`lib/features/story/story_cast_dialog.dart` 与 `lib/features/character/character_story_appearance_section.dart`；支持从场景关联动态聚合人物出场总场次、覆盖章节数、POV 视点场次，计算严格遵循叙事时序的首次登场与最近登场；在角色详情页新增“故事线出场记录”专属卡片，在故事工作台新增“作品登场角色表 (Cast Index)”榜单与搜索过滤，通过 `test/story_character_appearances_test.dart` 验证）
     -   从场景关联汇总人物出场章节和场景。
     -   查看首次/末次出场；不维护容易失真的重复文本。
--   [x] **STORY-004：故事线时间检查**（已完成，位于 `lib/core/consistency/consistency_rules.dart` 的 `StoryTimelineConsistencyRule`、`lib/core/consistency/consistency_checker_engine.dart`、`lib/core/consistency/consistency_models.dart` 与 `lib/features/world/consistency_checker_dialog.dart`；稳定规则 ID 为 `RULE_STORY_TIMELINE`，归类于 `IssueCategory.story`，支持按大纲时序智能比对场景先后与发生时间倒错、自动豁免“回忆/倒叙/插叙/闪回”片段；结合编年史生卒年诊断角色逝世后或出生前出镜登场，自动豁免“亡魂/托梦/前世”设定；诊断分镜时间与引用的世界编年史大事件记录年份冲突；排查已定稿章节中的空白分镜场景；支持一键直达故事工作台进行定位修正，通过 `test/story_timeline_consistency_test.dart` 验证）
+-   [x] **STORY-004：故事线时间检查**（已完成，位于 `lib/core/consistency/rules/story_timeline_consistency_rule.dart` 的 `StoryTimelineConsistencyRule`、`lib/core/consistency/consistency_checker_engine.dart`、`lib/core/consistency/consistency_models.dart` 与 `lib/features/world/consistency_checker_dialog.dart`；稳定规则 ID 为 `RULE_STORY_TIMELINE`，归类于 `IssueCategory.story`，支持按大纲时序智能比对场景先后与发生时间倒错、自动豁免“回忆/倒叙/插叙/闪回”片段；结合编年史生卒年诊断角色逝世后或出生前出镜登场，自动豁免“亡魂/托梦/前世”设定；诊断分镜时间与引用的世界编年史大事件记录年份冲突；排查已定稿章节中的空白分镜场景；支持一键直达故事工作台进行定位修正，通过 `test/story_timeline_consistency_test.dart` 验证）
     -   对比场景顺序、故事内时间和世界编年史。
     -   统一交由一致性检查器呈现。
 -   [x] **STORY-005 / EXPORT-002：创作成品化与剧本分镜大纲导出**（已完成，位于 `lib/core/export/story/`、`lib/features/story/story_export_dialog.dart` 与 `story_workbench_page.dart`；支持三大导出格式：高颜值标准排版手册 HTML（内置自适应双栏、章节分镜导航与 `@media print` 打印/PDF 分页排版）、单一整合 Markdown 大纲剧本文档、以及按分卷分章归档的 Markdown ZIP 工程包；支持自主勾选导出模块（梗概、演职人员表、分镜卡片、正文、字数统计）与章节范围选择；通过 `test/story_script_export_test.dart` 6/6 全绿验证）
@@ -316,6 +316,9 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   **交互与 Android 窄屏体验**：修复 Drawer 三连 `Navigator.pop`、置顶草稿重复、`CharacterFieldRow` 漏 `await`、`WorldCard.onDelete` 误接、看板保组与触屏移组菜单、10+ 页面/弹窗 `360px` 窄屏零溢出、`SettingsPage` `2.2.0` 版本对齐、暗色 `onSecondary` WCAG AA 对比度、移除死文件 `app_constants.dart` 并加固 `.gitignore`；
     -   **Relation Studio 架构拆解与性能**：拆解 6 个 1,600~3,100 行巨型文件为内聚子模块；修复 `renameCanvas` 保留 `canvasType`、`watchExternalChanges` 按 `worldId` 过滤、反转端点不静默覆写、原子复合撤销（含 `aliasPositions`）、`PainterTextCache` O(1) LRU 与 `dispose`、`SelectiveRenderBuilder` 消除 60fps 面板重建与 `PedigreeAnalysisCache` 缓存；
     -   **验证**：`dart format --output=none --set-exit-if-changed lib test`（359 文件 0 变更）、`flutter analyze` 0 issues、全量 `flutter test --reporter compact` **404 / 404 全部通过**。
+-   [x] **AUDIT-REMEDIATION-2（2026-12-24 Helium 全量审查 Batch A–D 整改闭环 · Schema 保持 v17）**：
+    -   **Batch A–D 全链路交付**：修复世界观专属模板外键回收崩溃与 30 天回收站启动自动清理、备份恢复 `TrashActions` DB 重建与流式/回滚加固、Android `allowBackup="false"`、命令面板执行时序与知识网络死循环/重绘、4 处下拉框断言崩溃；补齐全链路锁守卫/跨世界归属/`LoreRelations` 去重/`.ocpkg` 去重与 `filterConfig` 重映射/剧本世界隔离/版本历史原子恢复/一致性与分析公式；修复 Relation Studio 切换画布外部同步断链、`saveViewport` 自重载、单步拖拽撤销、交叉联姻拓扑与 11 处弹窗控制器销毁；补齐 WCAG AA 对比度、大字号/360px 适配、原生资源释放、v6/v12→v17 迁移测试、Windows 元数据与 CI 门禁（Android 正式包名与 Release 签名按用户确认延期至发版前处理）。
+    -   **验证**：`dart format --output=none --set-exit-if-changed lib test tool`（368 文件 0 变更）、`flutter analyze` 0 issues、全量 `flutter test --reporter compact` **495 / 495 全部通过**。
 
 ## Completed（2026-12-06 巡检加固已全部闭环）
 

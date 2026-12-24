@@ -9,6 +9,10 @@ class LoreHeaderBadges extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final pinkFg = isDark ? const Color(0xFFF472B6) : const Color(0xFFBE185D);
+    final amberFg = isDark ? const Color(0xFFFBBF24) : const Color(0xFF92400E);
+    final purpleFg = isDark ? const Color(0xFFA78BFA) : const Color(0xFF6D28D9);
 
     final factionStatus = customFields['势力现状']?.toString();
     final itemRarity =
@@ -75,14 +79,14 @@ class LoreHeaderBadges extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.diamond, size: 11, color: Color(0xFFDB2777)),
+                Icon(Icons.diamond, size: 11, color: pinkFg),
                 const SizedBox(width: 3),
                 Text(
                   itemRarity,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFFDB2777),
+                    color: pinkFg,
                   ),
                 ),
               ],
@@ -121,18 +125,14 @@ class LoreHeaderBadges extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.category_outlined,
-                  size: 11,
-                  color: Color(0xFFD97706),
-                ),
+                Icon(Icons.category_outlined, size: 11, color: amberFg),
                 const SizedBox(width: 3),
                 Text(
                   raceCategory,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFFD97706),
+                    color: amberFg,
                   ),
                 ),
               ],
@@ -182,18 +182,14 @@ class LoreHeaderBadges extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.bolt_rounded,
-                  size: 11,
-                  color: Color(0xFF7C3AED),
-                ),
+                Icon(Icons.bolt_rounded, size: 11, color: purpleFg),
                 const SizedBox(width: 3),
                 Text(
                   abilityRank,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF7C3AED),
+                    color: purpleFg,
                   ),
                 ),
               ],

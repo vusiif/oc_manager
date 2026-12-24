@@ -34,6 +34,12 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
 
     final characters = charactersAsync.valueOrNull ?? [];
     final charMap = {for (final c in characters) c.id: c};
+    final effectiveCharFilter =
+        (_selectedCharacterFilter == null ||
+            _selectedCharacterFilter == -1 ||
+            characters.any((c) => c.id == _selectedCharacterFilter))
+        ? _selectedCharacterFilter
+        : null;
 
     final isCompact = MediaQuery.sizeOf(context).width < 600;
 
@@ -74,7 +80,7 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
       body: Column(
         children: [
           // 顶部筛选器
-          _buildFilterBar(context, characters),
+          _buildFilterBar(context, characters, effectiveCharFilter),
           const Divider(height: 1),
 
           // 事件列表区域
@@ -90,10 +96,10 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
                   if (ev.importance < _minImportance) {
                     return false;
                   }
-                  if (_selectedCharacterFilter != null) {
-                    if (_selectedCharacterFilter == -1) {
+                  if (effectiveCharFilter != null) {
+                    if (effectiveCharFilter == -1) {
                       if (ev.characterId != null) return false;
-                    } else if (ev.characterId != _selectedCharacterFilter) {
+                    } else if (ev.characterId != effectiveCharFilter) {
                       return false;
                     }
                   }
@@ -159,7 +165,11 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
     );
   }
 
-  Widget _buildFilterBar(BuildContext context, List<Character> characters) {
+  Widget _buildFilterBar(
+    BuildContext context,
+    List<Character> characters,
+    int? effectiveCharFilter,
+  ) {
     final theme = Theme.of(context);
 
     return Container(
@@ -253,7 +263,7 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
                     ),
                     const SizedBox(width: 4),
                     DropdownButton<int?>(
-                      value: _selectedCharacterFilter,
+                      value: effectiveCharFilter,
                       hint: const Text('全域视角'),
                       underline: const SizedBox.shrink(),
                       items: [

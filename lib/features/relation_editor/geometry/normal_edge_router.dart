@@ -238,6 +238,7 @@ class NormalEdgeRouter {
           laneIndex: i,
           laneCount: total,
           pedigreeKind: pedigreeKind,
+          displayLabel: displayText,
         ),
       );
     }
@@ -488,6 +489,7 @@ class NormalEdgeRouter {
       laneIndex: laneIndex,
       laneCount: laneCount,
       pedigreeKind: pedigreeKind,
+      displayLabel: displayText,
       suppressDefaultBadge: suppressBadge,
     );
   }
@@ -539,6 +541,7 @@ class NormalEdgeRouter {
       laneIndex: laneIndex,
       laneCount: laneCount,
       pedigreeKind: pedigreeKind,
+      displayLabel: displayText,
       suppressDefaultBadge: false,
       orthogonalWaypoints: unmodifiableWaypoints,
     );
@@ -626,6 +629,7 @@ class NormalEdgeRouter {
           laneIndex: i,
           laneCount: pairEdges.length,
           pedigreeKind: pedigreeKind,
+          displayLabel: displayText,
           orthogonalWaypoints: List<Offset>.unmodifiable(waypoints),
         ),
       );

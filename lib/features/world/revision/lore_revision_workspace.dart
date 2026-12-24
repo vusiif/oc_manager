@@ -281,6 +281,11 @@ class LoreRevisionWorkspace extends StatelessWidget {
     LoreSnapshot baseSnapshot,
   ) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final deletedTextColor = isDark ? Colors.red.shade300 : Colors.red.shade800;
+    final addedTextColor = isDark
+        ? Colors.green.shade300
+        : Colors.green.shade800;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -352,7 +357,7 @@ class LoreRevisionWorkspace extends StatelessWidget {
                           f.oldValue?.isNotEmpty == true ? f.oldValue! : '（空）',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.red.shade700,
+                            color: deletedTextColor,
                             decoration: TextDecoration.lineThrough,
                           ),
                         ),
@@ -361,7 +366,7 @@ class LoreRevisionWorkspace extends StatelessWidget {
                           f.newValue?.isNotEmpty == true ? f.newValue! : '（空）',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.green.shade700,
+                            color: addedTextColor,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -403,7 +408,7 @@ class LoreRevisionWorkspace extends StatelessWidget {
                       '- ${diff.summaryDiff.oldValue}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.red.shade700,
+                        color: deletedTextColor,
                         decoration: TextDecoration.lineThrough,
                       ),
                     ),
@@ -412,7 +417,7 @@ class LoreRevisionWorkspace extends StatelessWidget {
                       '+ ${diff.summaryDiff.newValue}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.green.shade700,
+                        color: addedTextColor,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -485,7 +490,7 @@ class LoreRevisionWorkspace extends StatelessWidget {
                       : Colors.red.withValues(alpha: 0.15),
                   labelStyle: TextStyle(
                     fontSize: 11,
-                    color: isAdd ? Colors.green.shade800 : Colors.red.shade800,
+                    color: isAdd ? addedTextColor : deletedTextColor,
                     fontWeight: FontWeight.bold,
                   ),
                   visualDensity: VisualDensity.compact,
@@ -524,11 +529,11 @@ class LoreRevisionWorkspace extends StatelessWidget {
 
                       if (line.type == DiffType.added) {
                         bg = Colors.green.withValues(alpha: 0.15);
-                        textCol = Colors.green.shade800;
+                        textCol = addedTextColor;
                         prefix = '+ ';
                       } else if (line.type == DiffType.deleted) {
                         bg = Colors.red.withValues(alpha: 0.15);
-                        textCol = Colors.red.shade800;
+                        textCol = deletedTextColor;
                         prefix = '- ';
                       }
 

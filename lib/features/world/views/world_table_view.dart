@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/character_status.dart';
 import '../../../core/design/components/oc_avatar.dart';
+import '../../../core/services/world_lock_guard.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
 
@@ -169,12 +170,30 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
     _scrollTableToTop();
   }
 
+  void _showErrorSnackBar(Object error) {
+    if (!mounted) return;
+    final message = error is WorldLockedException
+        ? error.toString()
+        : '操作失败: $error';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Theme.of(context).colorScheme.error,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final filtered = _cachedFiltered;
     final allGenders = _cachedAllGenders;
     final pageItems = _pagedSlice(filtered);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 2.0);
+    final scaledRowHeight = _rowHeight * textScale;
+    final scaledHeaderHeight = _headerHeight * textScale;
 
     return Column(
       children: [
@@ -393,15 +412,18 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
                         height: constraints.maxHeight,
                         child: Column(
                           children: [
-                            _buildTableHeader(theme),
+                            _buildTableHeader(theme, scaledHeaderHeight),
                             const Divider(height: 1),
                             Expanded(
                               child: ListView.builder(
                                 controller: _verticalScrollController,
                                 itemCount: pageItems.length,
-                                itemExtent: _rowHeight,
-                                itemBuilder: (context, index) =>
-                                    _buildTableRow(theme, pageItems[index]),
+                                itemExtent: scaledRowHeight,
+                                itemBuilder: (context, index) => _buildTableRow(
+                                  theme,
+                                  pageItems[index],
+                                  scaledRowHeight,
+                                ),
                               ),
                             ),
                           ],
@@ -416,7 +438,7 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
     );
   }
 
-  Widget _buildTableHeader(ThemeData theme) {
+  Widget _buildTableHeader(ThemeData theme, double headerHeight) {
     final headerTextStyle = TextStyle(
       fontSize: 12.5,
       fontWeight: FontWeight.w600,
@@ -424,7 +446,7 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
     );
 
     return Container(
-      height: _headerHeight,
+      height: headerHeight,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
       child: Row(
@@ -542,7 +564,7 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
     );
   }
 
-  Widget _buildTableRow(ThemeData theme, Character c) {
+  Widget _buildTableRow(ThemeData theme, Character c, double rowHeight) {
     final statusMeta = CharacterCreationStatus.find(c.status);
     final updatedDate =
         '${c.updatedAt.year}-${c.updatedAt.month.toString().padLeft(2, '0')}-${c.updatedAt.day.toString().padLeft(2, '0')}';
@@ -550,7 +572,7 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
     return InkWell(
       onTap: () => widget.onCharacterSelected?.call(c.id),
       child: Container(
-        height: _rowHeight,
+        height: rowHeight,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
           border: Border(
@@ -628,11 +650,15 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
                     tooltip: '切换创作阶段',
                     padding: EdgeInsets.zero,
                     initialValue: c.status,
-                    onSelected: (newVal) {
+                    onSelected: (newVal) async {
                       if (newVal != c.status) {
-                        ref
-                            .read(characterActionsProvider)
-                            .updateStatus(c.id, newVal);
+                        try {
+                          await ref
+                              .read(characterActionsProvider)
+                              .updateStatus(c.id, newVal);
+                        } catch (e) {
+                          _showErrorSnackBar(e);
+                        }
                       }
                     },
                     itemBuilder: (context) => [
@@ -726,8 +752,12 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
                       minWidth: 36,
                       minHeight: 36,
                     ),
-                    onPressed: () {
-                      ref.read(characterActionsProvider).togglePin(c);
+                    onPressed: () async {
+                      try {
+                        await ref.read(characterActionsProvider).togglePin(c);
+                      } catch (e) {
+                        _showErrorSnackBar(e);
+                      }
                     },
                   ),
                   IconButton(
@@ -746,8 +776,14 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
                       minWidth: 36,
                       minHeight: 36,
                     ),
-                    onPressed: () {
-                      ref.read(characterActionsProvider).toggleFavorite(c);
+                    onPressed: () async {
+                      try {
+                        await ref
+                            .read(characterActionsProvider)
+                            .toggleFavorite(c);
+                      } catch (e) {
+                        _showErrorSnackBar(e);
+                      }
                     },
                   ),
                 ],

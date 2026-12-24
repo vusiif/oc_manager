@@ -15,11 +15,12 @@ import 'widgets/command_palette_item_tile.dart';
 bool _isCommandPaletteShowing = false;
 
 /// Opens the global Command Palette modal dialog safely without duplicate overlays.
-Future<void> showCommandPalette(BuildContext context) async {
+Future<void> showCommandPalette(BuildContext context, [WidgetRef? ref]) async {
   if (_isCommandPaletteShowing) return;
   _isCommandPaletteShowing = true;
+  CommandPaletteItem? selected;
   try {
-    await showDialog(
+    selected = await showDialog<CommandPaletteItem>(
       context: context,
       barrierDismissible: true,
       barrierColor: Colors.black.withAlpha(120),
@@ -28,6 +29,62 @@ Future<void> showCommandPalette(BuildContext context) async {
   } finally {
     _isCommandPaletteShowing = false;
   }
+
+  if (selected != null && context.mounted) {
+    final effectiveRef =
+        ref ??
+        _ContextWidgetRef(
+          context: context,
+          container: ProviderScope.containerOf(context, listen: false),
+        );
+    await selected.onExecute(context, effectiveRef);
+  }
+}
+
+class _ContextWidgetRef implements WidgetRef {
+  @override
+  final BuildContext context;
+  final ProviderContainer _container;
+
+  _ContextWidgetRef({
+    required this.context,
+    required ProviderContainer container,
+  }) : _container = container;
+
+  @override
+  bool exists(ProviderBase<Object?> provider) => _container.exists(provider);
+
+  @override
+  void invalidate(ProviderOrFamily provider) => _container.invalidate(provider);
+
+  @override
+  void listen<T>(
+    ProviderListenable<T> provider,
+    void Function(T? previous, T next) listener, {
+    void Function(Object error, StackTrace stackTrace)? onError,
+  }) => _container.listen(provider, listener, onError: onError);
+
+  @override
+  ProviderSubscription<T> listenManual<T>(
+    ProviderListenable<T> provider,
+    void Function(T? previous, T next) listener, {
+    void Function(Object error, StackTrace stackTrace)? onError,
+    bool fireImmediately = false,
+  }) => _container.listen(
+    provider,
+    listener,
+    onError: onError,
+    fireImmediately: fireImmediately,
+  );
+
+  @override
+  T read<T>(ProviderListenable<T> provider) => _container.read(provider);
+
+  @override
+  T refresh<T>(Refreshable<T> provider) => _container.refresh(provider);
+
+  @override
+  T watch<T>(ProviderListenable<T> provider) => _container.read(provider);
 }
 
 class CommandPaletteDialog extends ConsumerStatefulWidget {
@@ -61,18 +118,24 @@ class _CommandPaletteDialogState extends ConsumerState<CommandPaletteDialog> {
   Future<void> _loadInitialItems() async {
     final currentVersion = ++_queryVersion;
     setState(() => _isLoading = true);
-    final activeId = ref.read(activeWorldIdProvider);
-    final items = await CommandPaletteService.searchItems(
-      ref,
-      '',
-      activeWorldId: activeId,
-    );
-    if (mounted && currentVersion == _queryVersion) {
-      setState(() {
-        _allItems = items;
-        _isLoading = false;
-      });
-      _applyFilter();
+    try {
+      final activeId = ref.read(activeWorldIdProvider);
+      final items = await CommandPaletteService.searchItems(
+        ref,
+        '',
+        activeWorldId: activeId,
+      );
+      if (mounted && currentVersion == _queryVersion) {
+        setState(() {
+          _allItems = items;
+          _isLoading = false;
+        });
+        _applyFilter();
+      }
+    } catch (_) {
+      if (mounted && currentVersion == _queryVersion) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -152,21 +215,14 @@ class _CommandPaletteDialogState extends ConsumerState<CommandPaletteDialog> {
     );
   }
 
-  Future<void> _executeCurrent() async {
+  void _executeCurrent() {
     if (_displayItems.isEmpty || _selectedIndex >= _displayItems.length) return;
     final item = _displayItems[_selectedIndex];
     _executeItem(item);
   }
 
-  Future<void> _executeItem(CommandPaletteItem item) async {
-    // Pop dialog first to release modal focus cleanly
-    Navigator.of(context).pop();
-    // Allow small frame gap then trigger execution
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        item.onExecute(context, ref);
-      }
-    });
+  void _executeItem(CommandPaletteItem item) {
+    Navigator.of(context).pop(item);
   }
 
   @override
@@ -180,6 +236,8 @@ class _CommandPaletteDialogState extends ConsumerState<CommandPaletteDialog> {
       autofocus: true,
       onKeyEvent: (node, event) {
         if (event is KeyDownEvent) {
+          final composing = _searchController.value.composing;
+          final isComposing = composing.isValid && !composing.isCollapsed;
           if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
             _moveSelection(1);
             return KeyEventResult.handled;
@@ -188,9 +246,11 @@ class _CommandPaletteDialogState extends ConsumerState<CommandPaletteDialog> {
             return KeyEventResult.handled;
           } else if (event.logicalKey == LogicalKeyboardKey.enter ||
               event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+            if (isComposing) return KeyEventResult.ignored;
             _executeCurrent();
             return KeyEventResult.handled;
           } else if (event.logicalKey == LogicalKeyboardKey.escape) {
+            if (isComposing) return KeyEventResult.ignored;
             Navigator.of(context).pop();
             return KeyEventResult.handled;
           }

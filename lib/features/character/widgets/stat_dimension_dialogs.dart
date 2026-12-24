@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/design/components/radar_chart.dart';
+import '../../../core/services/world_lock_guard.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
 
@@ -135,8 +136,10 @@ void showAddStatDialog(
           onPressed: () async {
             final label = labelCtrl.text.trim();
             if (label.isEmpty) return;
-            final val = double.tryParse(valueCtrl.text) ?? 60.0;
-            final max = double.tryParse(maxCtrl.text) ?? 100.0;
+            final rawVal = double.tryParse(valueCtrl.text) ?? 60.0;
+            final rawMax = double.tryParse(maxCtrl.text) ?? 100.0;
+            final safeMax = rawMax.isFinite && rawMax > 0 ? rawMax : 100.0;
+            final safeVal = rawVal.isFinite ? rawVal.clamp(0.0, safeMax) : 0.0;
 
             try {
               await ref
@@ -145,17 +148,23 @@ void showAddStatDialog(
                     CharacterStatsCompanion.insert(
                       characterId: characterId,
                       label: label,
-                      value: Value(val.clamp(0.0, max > 0 ? max : 100.0)),
-                      maxValue: Value(max > 0 ? max : 100.0),
+                      value: Value(safeVal),
+                      maxValue: Value(safeMax),
                       sortOrder: Value(currentCount),
                     ),
                   );
               if (ctx.mounted) Navigator.pop(ctx);
             } catch (e) {
               if (ctx.mounted) {
-                ScaffoldMessenger.of(
-                  ctx,
-                ).showSnackBar(SnackBar(content: Text('添加属性维度失败: $e')));
+                final msg = e is WorldLockedException
+                    ? e.toString()
+                    : '添加属性维度失败: $e';
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  SnackBar(
+                    content: Text(msg),
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                  ),
+                );
               }
             }
           },
@@ -209,7 +218,11 @@ void showEditStatDialog(
           onPressed: () async {
             final label = labelCtrl.text.trim();
             if (label.isEmpty) return;
-            final max = double.tryParse(maxCtrl.text) ?? stat.maxValue;
+            final rawMax = double.tryParse(maxCtrl.text) ?? stat.maxValue;
+            final safeMax = rawMax.isFinite && rawMax > 0 ? rawMax : 100.0;
+            final safeVal = stat.value.isFinite
+                ? stat.value.clamp(0.0, safeMax)
+                : 0.0;
 
             try {
               await ref
@@ -219,17 +232,23 @@ void showEditStatDialog(
                       id: Value(stat.id),
                       characterId: Value(stat.characterId),
                       label: Value(label),
-                      value: Value(stat.value > max ? max : stat.value),
-                      maxValue: Value(max > 0 ? max : 100.0),
+                      value: Value(safeVal),
+                      maxValue: Value(safeMax),
                       sortOrder: Value(stat.sortOrder),
                     ),
                   );
               if (ctx.mounted) Navigator.pop(ctx);
             } catch (e) {
               if (ctx.mounted) {
-                ScaffoldMessenger.of(
-                  ctx,
-                ).showSnackBar(SnackBar(content: Text('修改属性维度失败: $e')));
+                final msg = e is WorldLockedException
+                    ? e.toString()
+                    : '修改属性维度失败: $e';
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  SnackBar(
+                    content: Text(msg),
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                  ),
+                );
               }
             }
           },

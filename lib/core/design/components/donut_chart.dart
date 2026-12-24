@@ -39,42 +39,59 @@ class DonutChart extends StatelessWidget {
       );
     }
 
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          CustomPaint(
-            size: Size(size, size),
-            painter: _DonutChartPainter(
-              slices: slices,
-              strokeWidth: strokeWidth,
+    final innerDiameter = math.max(0.0, size - strokeWidth * 2 - 8);
+    final summary = slices.map((s) => '${s.label} ${s.count}').join('，');
+    final centerLabel = [?centerTitle, ?centerValue].join(' ');
+
+    return Semantics(
+      label: centerLabel.isNotEmpty
+          ? '环形统计图：$centerLabel（$summary）'
+          : '环形统计图：$summary',
+      image: true,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            CustomPaint(
+              size: Size(size, size),
+              painter: _DonutChartPainter(
+                slices: slices,
+                strokeWidth: strokeWidth,
+              ),
             ),
-          ),
-          if (centerValue != null || centerTitle != null)
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (centerValue != null)
-                  Text(
-                    centerValue!,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
+            if (centerValue != null || centerTitle != null)
+              SizedBox(
+                width: innerDiameter,
+                height: innerDiameter,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (centerValue != null)
+                        Text(
+                          centerValue!,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      if (centerTitle != null)
+                        Text(
+                          centerTitle!,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
                   ),
-                if (centerTitle != null)
-                  Text(
-                    centerTitle!,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-        ],
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

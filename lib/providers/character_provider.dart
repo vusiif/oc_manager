@@ -64,10 +64,14 @@ class CharacterActions {
   }
 
   Future<bool> update(Character character) async {
-    await WorldLockGuard.assertUnlocked(
-      _ref.read(databaseProvider),
-      character.worldId,
-    );
+    final db = _ref.read(databaseProvider);
+    final existing = await (db.select(
+      db.characters,
+    )..where((c) => c.id.equals(character.id))).getSingleOrNull();
+    if (existing != null && existing.worldId != character.worldId) {
+      await WorldLockGuard.assertUnlocked(db, existing.worldId);
+    }
+    await WorldLockGuard.assertUnlocked(db, character.worldId);
     return _ref
         .read(characterDaoProvider)
         .updateCharacter(
@@ -248,21 +252,24 @@ class CharacterActions {
     bool isPrimary = false,
   }) async {
     await _assertCharacterUnlocked(characterId);
+    final db = _ref.read(databaseProvider);
     final dao = _ref.read(characterDaoProvider);
-    final count = (await dao.getCharacterGalleries(characterId)).length;
-    final id = await dao.addGalleryImage(
-      CharacterGalleriesCompanion.insert(
-        characterId: characterId,
-        imagePath: imagePath,
-        caption: Value(caption),
-        isPrimary: Value(isPrimary),
-        sortOrder: Value(count),
-      ),
-    );
-    if (isPrimary) {
-      await dao.setPrimaryGalleryImage(characterId, id);
-    }
-    return id;
+    return db.transaction(() async {
+      final count = (await dao.getCharacterGalleries(characterId)).length;
+      final id = await dao.addGalleryImage(
+        CharacterGalleriesCompanion.insert(
+          characterId: characterId,
+          imagePath: imagePath,
+          caption: Value(caption),
+          isPrimary: Value(isPrimary),
+          sortOrder: Value(count),
+        ),
+      );
+      if (isPrimary) {
+        await dao.setPrimaryGalleryImage(characterId, id);
+      }
+      return id;
+    });
   }
 
   Future<void> updateGalleryCaption(int galleryId, String caption) async {

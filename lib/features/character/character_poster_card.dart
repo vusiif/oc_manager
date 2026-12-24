@@ -139,13 +139,17 @@ class CharacterPosterCard extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Text(
-          'WORLD // $worldName',
-          style: AppFonts.textStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: style.subtextColor,
-            letterSpacing: 0.8,
+        Flexible(
+          child: Text(
+            'WORLD // $worldName',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppFonts.textStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: style.subtextColor,
+              letterSpacing: 0.8,
+            ),
           ),
         ),
       ],
@@ -229,9 +233,11 @@ class CharacterPosterCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
                 children: [
-                  if (character.gender.isNotEmpty) ...[
+                  if (character.gender.isNotEmpty)
                     Text(
                       'GENDER: ${character.gender}',
                       style: AppFonts.textStyle(
@@ -240,8 +246,6 @@ class CharacterPosterCard extends StatelessWidget {
                         color: style.subtextColor,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                  ],
                   Text(
                     character.status == 0 ? 'STATUS: ACTIVE' : 'STATUS: DRAFT',
                     style: AppFonts.textStyle(
@@ -364,12 +368,16 @@ class CharacterPosterCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            'RECORDED: ${character.createdAt.year}-${character.createdAt.month.toString().padLeft(2, '0')}-${character.createdAt.day.toString().padLeft(2, '0')}',
-            style: AppFonts.textStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w600,
-              color: style.subtextColor,
+          Flexible(
+            child: Text(
+              'RECORDED: ${character.createdAt.year}-${character.createdAt.month.toString().padLeft(2, '0')}-${character.createdAt.day.toString().padLeft(2, '0')}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppFonts.textStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.w600,
+                color: style.subtextColor,
+              ),
             ),
           ),
         ],

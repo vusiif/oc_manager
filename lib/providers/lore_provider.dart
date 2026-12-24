@@ -97,6 +97,23 @@ class LoreActions {
 
   LoreActions(this._ref);
 
+  Future<void> _validateParentInWorld(
+    int worldId,
+    int? parentId, {
+    int? selfId,
+  }) async {
+    if (parentId == null) return;
+    if (selfId != null && parentId == selfId) {
+      throw ArgumentError('A lore entity cannot be its own parent.');
+    }
+    final parent = await _ref.read(loreDaoProvider).getEntityById(parentId);
+    if (parent == null || parent.worldId != worldId) {
+      throw ArgumentError(
+        'Parent lore entity $parentId must exist and belong to world $worldId.',
+      );
+    }
+  }
+
   Future<int> createEntity({
     required int worldId,
     int? parentId,
@@ -113,6 +130,7 @@ class LoreActions {
     if (trimmedName.isEmpty) {
       throw ArgumentError('Entity name cannot be empty.');
     }
+    await _validateParentInWorld(worldId, parentId);
 
     final id = await _ref
         .read(loreDaoProvider)
@@ -130,6 +148,7 @@ class LoreActions {
           ),
         );
     _ref.invalidate(loreEntitiesByWorldProvider(worldId));
+    _ref.invalidate(loreEntitiesByTypeProvider);
     return id;
   }
 
@@ -150,11 +169,15 @@ class LoreActions {
     final existing = await _ref.read(loreDaoProvider).getEntityById(id);
     if (existing != null && existing.worldId != worldId) {
       await WorldLockGuard.assertUnlocked(db, existing.worldId);
+      throw ArgumentError(
+        'Lore entity $id belongs to world ${existing.worldId}, not $worldId.',
+      );
     }
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
       throw ArgumentError('Entity name cannot be empty.');
     }
+    await _validateParentInWorld(worldId, parentId, selfId: id);
 
     final result = await _ref
         .read(loreDaoProvider)
@@ -170,10 +193,14 @@ class LoreActions {
             coverImagePath: drift.Value(coverImagePath),
             tags: drift.Value(tags.trim()),
             customFields: drift.Value(customFields),
+            createdAt: existing != null
+                ? drift.Value(existing.createdAt)
+                : const drift.Value.absent(),
             updatedAt: drift.Value(DateTime.now()),
           ),
         );
     _ref.invalidate(loreEntitiesByWorldProvider(worldId));
+    _ref.invalidate(loreEntitiesByTypeProvider);
     return result;
   }
 
@@ -190,6 +217,7 @@ class LoreActions {
     final count = await _ref.read(loreDaoProvider).deleteEntity(id);
     if (resolvedWorldId != null) {
       _ref.invalidate(loreEntitiesByWorldProvider(resolvedWorldId));
+      _ref.invalidate(loreEntitiesByTypeProvider);
     }
     return count;
   }
@@ -215,6 +243,16 @@ class LoreActions {
     )..where((c) => c.id.equals(characterId))).getSingleOrNull();
     if (char != null && char.worldId != worldId) {
       await WorldLockGuard.assertUnlocked(db, char.worldId);
+    }
+    if (lore == null || lore.worldId != worldId) {
+      throw ArgumentError(
+        'Lore entity $loreId must exist and belong to world $worldId.',
+      );
+    }
+    if (char == null || char.worldId != worldId) {
+      throw ArgumentError(
+        'Character $characterId must exist and belong to world $worldId.',
+      );
     }
     return _ref
         .read(loreDaoProvider)
@@ -268,6 +306,19 @@ class LoreActions {
     final toLore = await _ref.read(loreDaoProvider).getEntityById(toLoreId);
     if (toLore != null && toLore.worldId != worldId) {
       await WorldLockGuard.assertUnlocked(db, toLore.worldId);
+    }
+    if (fromLoreId == toLoreId) {
+      throw ArgumentError('Cannot link a lore entity to itself.');
+    }
+    if (fromLore == null || fromLore.worldId != worldId) {
+      throw ArgumentError(
+        'Source lore entity $fromLoreId must exist and belong to world $worldId.',
+      );
+    }
+    if (toLore == null || toLore.worldId != worldId) {
+      throw ArgumentError(
+        'Target lore entity $toLoreId must exist and belong to world $worldId.',
+      );
     }
     return _ref
         .read(loreDaoProvider)

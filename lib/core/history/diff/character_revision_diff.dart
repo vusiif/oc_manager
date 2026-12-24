@@ -244,21 +244,24 @@ class CharacterRevisionDiffEngine {
     required String oldVal,
     required String newVal,
   }) {
-    if (oldVal == newVal) {
-      return FieldDiffItem(
-        key: key,
-        label: label,
-        oldValue: oldVal,
-        newValue: newVal,
-        status: FieldChangeStatus.unchanged,
-      );
+    final o = oldVal.trim();
+    final n = newVal.trim();
+    final FieldChangeStatus status;
+    if (o == n) {
+      status = FieldChangeStatus.unchanged;
+    } else if (o.isEmpty && n.isNotEmpty) {
+      status = FieldChangeStatus.added;
+    } else if (o.isNotEmpty && n.isEmpty) {
+      status = FieldChangeStatus.removed;
+    } else {
+      status = FieldChangeStatus.modified;
     }
     return FieldDiffItem(
       key: key,
       label: label,
       oldValue: oldVal,
       newValue: newVal,
-      status: FieldChangeStatus.modified,
+      status: status,
     );
   }
 }

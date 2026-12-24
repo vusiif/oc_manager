@@ -126,8 +126,10 @@ class GraphEdgeData {
   });
 
   bool get isParentChildEdge =>
-      familyRelationTypes.contains(relationType) ||
-      (relationGroupId != null && relationGroupId!.startsWith('family_'));
+      !isSpouseEdge &&
+      !isGenderbendEdge &&
+      (familyRelationTypes.contains(relationType) ||
+          (relationGroupId != null && relationGroupId!.startsWith('family_')));
 
   bool get isSpouseEdge => spouseRelationTypes.contains(relationType);
 

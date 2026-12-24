@@ -32,6 +32,18 @@ class TagActions {
     }
   }
 
+  Future<void> _assertTagWorldsUnlocked(int tagId) async {
+    final charIds = await _ref.read(tagDaoProvider).getCharacterIdsByTag(tagId);
+    if (charIds.isEmpty) return;
+    final db = _ref.read(databaseProvider);
+    final chars = await _ref
+        .read(characterDaoProvider)
+        .getCharactersByIds(charIds);
+    for (final wid in chars.map((c) => c.worldId).toSet()) {
+      await WorldLockGuard.assertUnlocked(db, wid);
+    }
+  }
+
   Future<int> create(String name, String color) async {
     return _ref
         .read(tagDaoProvider)
@@ -39,7 +51,8 @@ class TagActions {
   }
 
   Future<bool> update(Tag tag) async {
-    return _ref
+    await _assertTagWorldsUnlocked(tag.id);
+    final updated = await _ref
         .read(tagDaoProvider)
         .updateTag(
           TagsCompanion(
@@ -48,20 +61,14 @@ class TagActions {
             color: Value(tag.color),
           ),
         );
+    _ref.invalidate(characterTagsProvider);
+    return updated;
   }
 
   Future<void> delete(int id) async {
-    final charIds = await _ref.read(tagDaoProvider).getCharacterIdsByTag(id);
-    if (charIds.isNotEmpty) {
-      final db = _ref.read(databaseProvider);
-      final chars = await _ref
-          .read(characterDaoProvider)
-          .getCharactersByIds(charIds);
-      for (final wid in chars.map((c) => c.worldId).toSet()) {
-        await WorldLockGuard.assertUnlocked(db, wid);
-      }
-    }
+    await _assertTagWorldsUnlocked(id);
     await _ref.read(tagDaoProvider).deleteTag(id);
+    _ref.invalidate(characterTagsProvider);
   }
 
   Future<void> addToCharacter(int characterId, int tagId) async {

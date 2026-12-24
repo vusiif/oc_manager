@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/design/design_tokens.dart';
 import '../../domain/editor_state.dart';
+import '../../domain/pedigree_gender_rules.dart';
 
 /// Collapsible floating overview minimap wired directly to [renderNotifier]
 /// and supporting negative world coordinates, click-to-center, and drag navigation.
@@ -255,11 +256,11 @@ class _MinimapPainter extends CustomPainter {
         Paint()
           ..color = isSelected
               ? AppColors.brand
-              : (node.gender.contains('女')
-                    ? AppColors.genderFemale
-                    : (node.gender.contains('男')
-                          ? AppColors.genderMale
-                          : AppColors.genderOther)),
+              : switch (PedigreeGenderRules.classify(node.gender)) {
+                  PedigreeGender.female => AppColors.genderFemale,
+                  PedigreeGender.male => AppColors.genderMale,
+                  PedigreeGender.other => AppColors.genderOther,
+                },
       );
     }
 

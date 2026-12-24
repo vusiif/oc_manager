@@ -68,11 +68,12 @@ class AppTheme {
     final textMuted = AppColors.textMuted(isDark);
     final accent = AppColors.accent(isDark);
     final accentTint = AppColors.accentTint(isDark);
+    final onPrimary = isDark ? const Color(0xFF0B1020) : Colors.white;
 
     final colorScheme = ColorScheme(
       brightness: brightness,
       primary: accent,
-      onPrimary: Colors.white,
+      onPrimary: onPrimary,
       primaryContainer: accentTint,
       onPrimaryContainer: isDark ? textPrimary : AppColors.brandHover,
       secondary: textSecondary,
@@ -198,7 +199,7 @@ class AppTheme {
         style: FilledButton.styleFrom(
           elevation: 0,
           backgroundColor: accent,
-          foregroundColor: Colors.white,
+          foregroundColor: onPrimary,
           minimumSize: const Size(0, 36),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           textStyle: AppFonts.textStyle(
@@ -408,7 +409,7 @@ class AppTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return Colors.white;
+          if (states.contains(WidgetState.selected)) return onPrimary;
           return textMuted;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {

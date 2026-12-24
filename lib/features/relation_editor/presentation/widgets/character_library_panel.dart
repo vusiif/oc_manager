@@ -249,18 +249,20 @@ class _CharacterLibraryPanelState extends State<CharacterLibraryPanel> {
                                 );
                                 final isSelected = state.session.selectedNodeIds
                                     .contains(character.id);
+                                final isLocked =
+                                    doc.isWorldLocked || slice.isReadOnly;
                                 final row = _CharacterAssetTile(
                                   character: character,
                                   isPlaced: isPlaced,
                                   isSelected: isSelected,
-                                  isLocked: doc.isWorldLocked,
+                                  isLocked: isLocked,
                                   onPlace: () =>
                                       widget.onPlaceCharacter(character),
                                   onLocate: () =>
                                       widget.onLocateCharacter(character),
                                 );
 
-                                if (isPlaced || doc.isWorldLocked) {
+                                if (isPlaced || isLocked) {
                                   return row;
                                 }
 

@@ -11,164 +11,238 @@ class CharacterTrashHandler {
 
   CharacterTrashHandler({required this.db, required this.onInvalidate});
 
-  /// 软删除人物：完整快照（包含字段、标签、分组与关系图坐标）后事务删除
-  Future<void> deleteCharacter(Character character) async {
-    await WorldLockGuard.assertUnlocked(db, character.worldId);
-    final fields = await db.characterDao.getCharacterFields(character.id);
-    final stats = await db.characterDao.getCharacterStats(character.id);
-    final galleries = await db.characterDao.getCharacterGalleries(character.id);
-    final timelineEvents = await db.timelineDao.getEventsByCharacter(
-      character.id,
-    );
-    final groupIds = await db.groupDao.getGroupIdsByCharacter(character.id);
+  static const int _inChunkSize = 450;
 
-    final tagRows = await (db.select(
-      db.characterTags,
-    )..where((t) => t.characterId.equals(character.id))).get();
-    final tagIds = tagRows.map((r) => r.tagId).toList();
-
-    final relations =
-        await (db.select(db.relations)..where(
-              (r) =>
-                  r.fromCharacterId.equals(character.id) |
-                  r.toCharacterId.equals(character.id),
-            ))
-            .get();
-
-    final rawLayoutRows =
-        await (db.select(db.graphLayouts)
-              ..where((l) => l.characterId.equals(character.id))
-              ..orderBy([(l) => OrderingTerm.asc(l.id)]))
-            .get();
-    final latestLayoutByCanvas = <int?, GraphLayout>{};
-    for (final row in rawLayoutRows) {
-      latestLayoutByCanvas[row.canvasId] = row;
+  Iterable<List<T>> _chunkList<T>(List<T> items) sync* {
+    for (var i = 0; i < items.length; i += _inChunkSize) {
+      yield items.sublist(
+        i,
+        i + _inChunkSize > items.length ? items.length : i + _inChunkSize,
+      );
     }
-    final layoutRows = latestLayoutByCanvas.values.toList();
+  }
 
-    final charRevisions =
-        await (db.select(db.entityRevisions)..where(
-              (r) =>
-                  r.entityType.equals('character') &
-                  r.entityId.equals(character.id),
-            ))
-            .get();
-
-    final povScenes = await (db.select(
-      db.storyScenes,
-    )..where((s) => s.povCharacterId.equals(character.id))).get();
-    final povSceneIds = povScenes.map((s) => s.id).toList();
-
-    final charLoreRelations = await (db.select(
-      db.loreRelations,
-    )..where((r) => r.characterId.equals(character.id))).get();
-
-    final fullData = {
-      'character': {
-        'id': character.id,
-        'worldId': character.worldId,
-        'name': character.name,
-        'avatarPath': character.avatarPath,
-        'gender': character.gender,
-        'description': character.description,
-        'status': character.status,
-        'isFavorite': character.isFavorite,
-        'isPinned': character.isPinned,
-        'createdAt': character.createdAt.toIso8601String(),
-        'updatedAt': character.updatedAt.toIso8601String(),
-      },
-      'fields': [
-        for (final f in fields)
-          {
-            'fieldName': f.fieldName,
-            'fieldType': f.fieldType,
-            'value': f.value,
-          },
-      ],
-      'stats': [
-        for (final s in stats)
-          {
-            'label': s.label,
-            'value': s.value,
-            'maxValue': s.maxValue,
-            'sortOrder': s.sortOrder,
-          },
-      ],
-      'galleries': [
-        for (final g in galleries)
-          {
-            'imagePath': g.imagePath,
-            'caption': g.caption,
-            'isPrimary': g.isPrimary,
-            'sortOrder': g.sortOrder,
-            'createdAt': g.createdAt.toIso8601String(),
-          },
-      ],
-      'timelineEvents': [
-        for (final t in timelineEvents)
-          {
-            'worldId': t.worldId,
-            'characterId': t.characterId,
-            'year': t.year,
-            'sortOrder': t.sortOrder,
-            'title': t.title,
-            'description': t.description,
-            'category': t.category,
-            'importance': t.importance,
-            'createdAt': t.createdAt.toIso8601String(),
-          },
-      ],
-      'relations': [
-        for (final r in relations)
-          {
-            'id': r.id,
-            'fromCharacterId': r.fromCharacterId,
-            'toCharacterId': r.toCharacterId,
-            'relationType': r.relationType,
-            'isBidirectional': r.isBidirectional,
-            'note': r.note,
-            'relationGroupId': r.relationGroupId,
-          },
-      ],
-      'tagIds': tagIds,
-      'groupIds': groupIds,
-      'layouts': [
-        for (final l in layoutRows)
-          {'worldId': l.worldId, 'canvasId': l.canvasId, 'x': l.x, 'y': l.y},
-      ],
-      'layout': layoutRows.isNotEmpty
-          ? {
-              'worldId': layoutRows.last.worldId,
-              'canvasId': layoutRows.last.canvasId,
-              'x': layoutRows.last.x,
-              'y': layoutRows.last.y,
-            }
-          : null,
-      'revisions': [
-        for (final rev in charRevisions)
-          {
-            'id': rev.id,
-            'worldId': rev.worldId,
-            'entityType': rev.entityType,
-            'entityId': rev.entityId,
-            'title': rev.title,
-            'content': rev.content,
-            'charCount': rev.charCount,
-            'createdAt': rev.createdAt.toIso8601String(),
-          },
-      ],
-      'povSceneIds': povSceneIds,
-      'loreRelations': [
-        for (final r in charLoreRelations)
-          {
-            'loreId': r.loreId,
-            'role': r.role,
-            'createdAt': r.createdAt.toIso8601String(),
-          },
-      ],
-    };
-
+  /// 软删除人物：完整快照（包含字段、标签、分组、关系图坐标、事件版本及场景出场）后事务删除
+  Future<void> deleteCharacter(Character character) async {
     await db.transaction(() async {
+      await WorldLockGuard.assertUnlocked(db, character.worldId);
+      final fields = await db.characterDao.getCharacterFields(character.id);
+      final stats = await db.characterDao.getCharacterStats(character.id);
+      final galleries = await db.characterDao.getCharacterGalleries(
+        character.id,
+      );
+      final timelineEvents = await db.timelineDao.getEventsByCharacter(
+        character.id,
+      );
+      final groupIds = await db.groupDao.getGroupIdsByCharacter(character.id);
+
+      final tagRows = await (db.select(
+        db.characterTags,
+      )..where((t) => t.characterId.equals(character.id))).get();
+      final tagIds = tagRows.map((r) => r.tagId).toList();
+
+      final relations =
+          await (db.select(db.relations)..where(
+                (r) =>
+                    r.fromCharacterId.equals(character.id) |
+                    r.toCharacterId.equals(character.id),
+              ))
+              .get();
+
+      final rawLayoutRows =
+          await (db.select(db.graphLayouts)
+                ..where((l) => l.characterId.equals(character.id))
+                ..orderBy([(l) => OrderingTerm.asc(l.id)]))
+              .get();
+      final latestLayoutByCanvas = <int?, GraphLayout>{};
+      for (final row in rawLayoutRows) {
+        latestLayoutByCanvas[row.canvasId] = row;
+      }
+      final layoutRows = latestLayoutByCanvas.values.toList();
+
+      final charRevisions =
+          await (db.select(db.entityRevisions)..where(
+                (r) =>
+                    r.entityType.equals('character') &
+                    r.entityId.equals(character.id),
+              ))
+              .get();
+
+      final eventIds = timelineEvents.map((t) => t.id).toList();
+      final eventRevisions = <EntityRevision>[];
+      for (final chunk in _chunkList(eventIds)) {
+        eventRevisions.addAll(
+          await (db.select(db.entityRevisions)..where(
+                (r) => r.entityType.equals('event') & r.entityId.isIn(chunk),
+              ))
+              .get(),
+        );
+      }
+
+      final povScenes = await (db.select(
+        db.storyScenes,
+      )..where((s) => s.povCharacterId.equals(character.id))).get();
+      final povSceneIds = povScenes.map((s) => s.id).toList();
+
+      final worldScenesQuery = db.select(db.storyScenes).join([
+        innerJoin(
+          db.storyChapters,
+          db.storyChapters.id.equalsExp(db.storyScenes.chapterId),
+        ),
+        innerJoin(
+          db.storyWorks,
+          db.storyWorks.id.equalsExp(db.storyChapters.workId),
+        ),
+      ])..where(db.storyWorks.worldId.equals(character.worldId));
+      final worldScenes = (await worldScenesQuery.get())
+          .map((row) => row.readTable(db.storyScenes))
+          .toList();
+
+      final castSceneIds = <int>[];
+      final scrubbedSceneUpdates = <int, String>{};
+      for (final scene in worldScenes) {
+        try {
+          final dynamic decoded = jsonDecode(scene.characterIds);
+          if (decoded is List) {
+            final parsedIds = decoded
+                .map((e) => int.tryParse(e.toString()))
+                .whereType<int>()
+                .toList();
+            if (parsedIds.contains(character.id)) {
+              castSceneIds.add(scene.id);
+              final scrubbed = parsedIds
+                  .where((id) => id != character.id)
+                  .toList();
+              scrubbedSceneUpdates[scene.id] = jsonEncode(scrubbed);
+            }
+          }
+        } catch (_) {}
+      }
+
+      final charLoreRelations = await (db.select(
+        db.loreRelations,
+      )..where((r) => r.characterId.equals(character.id))).get();
+
+      final fullData = {
+        'character': {
+          'id': character.id,
+          'worldId': character.worldId,
+          'name': character.name,
+          'avatarPath': character.avatarPath,
+          'gender': character.gender,
+          'description': character.description,
+          'status': character.status,
+          'isFavorite': character.isFavorite,
+          'isPinned': character.isPinned,
+          'createdAt': character.createdAt.toIso8601String(),
+          'updatedAt': character.updatedAt.toIso8601String(),
+        },
+        'fields': [
+          for (final f in fields)
+            {
+              'fieldName': f.fieldName,
+              'fieldType': f.fieldType,
+              'value': f.value,
+            },
+        ],
+        'stats': [
+          for (final s in stats)
+            {
+              'label': s.label,
+              'value': s.value,
+              'maxValue': s.maxValue,
+              'sortOrder': s.sortOrder,
+            },
+        ],
+        'galleries': [
+          for (final g in galleries)
+            {
+              'imagePath': g.imagePath,
+              'caption': g.caption,
+              'isPrimary': g.isPrimary,
+              'sortOrder': g.sortOrder,
+              'createdAt': g.createdAt.toIso8601String(),
+            },
+        ],
+        'timelineEvents': [
+          for (final t in timelineEvents)
+            {
+              'id': t.id,
+              'worldId': t.worldId,
+              'characterId': t.characterId,
+              'year': t.year,
+              'sortOrder': t.sortOrder,
+              'title': t.title,
+              'description': t.description,
+              'category': t.category,
+              'importance': t.importance,
+              'createdAt': t.createdAt.toIso8601String(),
+            },
+        ],
+        'relations': [
+          for (final r in relations)
+            {
+              'id': r.id,
+              'fromCharacterId': r.fromCharacterId,
+              'toCharacterId': r.toCharacterId,
+              'relationType': r.relationType,
+              'isBidirectional': r.isBidirectional,
+              'note': r.note,
+              'relationGroupId': r.relationGroupId,
+            },
+        ],
+        'tagIds': tagIds,
+        'groupIds': groupIds,
+        'layouts': [
+          for (final l in layoutRows)
+            {'worldId': l.worldId, 'canvasId': l.canvasId, 'x': l.x, 'y': l.y},
+        ],
+        'layout': layoutRows.isNotEmpty
+            ? {
+                'worldId': layoutRows.last.worldId,
+                'canvasId': layoutRows.last.canvasId,
+                'x': layoutRows.last.x,
+                'y': layoutRows.last.y,
+              }
+            : null,
+        'revisions': [
+          for (final rev in charRevisions)
+            {
+              'id': rev.id,
+              'worldId': rev.worldId,
+              'entityType': rev.entityType,
+              'entityId': rev.entityId,
+              'title': rev.title,
+              'content': rev.content,
+              'charCount': rev.charCount,
+              'createdAt': rev.createdAt.toIso8601String(),
+            },
+        ],
+        'eventRevisions': [
+          for (final rev in eventRevisions)
+            {
+              'id': rev.id,
+              'worldId': rev.worldId,
+              'entityType': rev.entityType,
+              'entityId': rev.entityId,
+              'title': rev.title,
+              'content': rev.content,
+              'charCount': rev.charCount,
+              'createdAt': rev.createdAt.toIso8601String(),
+            },
+        ],
+        'povSceneIds': povSceneIds,
+        'castSceneIds': castSceneIds,
+        'loreRelations': [
+          for (final r in charLoreRelations)
+            {
+              'loreId': r.loreId,
+              'role': r.role,
+              'createdAt': r.createdAt.toIso8601String(),
+            },
+        ],
+      };
+
       // 1. 写入回收站
       await db.trashDao.addToTrash(
         TrashCompanion(
@@ -188,6 +262,12 @@ class CharacterTrashHandler {
       await (db.delete(
         db.characterGalleries,
       )..where((t) => t.characterId.equals(character.id))).go();
+      for (final chunk in _chunkList(eventIds)) {
+        await (db.delete(db.entityRevisions)..where(
+              (r) => r.entityType.equals('event') & r.entityId.isIn(chunk),
+            ))
+            .go();
+      }
       await db.timelineDao.deleteAllEventsByCharacter(character.id);
       await (db.delete(
         db.characterTags,
@@ -216,6 +296,12 @@ class CharacterTrashHandler {
             .write(const StoryScenesCompanion(povCharacterId: Value(null)));
       }
 
+      // 从故事场景出场人物 JSON 数组中清理待删角色 ID
+      for (final entry in scrubbedSceneUpdates.entries) {
+        await (db.update(db.storyScenes)..where((s) => s.id.equals(entry.key)))
+            .write(StoryScenesCompanion(characterIds: Value(entry.value)));
+      }
+
       // 3. 删除主角色
       await db.characterDao.deleteCharacter(character.id);
     });
@@ -223,7 +309,26 @@ class CharacterTrashHandler {
     onInvalidate(character.worldId);
   }
 
-  /// 恢复人物（事务原子还原角色及字段、标签、分组映射与布局）
+  Future<StoryScene?> _getSceneInWorld(int sceneId, int worldId) async {
+    final row =
+        await (db.select(db.storyScenes).join([
+              innerJoin(
+                db.storyChapters,
+                db.storyChapters.id.equalsExp(db.storyScenes.chapterId),
+              ),
+              innerJoin(
+                db.storyWorks,
+                db.storyWorks.id.equalsExp(db.storyChapters.workId),
+              ),
+            ])..where(
+              db.storyScenes.id.equals(sceneId) &
+                  db.storyWorks.worldId.equals(worldId),
+            ))
+            .getSingleOrNull();
+    return row?.readTable(db.storyScenes);
+  }
+
+  /// 恢复人物（事务原子还原角色及字段、标签、分组映射、布局、事件版本及场景关联）
   Future<void> restoreCharacter(TrashData trashItem) async {
     final parsed = jsonDecode(trashItem.itemData) as Map<String, dynamic>;
 
@@ -242,7 +347,7 @@ class CharacterTrashHandler {
     final layoutData = parsed['layout'] as Map<String, dynamic>?;
     final layoutsData = (parsed['layouts'] as List<dynamic>?) ?? [];
 
-    final charId = charData['id'] as int;
+    final originalCharId = charData['id'] as int;
     final worldId = charData['worldId'] as int;
 
     // 校验世界观存在性与只读锁：原世界观仍存在且已锁定时禁止恢复；若已被物理删除则自动降级归属到未锁定世界观
@@ -272,28 +377,60 @@ class CharacterTrashHandler {
     }
 
     await db.transaction(() async {
-      // 1. 还原人物主表
-      await db
-          .into(db.characters)
-          .insertOnConflictUpdate(
-            CharactersCompanion(
-              id: Value(charId),
-              worldId: Value(effectiveWorldId),
-              name: Value(charData['name'] as String),
-              avatarPath: Value(charData['avatarPath'] as String?),
-              gender: Value(charData['gender'] as String? ?? ''),
-              description: Value(charData['description'] as String? ?? ''),
-              status: Value(charData['status'] as int? ?? 0),
-              isFavorite: Value(charData['isFavorite'] as bool? ?? false),
-              isPinned: Value(charData['isPinned'] as bool? ?? false),
-              createdAt: Value(DateTime.parse(charData['createdAt'] as String)),
-              updatedAt: Value(
-                charData['updatedAt'] != null
-                    ? DateTime.parse(charData['updatedAt'] as String)
-                    : DateTime.now(),
+      // 1. 还原人物主表（若原主键已被占用则分配新主键，防止覆写无关角色）
+      final existingChar = await (db.select(
+        db.characters,
+      )..where((c) => c.id.equals(originalCharId))).getSingleOrNull();
+      final int charId;
+      if (existingChar == null) {
+        await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion(
+                id: Value(originalCharId),
+                worldId: Value(effectiveWorldId),
+                name: Value(charData['name'] as String),
+                avatarPath: Value(charData['avatarPath'] as String?),
+                gender: Value(charData['gender'] as String? ?? ''),
+                description: Value(charData['description'] as String? ?? ''),
+                status: Value(charData['status'] as int? ?? 0),
+                isFavorite: Value(charData['isFavorite'] as bool? ?? false),
+                isPinned: Value(charData['isPinned'] as bool? ?? false),
+                createdAt: Value(
+                  DateTime.parse(charData['createdAt'] as String),
+                ),
+                updatedAt: Value(
+                  charData['updatedAt'] != null
+                      ? DateTime.parse(charData['updatedAt'] as String)
+                      : DateTime.now(),
+                ),
               ),
-            ),
-          );
+            );
+        charId = originalCharId;
+      } else {
+        charId = await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion(
+                worldId: Value(effectiveWorldId),
+                name: Value(charData['name'] as String),
+                avatarPath: Value(charData['avatarPath'] as String?),
+                gender: Value(charData['gender'] as String? ?? ''),
+                description: Value(charData['description'] as String? ?? ''),
+                status: Value(charData['status'] as int? ?? 0),
+                isFavorite: Value(charData['isFavorite'] as bool? ?? false),
+                isPinned: Value(charData['isPinned'] as bool? ?? false),
+                createdAt: Value(
+                  DateTime.parse(charData['createdAt'] as String),
+                ),
+                updatedAt: Value(
+                  charData['updatedAt'] != null
+                      ? DateTime.parse(charData['updatedAt'] as String)
+                      : DateTime.now(),
+                ),
+              ),
+            );
+      }
 
       // 2. 还原自定义字段
       for (final f in fieldsData) {
@@ -349,10 +486,12 @@ class CharacterTrashHandler {
             );
       }
 
-      // 2.3 还原个人生平时间线
+      // 2.3 还原个人生平时间线，并记录旧事件 ID 到新事件 ID 的映射
+      final eventIdMap = <int, int>{};
       for (final t in timelineData) {
         final tm = t as Map<String, dynamic>;
-        await db
+        final oldEventId = tm['id'] as int?;
+        final newEventId = await db
             .into(db.timelineEvents)
             .insert(
               TimelineEventsCompanion.insert(
@@ -371,6 +510,9 @@ class CharacterTrashHandler {
                 ),
               ),
             );
+        if (oldEventId != null) {
+          eventIdMap[oldEventId] = newEventId;
+        }
       }
 
       // 3. 还原标签（确保标签库仍有该 tagId）
@@ -436,8 +578,10 @@ class CharacterTrashHandler {
       // 6. 还原人际纽带（对端角色在数据库中且同世界观时自愈恢复，防止孤儿关系与外键崩溃）
       for (final r in relationsData) {
         final rMap = r as Map<String, dynamic>;
-        final fromId = rMap['fromCharacterId'] as int;
-        final toId = rMap['toCharacterId'] as int;
+        final rawFromId = rMap['fromCharacterId'] as int;
+        final rawToId = rMap['toCharacterId'] as int;
+        final fromId = rawFromId == originalCharId ? charId : rawFromId;
+        final toId = rawToId == originalCharId ? charId : rawToId;
         final otherId = (fromId == charId) ? toId : fromId;
 
         final otherChar = await (db.select(
@@ -474,17 +618,24 @@ class CharacterTrashHandler {
         }
       }
 
-      // 6.1 还原设定版本历史快照
+      // 6.1 还原角色设定版本历史快照（避免主键冲突覆盖无关快照）
       final revisionsData = (parsed['revisions'] as List<dynamic>?) ?? [];
       for (final rev in revisionsData) {
         final rm = rev as Map<String, dynamic>;
+        final rawRevId = rm['id'] as int?;
+        final revCollides = rawRevId != null
+            ? (await (db.select(
+                    db.entityRevisions,
+                  )..where((r) => r.id.equals(rawRevId))).getSingleOrNull()) !=
+                  null
+            : true;
         await db
             .into(db.entityRevisions)
-            .insertOnConflictUpdate(
+            .insert(
               EntityRevisionsCompanion(
-                id: Value(rm['id'] as int),
+                id: !revCollides ? Value(rawRevId) : const Value.absent(),
                 worldId: Value(effectiveWorldId),
-                entityType: Value('character'),
+                entityType: const Value('character'),
                 entityId: Value(charId),
                 title: Value(rm['title'] as String? ?? ''),
                 content: Value(rm['content'] as String),
@@ -494,13 +645,71 @@ class CharacterTrashHandler {
             );
       }
 
-      // 6.2 还原故事场景 POV 视点关联
+      // 6.1.1 还原角色个人时间线事件的版本历史快照（重映射至恢复后的事件 ID）
+      final eventRevisionsData =
+          (parsed['eventRevisions'] as List<dynamic>?) ?? [];
+      for (final rev in eventRevisionsData) {
+        final rm = rev as Map<String, dynamic>;
+        final oldEventId = rm['entityId'] as int;
+        final mappedEventId = eventIdMap[oldEventId];
+        if (mappedEventId == null) continue;
+        final rawRevId = rm['id'] as int?;
+        final revCollides = rawRevId != null
+            ? (await (db.select(
+                    db.entityRevisions,
+                  )..where((r) => r.id.equals(rawRevId))).getSingleOrNull()) !=
+                  null
+            : true;
+        await db
+            .into(db.entityRevisions)
+            .insert(
+              EntityRevisionsCompanion(
+                id: !revCollides ? Value(rawRevId) : const Value.absent(),
+                worldId: Value(effectiveWorldId),
+                entityType: const Value('event'),
+                entityId: Value(mappedEventId),
+                title: Value(rm['title'] as String? ?? ''),
+                content: Value(rm['content'] as String),
+                charCount: Value(rm['charCount'] as int? ?? 0),
+                createdAt: Value(DateTime.parse(rm['createdAt'] as String)),
+              ),
+            );
+      }
+
+      // 6.2 还原故事场景 POV 视点关联（仅限属于目标世界观的场景）
       final povSceneIds =
           (parsed['povSceneIds'] as List<dynamic>?)?.cast<int>() ?? [];
       for (final sId in povSceneIds) {
-        await (db.update(db.storyScenes)..where((s) => s.id.equals(sId))).write(
-          StoryScenesCompanion(povCharacterId: Value(charId)),
-        );
+        final scene = await _getSceneInWorld(sId, effectiveWorldId);
+        if (scene != null) {
+          await (db.update(db.storyScenes)..where((s) => s.id.equals(sId)))
+              .write(StoryScenesCompanion(povCharacterId: Value(charId)));
+        }
+      }
+
+      // 6.2.1 还原故事场景出场人物列表关联（仅限属于目标世界观的场景）
+      final castSceneIds =
+          (parsed['castSceneIds'] as List<dynamic>?)?.cast<int>() ?? [];
+      for (final sId in castSceneIds) {
+        final scene = await _getSceneInWorld(sId, effectiveWorldId);
+        if (scene == null) continue;
+        final currentIds = <int>[];
+        try {
+          final dynamic decoded = jsonDecode(scene.characterIds);
+          if (decoded is List) {
+            currentIds.addAll(
+              decoded.map((e) => int.tryParse(e.toString())).whereType<int>(),
+            );
+          }
+        } catch (_) {}
+        if (!currentIds.contains(charId)) {
+          currentIds.add(charId);
+          await (db.update(
+            db.storyScenes,
+          )..where((s) => s.id.equals(sId))).write(
+            StoryScenesCompanion(characterIds: Value(jsonEncode(currentIds))),
+          );
+        }
       }
 
       // 6.3 还原人物与百科实体关联（仅当目标百科实体仍存在于同一世界观时还原）

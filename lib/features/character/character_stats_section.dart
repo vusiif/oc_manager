@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' show Value;
 import '../../core/design/components/radar_chart.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import 'widgets/stat_dimension_dialogs.dart';
@@ -56,6 +57,7 @@ class _CharacterStatsCard extends ConsumerStatefulWidget {
 
 class _CharacterStatsCardState extends ConsumerState<_CharacterStatsCard> {
   final Map<int, double> _localValues = {};
+  final Set<int> _draggingStatIds = {};
 
   @override
   void initState() {
@@ -73,32 +75,53 @@ class _CharacterStatsCardState extends ConsumerState<_CharacterStatsCard> {
 
   void _syncLocalValues() {
     for (final s in widget.stats) {
-      if (!_localValues.containsKey(s.id)) {
+      if (!_draggingStatIds.contains(s.id)) {
         _localValues[s.id] = s.value;
       }
     }
     // 清理已删除的属性 ID
     final currentIds = widget.stats.map((s) => s.id).toSet();
     _localValues.removeWhere((id, _) => !currentIds.contains(id));
+    _draggingStatIds.removeWhere((id) => !currentIds.contains(id));
+  }
+
+  void _showError(Object error, String prefix) {
+    if (!mounted) return;
+    final msg = error is WorldLockedException
+        ? error.toString()
+        : '$prefix: $error';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: Theme.of(context).colorScheme.error,
+      ),
+    );
   }
 
   Future<void> _applyPreset(StatPreset preset) async {
+    final safeMax = preset.maxValue.isFinite && preset.maxValue > 0
+        ? preset.maxValue
+        : 100.0;
     final companions = [
       for (var i = 0; i < preset.dimensions.length; i++)
         CharacterStatsCompanion.insert(
           characterId: widget.characterId,
           label: preset.dimensions[i],
           value: Value(
-            preset.defaultValues?[preset.dimensions[i]] ??
-                (preset.maxValue * 0.6),
+            (preset.defaultValues?[preset.dimensions[i]] ?? (safeMax * 0.6))
+                .clamp(0.0, safeMax),
           ),
-          maxValue: Value(preset.maxValue),
+          maxValue: Value(safeMax),
           sortOrder: Value(i),
         ),
     ];
-    await ref
-        .read(characterActionsProvider)
-        .setStats(widget.characterId, companions);
+    try {
+      await ref
+          .read(characterActionsProvider)
+          .setStats(widget.characterId, companions);
+    } catch (e) {
+      _showError(e, '套用属性预设失败');
+    }
   }
 
   void _showPresetPicker(BuildContext context) {
@@ -176,11 +199,18 @@ class _CharacterStatsCardState extends ConsumerState<_CharacterStatsCard> {
     // 构建雷达图数据项（使用实时滑动数值保证跟手动效）
     final radarItems = [
       for (final s in stats)
-        RadarStatItem(
-          label: s.label,
-          value: (_localValues[s.id] ?? s.value).clamp(0.0, s.maxValue),
-          maxValue: s.maxValue,
-        ),
+        () {
+          final safeMax = s.maxValue.isFinite && s.maxValue > 0
+              ? s.maxValue
+              : 100.0;
+          final rawVal = _localValues[s.id] ?? s.value;
+          final safeVal = rawVal.isFinite ? rawVal.clamp(0.0, safeMax) : 0.0;
+          return RadarStatItem(
+            label: s.label,
+            value: safeVal,
+            maxValue: safeMax,
+          );
+        }(),
     ];
 
     return Card(
@@ -194,9 +224,13 @@ class _CharacterStatsCardState extends ConsumerState<_CharacterStatsCard> {
               children: [
                 Icon(Icons.radar_rounded, color: theme.colorScheme.primary),
                 const SizedBox(width: 8),
-                const Text(
-                  '战力与属性',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                const Flexible(
+                  child: Text(
+                    '战力与属性',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Container(
@@ -259,10 +293,15 @@ class _CharacterStatsCardState extends ConsumerState<_CharacterStatsCard> {
                                 backgroundColor: Colors.red,
                               ),
                               onPressed: () async {
-                                await ref
-                                    .read(characterActionsProvider)
-                                    .setStats(widget.characterId, []);
-                                if (ctx.mounted) Navigator.pop(ctx);
+                                try {
+                                  await ref
+                                      .read(characterActionsProvider)
+                                      .setStats(widget.characterId, []);
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                } catch (e) {
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  _showError(e, '清空属性失败');
+                                }
                               },
                               child: const Text('清空'),
                             ),
@@ -298,28 +337,51 @@ class _CharacterStatsCardState extends ConsumerState<_CharacterStatsCard> {
                         currentValue: _localValues[stat.id] ?? stat.value,
                         onChanged: (v) {
                           setState(() {
+                            _draggingStatIds.add(stat.id);
                             _localValues[stat.id] = v;
                           });
                         },
                         onChangeEnd: (v) async {
-                          await ref
-                              .read(characterActionsProvider)
-                              .updateStat(
-                                CharacterStatsCompanion(
-                                  id: Value(stat.id),
-                                  characterId: Value(stat.characterId),
-                                  label: Value(stat.label),
-                                  value: Value(v),
-                                  maxValue: Value(stat.maxValue),
-                                  sortOrder: Value(stat.sortOrder),
-                                ),
-                              );
+                          final safeMax =
+                              stat.maxValue.isFinite && stat.maxValue > 0
+                              ? stat.maxValue
+                              : 100.0;
+                          final safeVal = v.isFinite
+                              ? v.clamp(0.0, safeMax)
+                              : 0.0;
+                          try {
+                            await ref
+                                .read(characterActionsProvider)
+                                .updateStat(
+                                  CharacterStatsCompanion(
+                                    id: Value(stat.id),
+                                    characterId: Value(stat.characterId),
+                                    label: Value(stat.label),
+                                    value: Value(safeVal),
+                                    maxValue: Value(safeMax),
+                                    sortOrder: Value(stat.sortOrder),
+                                  ),
+                                );
+                          } catch (e) {
+                            if (mounted) {
+                              setState(() {
+                                _localValues[stat.id] = stat.value;
+                              });
+                            }
+                            _showError(e, '更新属性数值失败');
+                          } finally {
+                            _draggingStatIds.remove(stat.id);
+                          }
                         },
                         onEdit: () => _showEditStatDialog(context, stat),
                         onDelete: () async {
-                          await ref
-                              .read(characterActionsProvider)
-                              .deleteStat(stat.id);
+                          try {
+                            await ref
+                                .read(characterActionsProvider)
+                                .deleteStat(stat.id);
+                          } catch (e) {
+                            _showError(e, '删除属性维度失败');
+                          }
                         },
                       ),
                   ],

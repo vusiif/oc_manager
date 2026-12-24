@@ -57,18 +57,47 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
     '冥界',
   };
 
+  static bool _matchesKeywordInContentNote(
+    String content,
+    Set<String> keywords,
+  ) {
+    final trimmed = content.trim().toLowerCase();
+    if (trimmed.isEmpty) return false;
+    if (trimmed.length <= 40) {
+      return keywords.any((kw) => trimmed.contains(kw));
+    }
+    return keywords.any(
+      (kw) =>
+          trimmed.contains('[$kw]') ||
+          trimmed.contains('【$kw】') ||
+          trimmed.contains('($kw)') ||
+          trimmed.contains('（$kw）'),
+    );
+  }
+
   bool _isFlashback(StoryScene scene, StoryChapter? chapter) {
-    final text =
-        '${scene.title} ${scene.summary} ${scene.content} ${scene.timelineTime} ${chapter?.title ?? ''} ${chapter?.arcName ?? ''}'
+    final headerText =
+        '${scene.title} ${scene.summary} ${scene.mood} ${scene.timelineTime} ${chapter?.title ?? ''} ${chapter?.arcName ?? ''}'
             .toLowerCase();
-    return _flashbackKeywords.any((kw) => text.contains(kw));
+    if (_flashbackKeywords.any((kw) => headerText.contains(kw))) {
+      return true;
+    }
+    return _matchesKeywordInContentNote(scene.content, _flashbackKeywords);
   }
 
   bool _isPosthumousExempt(StoryScene scene) {
-    final text =
-        '${scene.title} ${scene.summary} ${scene.content} ${scene.mood}'
-            .toLowerCase();
-    return _posthumousKeywords.any((kw) => text.contains(kw));
+    final headerText = '${scene.title} ${scene.summary} ${scene.mood}'
+        .toLowerCase();
+    if (_posthumousKeywords.any((kw) => headerText.contains(kw))) {
+      return true;
+    }
+    return _matchesKeywordInContentNote(scene.content, _posthumousKeywords);
+  }
+
+  bool _isPrebirthExempt(StoryScene scene) {
+    final headerText = '${scene.title} ${scene.summary} ${scene.mood}';
+    if (headerText.contains('前世')) return true;
+    return _matchesKeywordInContentNote(scene.content, const {'前世'});
   }
 
   List<int> _parseSceneCharacterIds(StoryScene scene) {
@@ -81,7 +110,7 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
         final dynamic parsed = jsonDecode(scene.characterIds);
         if (parsed is List) {
           for (final item in parsed) {
-            final id = int.tryParse(item.toString());
+            final id = item is int ? item : int.tryParse(item.toString());
             if (id != null && id > 0) ids.add(id);
           }
         }
@@ -102,9 +131,9 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
     final chaptersMap = {for (final c in context.chapters) c.id: c};
     final charsMap = {for (final c in context.characters) c.id: c};
 
-    // 预解析角色的生卒年
-    final birthYears = <int, int>{};
-    final deathYears = <int, int>{};
+    // 预解析角色的生卒年（保留纪元信息以便跨纪元保护）
+    final birthParsedMap = <int, ParsedYearResult>{};
+    final deathParsedMap = <int, ParsedYearResult>{};
     for (final char in context.characters) {
       final charEvents = context.events.where((e) => e.characterId == char.id);
       for (final ev in charEvents) {
@@ -125,15 +154,19 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
             ev.title.contains('陨落') ||
             ev.title.contains('死亡');
 
+        final existingBirth = birthParsedMap[char.id];
         if (isBirth &&
-            (!birthYears.containsKey(char.id) ||
-                evYear < birthYears[char.id]!)) {
-          birthYears[char.id] = evYear;
+            (existingBirth == null ||
+                (parsed.isComparableWith(existingBirth) &&
+                    evYear < existingBirth.year!))) {
+          birthParsedMap[char.id] = parsed;
         }
+        final existingDeath = deathParsedMap[char.id];
         if (isDeath &&
-            (!deathYears.containsKey(char.id) ||
-                evYear > deathYears[char.id]!)) {
-          deathYears[char.id] = evYear;
+            (existingDeath == null ||
+                (parsed.isComparableWith(existingDeath) &&
+                    evYear > existingDeath.year!))) {
+          deathParsedMap[char.id] = parsed;
         }
       }
     }
@@ -168,7 +201,7 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
 
         // 检查相邻有明确时间节点的场景是否出现时间倒错
         StoryScene? prevTimedScene;
-        int? prevYear;
+        ParsedYearResult? prevParsed;
 
         for (final scene in workScenes) {
           final chapter = chaptersMap[scene.chapterId];
@@ -177,9 +210,10 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
           final parsed = TimelineDateParser.parseYear(scene.timelineTime);
           if (!parsed.hasExactYear) continue;
 
-          final curYear = parsed.year!;
-          if (prevTimedScene != null && prevYear != null) {
-            if (curYear < prevYear) {
+          if (prevTimedScene != null &&
+              prevParsed != null &&
+              parsed.isComparableWith(prevParsed)) {
+            if (parsed.year! < prevParsed.year!) {
               // 出现时间倒流，检查是否为合法回忆/倒叙
               final isFlashbackCur = _isFlashback(scene, chapter);
               final isFlashbackPrev = _isFlashback(
@@ -210,7 +244,7 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
           }
 
           prevTimedScene = scene;
-          prevYear = curYear;
+          prevParsed = parsed;
         }
       }
     }
@@ -229,8 +263,11 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
         if (char == null) continue;
 
         // 检查逝世后登场
-        final deathYear = deathYears[charId];
-        if (deathYear != null && sceneYear > deathYear) {
+        final deathParsed = deathParsedMap[charId];
+        if (deathParsed != null &&
+            parsed.isComparableWith(deathParsed) &&
+            sceneYear > deathParsed.year!) {
+          final deathYear = deathParsed.year!;
           if (!_isPosthumousExempt(scene)) {
             issues.add(
               ConsistencyIssue(
@@ -253,13 +290,12 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
         }
 
         // 检查出生前登场
-        final birthYear = birthYears[charId];
-        if (birthYear != null && sceneYear < birthYear) {
-          final isExempt =
-              scene.title.contains('前世') ||
-              scene.content.contains('前世') ||
-              scene.summary.contains('前世');
-          if (!isExempt) {
+        final birthParsed = birthParsedMap[charId];
+        if (birthParsed != null &&
+            parsed.isComparableWith(birthParsed) &&
+            sceneYear < birthParsed.year!) {
+          final birthYear = birthParsed.year!;
+          if (!_isPrebirthExempt(scene)) {
             issues.add(
               ConsistencyIssue(
                 id: 'story_char_prebirth_${charId}_${scene.id}',
@@ -282,11 +318,14 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
       }
     }
 
-    // 3. 场景提及世界编年史事件的时间锚点比对
+    // 3. 场景提及世界编年史事件的时间锚点比对（按标题分组，避免同名事件互相覆盖）
     if (!isSingleChar && context.events.isNotEmpty) {
-      final eventTitleMap = {
-        for (final ev in context.events) ev.title.trim(): ev,
-      };
+      final eventTitleMap = <String, List<TimelineEvent>>{};
+      for (final ev in context.events) {
+        final key = ev.title.trim();
+        if (key.length < 2) continue;
+        eventTitleMap.putIfAbsent(key, () => []).add(ev);
+      }
 
       for (final scene in context.scenes) {
         if (scene.timelineTime.trim().isEmpty) continue;
@@ -297,33 +336,45 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
         final fullText = '${scene.title} ${scene.summary} ${scene.content}';
         for (final entry in eventTitleMap.entries) {
           final eventTitle = entry.key;
-          final event = entry.value;
-          if (eventTitle.length < 2) continue;
+          final matchingEvents = entry.value;
 
           // 匹配 [[事件]] 或场景标题精确与事件同名
           final isMentioned =
               fullText.contains('[[$eventTitle]]') || scene.title == eventTitle;
-          if (isMentioned) {
+          if (!isMentioned) continue;
+
+          final comparableEvents = <(TimelineEvent, ParsedYearResult)>[];
+          bool hasYearMatch = false;
+          for (final event in matchingEvents) {
             final evParsed = TimelineDateParser.parseYear(event.year);
-            if (evParsed.hasExactYear && evParsed.year != sceneParsed.year) {
-              issues.add(
-                ConsistencyIssue(
-                  id: 'story_event_mismatch_${scene.id}_${event.id}',
-                  ruleId: ruleId,
-                  category: category,
-                  severity: IssueSeverity.warning,
-                  title: '分镜时间与关联编年史事件年份不符',
-                  description:
-                      '场景《${scene.title}》发生时间为(${scene.timelineTime})，但所描绘/引用的世界编年史大事件【${event.title}】的记录年份为(${event.year})，存在历史年份冲突。',
-                  suggestion: '请核对分镜发生时间与世界编年史大事件的纪元年份，确保故事时间与编年史统一。',
-                  evidence:
-                      '分镜时间: ${scene.timelineTime} (年份 ${sceneParsed.year}) vs 编年史事件【${event.title}】时间: ${event.year} (年份 ${evParsed.year})',
-                  targetType: 'story',
-                  targetId: scene.id,
-                  targetName: scene.title,
-                ),
-              );
+            if (!sceneParsed.isComparableWith(evParsed)) continue;
+            if (evParsed.year == sceneParsed.year) {
+              hasYearMatch = true;
+              break;
             }
+            comparableEvents.add((event, evParsed));
+          }
+
+          if (hasYearMatch) continue;
+
+          for (final (event, evParsed) in comparableEvents) {
+            issues.add(
+              ConsistencyIssue(
+                id: 'story_event_mismatch_${scene.id}_${event.id}',
+                ruleId: ruleId,
+                category: category,
+                severity: IssueSeverity.warning,
+                title: '分镜时间与关联编年史事件年份不符',
+                description:
+                    '场景《${scene.title}》发生时间为(${scene.timelineTime})，但所描绘/引用的世界编年史大事件【${event.title}】的记录年份为(${event.year})，存在历史年份冲突。',
+                suggestion: '请核对分镜发生时间与世界编年史大事件的纪元年份，确保故事时间与编年史统一。',
+                evidence:
+                    '分镜时间: ${scene.timelineTime} (年份 ${sceneParsed.year}) vs 编年史事件【${event.title}】时间: ${event.year} (年份 ${evParsed.year})',
+                targetType: 'story',
+                targetId: scene.id,
+                targetName: scene.title,
+              ),
+            );
           }
         }
       }

@@ -27,8 +27,25 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
   Future<List<Character>> getCharactersByWorld(int worldId) =>
       (select(characters)..where((t) => t.worldId.equals(worldId))).get();
 
-  Future<List<Character>> getCharactersByIds(List<int> ids) =>
-      (select(characters)..where((t) => t.id.isIn(ids))).get();
+  Future<List<Character>> getCharactersByIds(List<int> ids) async {
+    final uniqueIds = ids.toSet().toList();
+    if (uniqueIds.isEmpty) return [];
+    const chunkSize = 450;
+    if (uniqueIds.length <= chunkSize) {
+      return (select(characters)..where((t) => t.id.isIn(uniqueIds))).get();
+    }
+    final results = <Character>[];
+    for (var i = 0; i < uniqueIds.length; i += chunkSize) {
+      final chunk = uniqueIds.sublist(
+        i,
+        i + chunkSize > uniqueIds.length ? uniqueIds.length : i + chunkSize,
+      );
+      results.addAll(
+        await (select(characters)..where((t) => t.id.isIn(chunk))).get(),
+      );
+    }
+    return results;
+  }
 
   Stream<List<Character>> watchCharactersByWorld(int worldId) =>
       (select(characters)..where((t) => t.worldId.equals(worldId))).watch();
@@ -156,17 +173,40 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
 
     if (results.length >= limit) return results.values.take(limit).toList();
 
-    // 2. Custom fields match via SQL JOIN
+    // 2. Custom fields match via SQL JOIN (distinct characters before LIMIT)
     final fieldRows = await customSelect(
       '''
-      SELECT c.*, cf.field_name AS _matched_field_name, cf.value AS _matched_field_val
-      FROM character_fields cf
-      INNER JOIN characters c ON c.id = cf.character_id
-      WHERE (cf.field_name LIKE ? ESCAPE '\\' OR cf.value LIKE ? ESCAPE '\\')
-      $extraFilterSql
-      LIMIT ?
+      SELECT c.*,
+        (
+          SELECT cf2.field_name
+          FROM character_fields cf2
+          WHERE cf2.character_id = c.id
+            AND (cf2.field_name LIKE ? ESCAPE '\\' OR cf2.value LIKE ? ESCAPE '\\')
+          ORDER BY cf2.id ASC
+          LIMIT 1
+        ) AS _matched_field_name,
+        (
+          SELECT cf2.value
+          FROM character_fields cf2
+          WHERE cf2.character_id = c.id
+            AND (cf2.field_name LIKE ? ESCAPE '\\' OR cf2.value LIKE ? ESCAPE '\\')
+          ORDER BY cf2.id ASC
+          LIMIT 1
+        ) AS _matched_field_val
+      FROM (
+        SELECT DISTINCT c.*
+        FROM character_fields cf
+        INNER JOIN characters c ON c.id = cf.character_id
+        WHERE (cf.field_name LIKE ? ESCAPE '\\' OR cf.value LIKE ? ESCAPE '\\')
+        $extraFilterSql
+        LIMIT ?
+      ) c
       ''',
       variables: [
+        Variable.withString(pattern),
+        Variable.withString(pattern),
+        Variable.withString(pattern),
+        Variable.withString(pattern),
         Variable.withString(pattern),
         Variable.withString(pattern),
         ...filterVars,
@@ -179,7 +219,7 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
       if (results.length >= limit) break;
       final c = characters.map(row.data);
       if (!results.containsKey(c.id)) {
-        final fName = row.read<String>('_matched_field_name');
+        final fName = row.readNullable<String>('_matched_field_name') ?? '';
         final fVal = row.readNullable<String>('_matched_field_val');
         results[c.id] = CharacterSearchResult(
           character: c,
@@ -191,18 +231,30 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
 
     if (results.length >= limit) return results.values.take(limit).toList();
 
-    // 3. Tags match via SQL JOIN
+    // 3. Tags match via SQL JOIN (distinct characters before LIMIT)
     final tagRows = await customSelect(
       '''
-      SELECT c.*, t.name AS _matched_tag_name
-      FROM character_tags ct
-      INNER JOIN tags t ON t.id = ct.tag_id
-      INNER JOIN characters c ON c.id = ct.character_id
-      WHERE t.name LIKE ? ESCAPE '\\'
-      $extraFilterSql
-      LIMIT ?
+      SELECT c.*,
+        (
+          SELECT t2.name
+          FROM character_tags ct2
+          INNER JOIN tags t2 ON t2.id = ct2.tag_id
+          WHERE ct2.character_id = c.id AND t2.name LIKE ? ESCAPE '\\'
+          ORDER BY t2.id ASC
+          LIMIT 1
+        ) AS _matched_tag_name
+      FROM (
+        SELECT DISTINCT c.*
+        FROM character_tags ct
+        INNER JOIN tags t ON t.id = ct.tag_id
+        INNER JOIN characters c ON c.id = ct.character_id
+        WHERE t.name LIKE ? ESCAPE '\\'
+        $extraFilterSql
+        LIMIT ?
+      ) c
       ''',
       variables: [
+        Variable.withString(pattern),
         Variable.withString(pattern),
         ...filterVars,
         Variable.withInt(limit),
@@ -217,25 +269,37 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
         results[c.id] = CharacterSearchResult(
           character: c,
           matchedField: '所属标签',
-          matchedSnippet: row.read<String>('_matched_tag_name'),
+          matchedSnippet: row.readNullable<String>('_matched_tag_name') ?? '',
         );
       }
     }
 
     if (results.length >= limit) return results.values.take(limit).toList();
 
-    // 4. Groups match via SQL JOIN
+    // 4. Groups match via SQL JOIN (distinct characters before LIMIT)
     final groupRows = await customSelect(
       '''
-      SELECT c.*, g.name AS _matched_group_name
-      FROM character_groups cg
-      INNER JOIN groups g ON g.id = cg.group_id
-      INNER JOIN characters c ON c.id = cg.character_id
-      WHERE g.name LIKE ? ESCAPE '\\'
-      $extraFilterSql
-      LIMIT ?
+      SELECT c.*,
+        (
+          SELECT g2.name
+          FROM character_groups cg2
+          INNER JOIN groups g2 ON g2.id = cg2.group_id
+          WHERE cg2.character_id = c.id AND g2.name LIKE ? ESCAPE '\\'
+          ORDER BY g2.id ASC
+          LIMIT 1
+        ) AS _matched_group_name
+      FROM (
+        SELECT DISTINCT c.*
+        FROM character_groups cg
+        INNER JOIN groups g ON g.id = cg.group_id
+        INNER JOIN characters c ON c.id = cg.character_id
+        WHERE g.name LIKE ? ESCAPE '\\'
+        $extraFilterSql
+        LIMIT ?
+      ) c
       ''',
       variables: [
+        Variable.withString(pattern),
         Variable.withString(pattern),
         ...filterVars,
         Variable.withInt(limit),
@@ -250,7 +314,7 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
         results[c.id] = CharacterSearchResult(
           character: c,
           matchedField: '组织阵营',
-          matchedSnippet: row.read<String>('_matched_group_name'),
+          matchedSnippet: row.readNullable<String>('_matched_group_name') ?? '',
         );
       }
     }
@@ -339,26 +403,32 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
     characterGalleries,
   )..where((t) => t.characterId.equals(characterId))).go();
 
-  Future<void> setPrimaryGalleryImage(int characterId, int galleryId) =>
-      transaction(() async {
-        final item = await (select(
-          characterGalleries,
-        )..where((t) => t.id.equals(galleryId))).getSingleOrNull();
-        if (item == null) return;
+  Future<void> setPrimaryGalleryImage(
+    int characterId,
+    int galleryId,
+  ) => transaction(() async {
+    final item = await (select(
+      characterGalleries,
+    )..where((t) => t.id.equals(galleryId))).getSingleOrNull();
+    if (item == null || item.characterId != characterId) {
+      throw ArgumentError(
+        'Gallery image $galleryId does not belong to character $characterId.',
+      );
+    }
 
-        await (update(characterGalleries)
-              ..where((t) => t.characterId.equals(characterId)))
-            .write(const CharacterGalleriesCompanion(isPrimary: Value(false)));
+    await (update(characterGalleries)
+          ..where((t) => t.characterId.equals(characterId)))
+        .write(const CharacterGalleriesCompanion(isPrimary: Value(false)));
 
-        await (update(characterGalleries)..where((t) => t.id.equals(galleryId)))
-            .write(const CharacterGalleriesCompanion(isPrimary: Value(true)));
+    await (update(characterGalleries)..where((t) => t.id.equals(galleryId)))
+        .write(const CharacterGalleriesCompanion(isPrimary: Value(true)));
 
-        await updatePartial(
-          characterId,
-          CharactersCompanion(
-            avatarPath: Value(item.imagePath),
-            updatedAt: Value(DateTime.now()),
-          ),
-        );
-      });
+    await updatePartial(
+      characterId,
+      CharactersCompanion(
+        avatarPath: Value(item.imagePath),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  });
 }

@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "oc_manager" "\0"
+            VALUE "CompanyName", "OC Manager Contributors" "\0"
+            VALUE "FileDescription", "OC Manager" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "oc_manager" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 OC Manager Contributors. MIT License." "\0"
             VALUE "OriginalFilename", "oc_manager.exe" "\0"
-            VALUE "ProductName", "oc_manager" "\0"
+            VALUE "ProductName", "OC Manager" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

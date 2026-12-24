@@ -14,6 +14,8 @@ import 'zip_stream_guard.dart';
 
 /// Handles inspecting, unpacking, verifying, and atomically importing .ocpkg archives into database.
 class OcPackageImporter {
+  static const int _inClauseChunkSize = 450;
+
   final AppDatabase db;
   late final PackageInspectionService _inspector;
 
@@ -23,6 +25,28 @@ class OcPackageImporter {
 
   OcPackageImporter(this.db) {
     _inspector = PackageInspectionService(db);
+  }
+
+  static String? _asString(Object? value) => value is String ? value : null;
+
+  static int? _asInt(Object? value) => (value as num?)?.toInt();
+
+  static double? _asDouble(Object? value) => (value as num?)?.toDouble();
+
+  static bool? _asBool(Object? value) => value is bool ? value : null;
+
+  Future<void> _deleteInChunks(
+    Iterable<int> ids,
+    Future<void> Function(List<int> chunk) deleteChunk,
+  ) async {
+    final idList = ids is List<int> ? ids : ids.toList();
+    if (idList.isEmpty) return;
+    for (var i = 0; i < idList.length; i += _inClauseChunkSize) {
+      final end = (i + _inClauseChunkSize < idList.length)
+          ? i + _inClauseChunkSize
+          : idList.length;
+      await deleteChunk(idList.sublist(i, end));
+    }
   }
 
   /// Reads and inspects an .ocpkg file without modifying database
@@ -48,8 +72,10 @@ class OcPackageImporter {
 
     // 1. Stream-read & verify entire archive BEFORE parsing data.json or copying to sandbox
     final imageService = ImageStorageService.instance;
-    final mediaMap = <String, String>{}; // zipPath -> local relative path
+    final mediaMap =
+        <String, String>{}; // normalized zipPath -> local relative path
     final writtenSandboxFiles = <String>[];
+    final usedSandboxFiles = <String>{};
     final stagingDir = Directory.systemTemp.createTempSync(
       'oc_staging_${DateTime.now().millisecondsSinceEpoch}_',
     );
@@ -63,27 +89,30 @@ class OcPackageImporter {
         archiveLabel: '数据包',
       );
 
+      late Uint8List manifestBytes;
       late Uint8List dataBytes;
       int stagedIndex = 0;
 
       await zipSession.openAndRun(packagePath, (archive) async {
-        final dataFile = archive.findFile('data.json');
-        if (dataFile == null) {
-          throw Exception('Invalid .ocpkg: missing data.json');
-        }
-
+        Uint8List? extractedManifest;
         Uint8List? extractedData;
 
         for (final f in archive.files) {
           if (f.isDirectory) continue;
+          final normalizedName = f.name.replaceAll(r'\', '/');
 
-          if (f.name == 'data.json' && extractedData == null) {
+          if (normalizedName == 'manifest.json' && extractedManifest == null) {
+            extractedManifest = zipSession.readEntryBytes(f);
+            continue;
+          }
+
+          if (normalizedName == 'data.json' && extractedData == null) {
             extractedData = zipSession.readEntryBytes(f);
             continue;
           }
 
-          if (f.name.startsWith('media/') && !f.name.endsWith('/')) {
-            final normalizedName = f.name.replaceAll(r'\', '/');
+          if (normalizedName.startsWith('media/') &&
+              !normalizedName.endsWith('/')) {
             final segments = normalizedName.split('/');
             if (segments.any((s) => s == '..')) {
               throw ZipSecurityException('安全拦截：数据包包含非法路径穿越媒体条目 [${f.name}]');
@@ -101,28 +130,48 @@ class OcPackageImporter {
               'staged_${++stagedIndex}$ext',
             );
             zipSession.extractEntryToFile(f, stagedPath);
-            stagedMediaEntries.add((f.name, stagedPath));
+            stagedMediaEntries.add((normalizedName, stagedPath));
           } else {
             zipSession.verifyEntryActualSize(f);
           }
         }
 
-        if (extractedData == null) {
-          throw Exception('Invalid .ocpkg: missing data.json');
+        if (extractedManifest == null) {
+          throw const FormatException('Invalid .ocpkg: missing manifest.json');
         }
+        if (extractedData == null) {
+          throw const FormatException('Invalid .ocpkg: missing data.json');
+        }
+        manifestBytes = extractedManifest;
         dataBytes = extractedData;
       });
 
+      final manifestJson = jsonDecode(utf8.decode(manifestBytes));
+      PackageInspectionService.parseAndValidateManifest(manifestJson);
+
       final bundleJson = jsonDecode(utf8.decode(dataBytes));
-      final bundle = OcPackageBundle.fromJson(
-        bundleJson as Map<String, dynamic>,
-      );
+      final bundle = PackageInspectionService.parseBundle(bundleJson);
+
+      if (bundle.world == null && targetWorldId == null) {
+        throw ArgumentError(
+          'targetWorldId is required when importing a character-only .ocpkg package without a world definition.',
+        );
+      }
+
+      // Classify avatar paths from bundle JSON rather than naive filename matching
+      final avatarZipPaths = <String>{};
+      for (final cJson in bundle.characters) {
+        final rawAvatar = _asString(cJson['avatarPath']);
+        if (rawAvatar != null && rawAvatar.isNotEmpty) {
+          avatarZipPaths.add(rawAvatar.replaceAll(r'\', '/'));
+        }
+      }
 
       // Move verified staged media into sandbox
       for (final entry in stagedMediaEntries) {
         final zipName = entry.$1;
         final stagedPath = entry.$2;
-        if (zipName.contains('avatar')) {
+        if (avatarZipPaths.contains(zipName)) {
           final savedPath = await imageService.saveAvatarImage(
             sourcePath: stagedPath,
           );
@@ -139,13 +188,13 @@ class OcPackageImporter {
       }
 
       // 2. Perform atomic database import
-      return await db.transaction(() async {
-        int finalWorldId = targetWorldId ?? 1;
+      final result = await db.transaction(() async {
+        late int finalWorldId;
 
         // Handle World import
         if (bundle.world != null && targetWorldId == null) {
-          final rawWorldName = bundle.world!['name'] as String? ?? '导入世界观';
-          final rawDesc = bundle.world!['description'] as String?;
+          final rawWorldName = _asString(bundle.world!['name']) ?? '导入世界观';
+          final rawDesc = _asString(bundle.world!['description']);
           final existingWorlds = await db.select(db.worlds).get();
           final duplicateWorld = existingWorlds
               .where((w) => w.name == rawWorldName)
@@ -194,32 +243,63 @@ class OcPackageImporter {
             finalWorldId = newId;
           }
         } else {
+          finalWorldId = targetWorldId!;
           await WorldLockGuard.assertUnlocked(db, finalWorldId);
         }
 
-        // Handle Groups import
+        // Handle Groups import (match existing groups by name under skip/overwrite)
         final oldGroupIdToNew = <int, int>{};
         int importedGroupsCount = 0;
-        for (final g in bundle.groups) {
-          final oldGid = (g['id'] as num).toInt();
-          final gName = g['name'] as String? ?? '未命名组织';
-          final sortOrder = (g['sortOrder'] as num?)?.toInt() ?? 0;
+        final existingGroups = await (db.select(
+          db.groups,
+        )..where((g) => g.worldId.equals(finalWorldId))).get();
+        final existingGroupByName = {for (final g in existingGroups) g.name: g};
 
-          final newGid = await db
-              .into(db.groups)
-              .insert(
-                GroupsCompanion.insert(
-                  worldId: finalWorldId,
-                  name: gName,
-                  sortOrder: Value(sortOrder),
-                ),
-              );
-          oldGroupIdToNew[oldGid] = newGid;
-          importedGroupsCount++;
+        for (final g in bundle.groups) {
+          final oldGid = _asInt(g['id']);
+          if (oldGid == null) continue;
+          final gName = _asString(g['name']) ?? '未命名组织';
+          final sortOrder = _asInt(g['sortOrder']) ?? 0;
+
+          final existingGroup = existingGroupByName[gName];
+          if (existingGroup != null &&
+              (conflictPolicy == ConflictPolicy.skip ||
+                  conflictPolicy == ConflictPolicy.overwrite)) {
+            oldGroupIdToNew[oldGid] = existingGroup.id;
+            if (conflictPolicy == ConflictPolicy.overwrite) {
+              await (db.update(db.groups)
+                    ..where((t) => t.id.equals(existingGroup.id)))
+                  .write(GroupsCompanion(sortOrder: Value(sortOrder)));
+            }
+          } else {
+            final newGid = await db
+                .into(db.groups)
+                .insert(
+                  GroupsCompanion.insert(
+                    worldId: finalWorldId,
+                    name: gName,
+                    sortOrder: Value(sortOrder),
+                  ),
+                );
+            oldGroupIdToNew[oldGid] = newGid;
+            existingGroupByName.putIfAbsent(
+              gName,
+              () => Group(
+                id: newGid,
+                worldId: finalWorldId,
+                name: gName,
+                sortOrder: sortOrder,
+                createdAt: DateTime.now(),
+              ),
+            );
+            importedGroupsCount++;
+          }
         }
 
         // Handle Characters import (strictly isolated to finalWorldId)
         final oldCharIdToNew = <int, int>{};
+        final skippedCharIds = <int>{};
+        final overwrittenCharIds = <int>{};
         final createdNames = <String>[];
         final skippedNames = <String>[];
         final existingChars = await (db.select(
@@ -229,21 +309,25 @@ class OcPackageImporter {
         final takenNames = existingChars.map((c) => c.name).toSet();
 
         for (final cJson in bundle.characters) {
-          final oldId = (cJson['id'] as num).toInt();
-          final rawName = cJson['name'] as String? ?? '未命名角色';
-          final rawAvatar = cJson['avatarPath'] as String?;
+          final oldId = _asInt(cJson['id']);
+          if (oldId == null) continue;
+          final rawName = _asString(cJson['name']) ?? '未命名角色';
+          final rawAvatar = _asString(
+            cJson['avatarPath'],
+          )?.replaceAll(r'\', '/');
           final localAvatar = rawAvatar != null ? mediaMap[rawAvatar] : null;
-          final gender = cJson['gender'] as String? ?? '';
-          final description = cJson['description'] as String? ?? '';
-          final status = (cJson['status'] as num?)?.toInt() ?? 0;
-          final isFav = cJson['isFavorite'] as bool? ?? false;
-          final isPin = cJson['isPinned'] as bool? ?? false;
+          final gender = _asString(cJson['gender']) ?? '';
+          final description = _asString(cJson['description']) ?? '';
+          final status = _asInt(cJson['status']) ?? 0;
+          final isFav = _asBool(cJson['isFavorite']) ?? false;
+          final isPin = _asBool(cJson['isPinned']) ?? false;
 
           final existing = existingCharMap[rawName];
 
           if (existing != null && conflictPolicy == ConflictPolicy.skip) {
             skippedNames.add(rawName);
             oldCharIdToNew[oldId] = existing.id;
+            skippedCharIds.add(existing.id);
             continue;
           }
 
@@ -263,7 +347,11 @@ class OcPackageImporter {
                 updatedAt: Value(DateTime.now()),
               ),
             );
+            if (localAvatar != null) {
+              usedSandboxFiles.add(localAvatar);
+            }
             oldCharIdToNew[oldId] = existing.id;
+            overwrittenCharIds.add(existing.id);
             createdNames.add(rawName);
           } else {
             // renameCopy or brand new character
@@ -294,144 +382,309 @@ class OcPackageImporter {
                     avatarPath: Value(localAvatar),
                   ),
                 );
+            if (localAvatar != null) {
+              usedSandboxFiles.add(localAvatar);
+            }
 
             oldCharIdToNew[oldId] = newCharId;
             createdNames.add(charName);
           }
         }
 
+        // Under overwrite, clear owned child rows for overwritten characters before re-inserting
+        if (conflictPolicy == ConflictPolicy.overwrite &&
+            overwrittenCharIds.isNotEmpty) {
+          await _deleteInChunks(
+            overwrittenCharIds,
+            (chunk) => (db.delete(
+              db.characterFields,
+            )..where((t) => t.characterId.isIn(chunk))).go(),
+          );
+          await _deleteInChunks(
+            overwrittenCharIds,
+            (chunk) => (db.delete(
+              db.characterStats,
+            )..where((t) => t.characterId.isIn(chunk))).go(),
+          );
+          await _deleteInChunks(
+            overwrittenCharIds,
+            (chunk) => (db.delete(
+              db.characterGalleries,
+            )..where((t) => t.characterId.isIn(chunk))).go(),
+          );
+          await _deleteInChunks(
+            overwrittenCharIds,
+            (chunk) => (db.delete(
+              db.characterGroups,
+            )..where((t) => t.characterId.isIn(chunk))).go(),
+          );
+        }
+
         // Handle Character Fields (batched below)
         final fieldRows = <CharacterFieldsCompanion>[];
         for (final fJson in bundle.characterFields) {
-          final oldCharId = (fJson['characterId'] as num).toInt();
+          final oldCharId = _asInt(fJson['characterId']);
+          if (oldCharId == null) continue;
           final newCharId = oldCharIdToNew[oldCharId];
-          if (newCharId != null) {
-            fieldRows.add(
-              CharacterFieldsCompanion.insert(
-                characterId: newCharId,
-                fieldName: fJson['fieldName'] as String? ?? '',
-                fieldType: fJson['fieldType'] as String? ?? 'text',
-                value: Value(fJson['value'] as String?),
-              ),
-            );
-          }
+          if (newCharId == null || skippedCharIds.contains(newCharId)) continue;
+          fieldRows.add(
+            CharacterFieldsCompanion.insert(
+              characterId: newCharId,
+              fieldName: _asString(fJson['fieldName']) ?? '',
+              fieldType: _asString(fJson['fieldType']) ?? 'text',
+              value: Value(_asString(fJson['value'])),
+            ),
+          );
         }
         final importedFieldsCount = fieldRows.length;
 
         // Handle Character Stats (batched below)
         final statRows = <CharacterStatsCompanion>[];
         for (final sJson in bundle.characterStats) {
-          final oldCharId = (sJson['characterId'] as num).toInt();
+          final oldCharId = _asInt(sJson['characterId']);
+          if (oldCharId == null) continue;
           final newCharId = oldCharIdToNew[oldCharId];
-          if (newCharId != null) {
-            statRows.add(
-              CharacterStatsCompanion.insert(
-                characterId: newCharId,
-                label: sJson['label'] as String? ?? '',
-                value: Value((sJson['value'] as num?)?.toDouble() ?? 0.0),
-                maxValue: Value(
-                  (sJson['maxValue'] as num?)?.toDouble() ?? 100.0,
-                ),
-                sortOrder: Value((sJson['sortOrder'] as num?)?.toInt() ?? 0),
-              ),
-            );
-          }
+          if (newCharId == null || skippedCharIds.contains(newCharId)) continue;
+          statRows.add(
+            CharacterStatsCompanion.insert(
+              characterId: newCharId,
+              label: _asString(sJson['label']) ?? '',
+              value: Value(_asDouble(sJson['value']) ?? 0.0),
+              maxValue: Value(_asDouble(sJson['maxValue']) ?? 100.0),
+              sortOrder: Value(_asInt(sJson['sortOrder']) ?? 0),
+            ),
+          );
         }
 
         // Handle Galleries (batched below)
         final galleryRows = <CharacterGalleriesCompanion>[];
         for (final gJson in bundle.characterGalleries) {
-          final oldCharId = (gJson['characterId'] as num).toInt();
+          final oldCharId = _asInt(gJson['characterId']);
+          if (oldCharId == null) continue;
           final newCharId = oldCharIdToNew[oldCharId];
-          if (newCharId != null) {
-            final rawImg = gJson['imagePath'] as String? ?? '';
-            final localImg = mediaMap[rawImg] ?? '';
-            galleryRows.add(
-              CharacterGalleriesCompanion.insert(
-                characterId: newCharId,
-                imagePath: localImg,
-                caption: Value(gJson['caption'] as String? ?? ''),
-                isPrimary: Value(gJson['isPrimary'] as bool? ?? false),
-                sortOrder: Value((gJson['sortOrder'] as num?)?.toInt() ?? 0),
-              ),
-            );
+          if (newCharId == null || skippedCharIds.contains(newCharId)) continue;
+          final rawImg = (_asString(gJson['imagePath']) ?? '').replaceAll(
+            r'\',
+            '/',
+          );
+          final localImg = mediaMap[rawImg] ?? '';
+          if (localImg.isNotEmpty) {
+            usedSandboxFiles.add(localImg);
           }
+          galleryRows.add(
+            CharacterGalleriesCompanion.insert(
+              characterId: newCharId,
+              imagePath: localImg,
+              caption: Value(_asString(gJson['caption']) ?? ''),
+              isPrimary: Value(_asBool(gJson['isPrimary']) ?? false),
+              sortOrder: Value(_asInt(gJson['sortOrder']) ?? 0),
+            ),
+          );
         }
         final importedGalleriesCount = galleryRows.length;
 
         // Handle Character Groups (batched below)
         final charGroupRows = <CharacterGroupsCompanion>[];
+        final seenCharGroupPairs = <String>{};
         for (final cgJson in bundle.characterGroups) {
-          final oldCharId = (cgJson['characterId'] as num).toInt();
-          final oldGid = (cgJson['groupId'] as num).toInt();
+          final oldCharId = _asInt(cgJson['characterId']);
+          final oldGid = _asInt(cgJson['groupId']);
+          if (oldCharId == null || oldGid == null) continue;
           final newCharId = oldCharIdToNew[oldCharId];
           final newGid = oldGroupIdToNew[oldGid];
-          if (newCharId != null && newGid != null) {
-            charGroupRows.add(
-              CharacterGroupsCompanion.insert(
-                characterId: newCharId,
-                groupId: newGid,
-              ),
-            );
+          if (newCharId == null ||
+              newGid == null ||
+              skippedCharIds.contains(newCharId)) {
+            continue;
+          }
+          if (!seenCharGroupPairs.add('$newCharId::$newGid')) continue;
+          charGroupRows.add(
+            CharacterGroupsCompanion.insert(
+              characterId: newCharId,
+              groupId: newGid,
+            ),
+          );
+        }
+
+        // Handle Timeline Events (batched below; avoid duplicating under skip/overwrite)
+        final existingTimelineByKey = <String, TimelineEvent>{};
+        if (bundle.timelineEvents.isNotEmpty &&
+            (conflictPolicy == ConflictPolicy.skip ||
+                conflictPolicy == ConflictPolicy.overwrite)) {
+          final existingEvents = await (db.select(
+            db.timelineEvents,
+          )..where((t) => t.worldId.equals(finalWorldId))).get();
+          for (final ev in existingEvents) {
+            existingTimelineByKey['${ev.characterId ?? -1}::${ev.year}::${ev.title}'] =
+                ev;
           }
         }
 
-        // Handle Timeline Events (batched below)
         final timelineRows = <TimelineEventsCompanion>[];
         for (final evJson in bundle.timelineEvents) {
-          final oldCharId = (evJson['characterId'] as num?)?.toInt();
+          final oldCharId = _asInt(evJson['characterId']);
           final newCharId = oldCharId != null
               ? oldCharIdToNew[oldCharId]
               : null;
+          if (newCharId != null && skippedCharIds.contains(newCharId)) {
+            continue;
+          }
+
+          final year = _asString(evJson['year']) ?? '未知纪年';
+          final title = _asString(evJson['title']) ?? '未命名事件';
+          final description = _asString(evJson['description']) ?? '';
+          final category = _asString(evJson['category']) ?? 'general';
+          final importance = _asInt(evJson['importance']) ?? 1;
+          final sortOrder = _asDouble(evJson['sortOrder']) ?? 0.0;
+
+          final evKey = '${newCharId ?? -1}::$year::$title';
+          final existingEv = existingTimelineByKey[evKey];
+          if (existingEv != null && conflictPolicy == ConflictPolicy.skip) {
+            continue;
+          }
+          if (existingEv != null &&
+              conflictPolicy == ConflictPolicy.overwrite) {
+            await (db.update(
+              db.timelineEvents,
+            )..where((t) => t.id.equals(existingEv.id))).write(
+              TimelineEventsCompanion(
+                description: Value(description),
+                category: Value(category),
+                importance: Value(importance),
+                sortOrder: Value(sortOrder),
+              ),
+            );
+            continue;
+          }
+
           timelineRows.add(
             TimelineEventsCompanion.insert(
               worldId: finalWorldId,
               characterId: Value(newCharId),
-              year: evJson['year'] as String? ?? '未知纪年',
-              title: evJson['title'] as String? ?? '未命名事件',
-              description: Value(evJson['description'] as String? ?? ''),
-              category: Value(evJson['category'] as String? ?? 'general'),
-              importance: Value((evJson['importance'] as num?)?.toInt() ?? 1),
-              sortOrder: Value(
-                (evJson['sortOrder'] as num?)?.toDouble() ?? 0.0,
-              ),
+              year: year,
+              title: title,
+              description: Value(description),
+              category: Value(category),
+              importance: Value(importance),
+              sortOrder: Value(sortOrder),
             ),
           );
+          if (conflictPolicy == ConflictPolicy.skip ||
+              conflictPolicy == ConflictPolicy.overwrite) {
+            existingTimelineByKey[evKey] = TimelineEvent(
+              id: -1,
+              worldId: finalWorldId,
+              characterId: newCharId,
+              year: year,
+              sortOrder: sortOrder,
+              title: title,
+              description: description,
+              category: category,
+              importance: importance,
+              createdAt: DateTime.now(),
+            );
+          }
         }
         final importedTimelineCount = timelineRows.length;
 
-        // Handle Relations (preserve & remap relationGroupId to maintain family group semantics; batched below)
+        // Handle Relations (preserve & remap relationGroupId; avoid duplicates under skip/overwrite)
+        final existingRelationsByKey = <String, Relation>{};
+        if (bundle.relations.isNotEmpty &&
+            (conflictPolicy == ConflictPolicy.skip ||
+                conflictPolicy == ConflictPolicy.overwrite)) {
+          final existingRels = await db.relationDao.getRelationsByWorld(
+            finalWorldId,
+          );
+          for (final r in existingRels) {
+            existingRelationsByKey['${r.fromCharacterId}::${r.toCharacterId}::${r.relationType}'] =
+                r;
+            if (r.isBidirectional) {
+              existingRelationsByKey['${r.toCharacterId}::${r.fromCharacterId}::${r.relationType}'] =
+                  r;
+            }
+          }
+        }
+
         final relationRows = <RelationsCompanion>[];
         final oldRelGroupIdToNew = <String, String>{};
         final relGroupTimestamp = DateTime.now().millisecondsSinceEpoch;
         for (final rJson in bundle.relations) {
-          final oldFrom = (rJson['fromCharacterId'] as num).toInt();
-          final oldTo = (rJson['toCharacterId'] as num).toInt();
+          final oldFrom = _asInt(rJson['fromCharacterId']);
+          final oldTo = _asInt(rJson['toCharacterId']);
+          if (oldFrom == null || oldTo == null) continue;
           final newFrom = oldCharIdToNew[oldFrom];
           final newTo = oldCharIdToNew[oldTo];
-          if (newFrom != null && newTo != null) {
-            final rawRelGroupId = rJson['relationGroupId'] as String?;
-            String? mappedRelGroupId;
-            if (rawRelGroupId != null && rawRelGroupId.trim().isNotEmpty) {
-              mappedRelGroupId = oldRelGroupIdToNew.putIfAbsent(
-                rawRelGroupId,
-                () =>
-                    'relgrp_${relGroupTimestamp}_${oldRelGroupIdToNew.length + 1}',
+          if (newFrom == null || newTo == null) continue;
+
+          if (conflictPolicy == ConflictPolicy.skip &&
+              skippedCharIds.contains(newFrom) &&
+              skippedCharIds.contains(newTo)) {
+            continue;
+          }
+
+          final relationType = _asString(rJson['relationType']) ?? '关联';
+          final isBidirectional = _asBool(rJson['isBidirectional']) ?? true;
+          final note = _asString(rJson['note']);
+          final rawRelGroupId = _asString(rJson['relationGroupId']);
+          String? mappedRelGroupId;
+          if (rawRelGroupId != null && rawRelGroupId.trim().isNotEmpty) {
+            mappedRelGroupId = oldRelGroupIdToNew.putIfAbsent(
+              rawRelGroupId,
+              () =>
+                  'relgrp_${relGroupTimestamp}_${oldRelGroupIdToNew.length + 1}',
+            );
+          }
+
+          final forwardKey = '$newFrom::$newTo::$relationType';
+          final reverseKey = '$newTo::$newFrom::$relationType';
+          final existingRel =
+              existingRelationsByKey[forwardKey] ??
+              (isBidirectional ? existingRelationsByKey[reverseKey] : null);
+
+          if (existingRel != null && conflictPolicy == ConflictPolicy.skip) {
+            continue;
+          }
+          if (existingRel != null &&
+              conflictPolicy == ConflictPolicy.overwrite) {
+            if (existingRel.id > 0) {
+              await (db.update(
+                db.relations,
+              )..where((t) => t.id.equals(existingRel.id))).write(
+                RelationsCompanion(
+                  isBidirectional: Value(isBidirectional),
+                  note: Value(note),
+                  relationGroupId: Value(mappedRelGroupId),
+                ),
               );
             }
+            continue;
+          }
 
-            relationRows.add(
-              RelationsCompanion.insert(
-                fromCharacterId: newFrom,
-                toCharacterId: newTo,
-                relationType: rJson['relationType'] as String? ?? '关联',
-                isBidirectional: Value(
-                  rJson['isBidirectional'] as bool? ?? true,
-                ),
-                note: Value(rJson['note'] as String?),
-                relationGroupId: Value(mappedRelGroupId),
-              ),
+          relationRows.add(
+            RelationsCompanion.insert(
+              fromCharacterId: newFrom,
+              toCharacterId: newTo,
+              relationType: relationType,
+              isBidirectional: Value(isBidirectional),
+              note: Value(note),
+              relationGroupId: Value(mappedRelGroupId),
+            ),
+          );
+          if (conflictPolicy == ConflictPolicy.skip ||
+              conflictPolicy == ConflictPolicy.overwrite) {
+            final placeholder = Relation(
+              id: -1,
+              fromCharacterId: newFrom,
+              toCharacterId: newTo,
+              relationType: relationType,
+              isBidirectional: isBidirectional,
+              note: note,
+              relationGroupId: mappedRelGroupId,
             );
+            existingRelationsByKey[forwardKey] = placeholder;
+            if (isBidirectional) {
+              existingRelationsByKey[reverseKey] = placeholder;
+            }
           }
         }
         final importedRelationsCount = relationRows.length;
@@ -443,9 +696,10 @@ class OcPackageImporter {
         final existingTagMap = {for (final t in existingTags) t.name: t.id};
 
         for (final tJson in bundle.tags) {
-          final oldTagId = (tJson['id'] as num).toInt();
-          final tagName = tJson['name'] as String? ?? '未命名标签';
-          final tagColor = tJson['color'] as String? ?? '#6366F1';
+          final oldTagId = _asInt(tJson['id']);
+          if (oldTagId == null) continue;
+          final tagName = _asString(tJson['name']) ?? '未命名标签';
+          final tagColor = _asString(tJson['color']) ?? '#6366F1';
 
           if (existingTagMap.containsKey(tagName)) {
             oldTagIdToNew[oldTagId] = existingTagMap[tagName]!;
@@ -461,18 +715,22 @@ class OcPackageImporter {
 
         final charTagRows = <CharacterTagsCompanion>[];
         for (final ctJson in bundle.characterTags) {
-          final oldCharId = (ctJson['characterId'] as num).toInt();
-          final oldTagId = (ctJson['tagId'] as num).toInt();
+          final oldCharId = _asInt(ctJson['characterId']);
+          final oldTagId = _asInt(ctJson['tagId']);
+          if (oldCharId == null || oldTagId == null) continue;
           final newCharId = oldCharIdToNew[oldCharId];
           final newTagId = oldTagIdToNew[oldTagId];
-          if (newCharId != null && newTagId != null) {
-            charTagRows.add(
-              CharacterTagsCompanion.insert(
-                characterId: newCharId,
-                tagId: newTagId,
-              ),
-            );
+          if (newCharId == null ||
+              newTagId == null ||
+              skippedCharIds.contains(newCharId)) {
+            continue;
           }
+          charTagRows.add(
+            CharacterTagsCompanion.insert(
+              characterId: newCharId,
+              tagId: newTagId,
+            ),
+          );
         }
 
         // Batch-insert all child rows inside the atomic transaction
@@ -520,6 +778,10 @@ class OcPackageImporter {
           oldCharIdToNew: oldCharIdToNew,
           mediaMap: mediaMap,
           resolveRenameCopy: _resolveRenameCopy,
+          oldGroupIdToNew: oldGroupIdToNew,
+          skippedCharIds: skippedCharIds,
+          overwrittenCharIds: overwrittenCharIds,
+          usedSandboxFiles: usedSandboxFiles,
         );
 
         return ImportResult(
@@ -537,6 +799,17 @@ class OcPackageImporter {
           skippedCharacterNames: skippedNames,
         );
       });
+
+      // Clean up sandbox media files written for skipped or unreferenced entities
+      for (final relativePath in writtenSandboxFiles) {
+        if (!usedSandboxFiles.contains(relativePath)) {
+          try {
+            await imageService.deleteImage(relativePath);
+          } catch (_) {}
+        }
+      }
+
+      return result;
     } catch (e) {
       // Transaction failed: purge all newly copied sandbox media files so no orphans remain
       for (final relativePath in writtenSandboxFiles) {

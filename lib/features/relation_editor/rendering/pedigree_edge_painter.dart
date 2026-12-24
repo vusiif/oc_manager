@@ -213,12 +213,14 @@ class PedigreeEdgePainter {
     final isGroupDimmed =
         matchingEdgeIds != null &&
         !isGroupSelected &&
+        !anyBranchSelected &&
         !anyBranchHighlighted &&
         group.memberRelationIds.every((id) => !matchingEdgeIds.contains(id));
 
     final isCrossGen = group.unionKind == PedigreeUnionKind.crossGeneration;
     final isSameGenConsang =
         group.unionKind == PedigreeUnionKind.sameGenConsanguineous;
+    final isHighlightedSelection = isGroupSelected || anyBranchSelected;
 
     final Color baseColor;
     if (anyBranchHighlighted) {
@@ -227,7 +229,7 @@ class PedigreeEdgePainter {
       final crossRaw = isDark
           ? const Color(0xFFF472B6)
           : const Color(0xFFDB2777);
-      baseColor = isGroupSelected
+      baseColor = isHighlightedSelection
           ? (isDark
                 ? Color.lerp(crossRaw, Colors.white, 0.28)!
                 : Color.lerp(crossRaw, Colors.black, 0.14)!)
@@ -237,7 +239,7 @@ class PedigreeEdgePainter {
         group.relationType,
         isBidirectional: false,
         isDark: isDark,
-        isSelected: isGroupSelected,
+        isSelected: isHighlightedSelection,
         isDimmed: isGroupDimmed,
       );
     }
@@ -351,15 +353,27 @@ class PedigreeEdgePainter {
           !isBranchSelected &&
           !isBranchHighlighted &&
           branch.relationIds.every((id) => !matchingEdgeIds.contains(id));
-      final branchColor = isBranchHighlighted
-          ? pathHighlightColor
-          : RelationStyleHelper.getRelationColor(
-              group.relationType,
-              isBidirectional: false,
-              isDark: isDark,
-              isSelected: isBranchSelected,
-              isDimmed: isBranchDimmed,
-            );
+      final Color branchColor;
+      if (isBranchHighlighted) {
+        branchColor = pathHighlightColor;
+      } else if (isCrossGen) {
+        final crossRaw = isDark
+            ? const Color(0xFFF472B6)
+            : const Color(0xFFDB2777);
+        branchColor = isBranchSelected
+            ? (isDark
+                  ? Color.lerp(crossRaw, Colors.white, 0.28)!
+                  : Color.lerp(crossRaw, Colors.black, 0.14)!)
+            : (isBranchDimmed ? crossRaw.withValues(alpha: 0.18) : crossRaw);
+      } else {
+        branchColor = RelationStyleHelper.getRelationColor(
+          group.relationType,
+          isBidirectional: false,
+          isDark: isDark,
+          isSelected: isBranchSelected,
+          isDimmed: isBranchDimmed,
+        );
+      }
       final branchPath = Path();
       addRoundedPolyline(branchPath, branch.segments, radius: 8.0);
       if (isBranchSelected || isBranchHighlighted) {
@@ -398,6 +412,7 @@ class PedigreeEdgePainter {
         color: baseColor,
         isSelected: isGroupSelected || anyBranchSelected,
         scale: scale,
+        isDimmed: isGroupDimmed,
       );
     }
   }
@@ -694,12 +709,14 @@ class PedigreeEdgePainter {
             isSelected ||
             isHighlighted) &&
         badgeCullRect.contains(edge.labelCenter)) {
-      final badgeText = isFamilyWorkspace
-          ? SceneGeometryBuilder.pedigreeEdgeDisplayLabel(
-              edge.relationType,
-              edge.pedigreeKind,
-            )
-          : edge.relationType;
+      final badgeText =
+          edge.displayLabel ??
+          (isFamilyWorkspace
+              ? SceneGeometryBuilder.pedigreeEdgeDisplayLabel(
+                  edge.relationType,
+                  edge.pedigreeKind,
+                )
+              : edge.relationType);
       _paintBadge(
         canvas: canvas,
         text: badgeText,
@@ -707,6 +724,7 @@ class PedigreeEdgePainter {
         color: color,
         isSelected: isSelected || isHighlighted,
         scale: scale,
+        isDimmed: isDimmed,
       );
     }
   }

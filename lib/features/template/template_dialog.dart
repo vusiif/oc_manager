@@ -1,6 +1,8 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/services/world_lock_guard.dart';
 import '../../providers/template_provider.dart';
 import '../../providers/database_provider.dart';
 import '../../data/database/app_database.dart';
@@ -39,6 +41,7 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
       final fields = await ref
           .read(templateDaoProvider)
           .getTemplateFields(widget.template!.id);
+      if (!mounted) return;
       _fields = fields
           .map(
             (f) => _FieldEntry(
@@ -52,6 +55,7 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
           )
           .toList();
     }
+    if (!mounted) return;
     setState(() => _loading = false);
   }
 
@@ -189,7 +193,7 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.delete, size: 18, color: Colors.red),
-                  onPressed: () => setState(() => _fields.removeAt(index)),
+                  onPressed: () => _removeField(index),
                 ),
               ],
             ),
@@ -219,6 +223,13 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
     });
   }
 
+  void _removeField(int index) {
+    final removed = _fields.removeAt(index);
+    removed.nameController.dispose();
+    removed.defaultController.dispose();
+    setState(() {});
+  }
+
   Future<void> _save() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
@@ -235,45 +246,72 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
     }
 
     try {
-      final actions = ref.read(templateActionsProvider);
-
-      int templateId;
-      if (widget.template != null) {
-        await actions.update(widget.template!.id, name);
-        templateId = widget.template!.id;
-        // 删除旧字段，重新创建
-        await ref.read(templateDaoProvider).deleteAllTemplateFields(templateId);
-      } else {
-        templateId = await actions.create(name: name);
+      final db = ref.read(databaseProvider);
+      final dao = ref.read(templateDaoProvider);
+      final existing = widget.template;
+      if (existing != null && existing.worldId != null) {
+        await WorldLockGuard.assertUnlocked(db, existing.worldId!);
       }
 
-      // 保存字段
-      for (int i = 0; i < _fields.length; i++) {
-        final f = _fields[i];
-        final fieldName = f.nameController.text.trim();
-        if (fieldName.isEmpty) continue;
+      final int templateId = await db.transaction(() async {
+        int id;
+        if (existing != null) {
+          await dao.updateTemplate(
+            TemplatesCompanion(
+              id: Value(existing.id),
+              name: Value(name),
+              worldId: Value(existing.worldId),
+            ),
+          );
+          id = existing.id;
+          // 在同一事务内删除旧字段并重新创建，防止中途失败清空所有字段
+          await dao.deleteAllTemplateFields(id);
+        } else {
+          id = await dao.createTemplate(
+            TemplatesCompanion(name: Value(name), worldId: const Value(null)),
+          );
+        }
 
-        await actions.addField(
-          templateId: templateId,
-          fieldName: fieldName.length > 50
-              ? fieldName.substring(0, 50)
-              : fieldName,
-          fieldType: f.type,
-          defaultValue: f.defaultController.text.trim().isEmpty
-              ? null
-              : f.defaultController.text.trim(),
-          sortOrder: i,
-        );
-      }
+        for (int i = 0; i < _fields.length; i++) {
+          final f = _fields[i];
+          final fieldName = f.nameController.text.trim();
+          if (fieldName.isEmpty) continue;
 
+          await dao.createTemplateField(
+            TemplateFieldsCompanion(
+              templateId: Value(id),
+              fieldName: Value(
+                fieldName.length > 50 ? fieldName.substring(0, 50) : fieldName,
+              ),
+              fieldType: Value(f.type),
+              defaultValue: Value(
+                f.defaultController.text.trim().isEmpty
+                    ? null
+                    : f.defaultController.text.trim(),
+              ),
+              sortOrder: Value(i),
+            ),
+          );
+        }
+        return id;
+      });
+
+      if (!mounted) return;
       ref.invalidate(globalTemplatesProvider);
-
-      if (mounted) Navigator.pop(context);
+      ref.invalidate(templateFieldsProvider(templateId));
+      if (existing?.worldId != null) {
+        ref.invalidate(templatesByWorldProvider(existing!.worldId!));
+      }
+      Navigator.pop(context);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存模板失败: $e')));
+        final msg = e is WorldLockedException ? e.toString() : '保存模板失败: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
       }
     }
   }

@@ -84,6 +84,7 @@ class KnowledgeNetworkPainter extends CustomPainter {
 
   final List<NetworkEdge> edges;
   final Map<String, Offset> positions;
+  final int positionsVersion;
   final Map<String, NetworkNode> nodes;
   final String? focusedNodeId;
   final Set<String> neighborNodeIds;
@@ -97,6 +98,7 @@ class KnowledgeNetworkPainter extends CustomPainter {
   KnowledgeNetworkPainter({
     required this.edges,
     required this.positions,
+    this.positionsVersion = 0,
     required this.nodes,
     this.focusedNodeId,
     this.neighborNodeIds = const {},
@@ -627,10 +629,14 @@ class KnowledgeNetworkPainter extends CustomPainter {
   bool shouldRepaint(covariant KnowledgeNetworkPainter oldDelegate) {
     return oldDelegate.edges != edges ||
         oldDelegate.positions != positions ||
+        oldDelegate.positionsVersion != positionsVersion ||
+        oldDelegate.nodes != nodes ||
         oldDelegate.focusedNodeId != focusedNodeId ||
+        oldDelegate.neighborNodeIds != neighborNodeIds ||
         oldDelegate.isDark != isDark ||
         oldDelegate.scale != scale ||
         oldDelegate.visibleRect != visibleRect ||
+        oldDelegate.center != center ||
         oldDelegate.showOrbitGuides != showOrbitGuides ||
         oldDelegate.textCache != textCache;
   }

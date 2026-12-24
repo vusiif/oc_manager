@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/database/app_database.dart';
 import '../../../core/history/models/character_snapshot.dart';
 import '../../../core/history/diff/character_revision_diff.dart';
 import '../../../core/history/diff/text_diff_util.dart';
+import '../../../providers/character_provider.dart';
+import '../../../providers/tag_provider.dart';
 import 'revision_diff_widgets.dart';
 
 /// 角色设定版本差异与预览工作区 (HISTORY-001 ~ HISTORY-003)
-class CharacterRevisionWorkspace extends StatelessWidget {
+class CharacterRevisionWorkspace extends ConsumerWidget {
   final EntityRevision revision;
   final Character? character;
   final String entityName;
@@ -27,7 +30,7 @@ class CharacterRevisionWorkspace extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
 
     // 解析快照
@@ -37,12 +40,23 @@ class CharacterRevisionWorkspace extends StatelessWidget {
       defaultTimestamp: revision.createdAt,
     );
 
-    // 计算当前比对快照
+    final fields = character != null
+        ? (ref.watch(characterFieldsProvider(character!.id)).valueOrNull ??
+              const <CharacterField>[])
+        : const <CharacterField>[];
+    final tags = character != null
+        ? (ref.watch(characterTagsProvider(character!.id)).valueOrNull ??
+              const <Tag>[])
+        : const <Tag>[];
+
+    // 计算当前比对快照（包含真实数据库中的自定义字段与标签）
     final currentSnapshot = CharacterSnapshot(
       name: character?.name ?? entityName,
       gender: character?.gender,
       avatarPath: character?.avatarPath,
       description: character?.description ?? currentContent,
+      customFields: {for (final f in fields) f.fieldName: f.value ?? ''},
+      tags: tags.map((t) => t.name).toList(),
       timestamp: DateTime.now(),
     );
 
@@ -182,6 +196,11 @@ class CharacterRevisionWorkspace extends StatelessWidget {
     CharacterSnapshot baseSnapshot,
   ) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final deletedTextColor = isDark ? Colors.red.shade300 : Colors.red.shade800;
+    final addedTextColor = isDark
+        ? Colors.green.shade300
+        : Colors.green.shade800;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -256,7 +275,7 @@ class CharacterRevisionWorkspace extends StatelessWidget {
                           f.oldValue?.isNotEmpty == true ? f.oldValue! : '（空）',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.red.shade700,
+                            color: deletedTextColor,
                             decoration: TextDecoration.lineThrough,
                           ),
                         ),
@@ -265,7 +284,7 @@ class CharacterRevisionWorkspace extends StatelessWidget {
                           f.newValue?.isNotEmpty == true ? f.newValue! : '（空）',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.green.shade700,
+                            color: addedTextColor,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -345,7 +364,7 @@ class CharacterRevisionWorkspace extends StatelessWidget {
                       : Colors.red.withValues(alpha: 0.15),
                   labelStyle: TextStyle(
                     fontSize: 11,
-                    color: isAdd ? Colors.green.shade800 : Colors.red.shade800,
+                    color: isAdd ? addedTextColor : deletedTextColor,
                     fontWeight: FontWeight.bold,
                   ),
                   visualDensity: VisualDensity.compact,
@@ -386,11 +405,11 @@ class CharacterRevisionWorkspace extends StatelessWidget {
 
                       if (line.type == DiffType.added) {
                         bg = Colors.green.withValues(alpha: 0.15);
-                        textCol = Colors.green.shade800;
+                        textCol = addedTextColor;
                         prefix = '+ ';
                       } else if (line.type == DiffType.deleted) {
                         bg = Colors.red.withValues(alpha: 0.15);
-                        textCol = Colors.red.shade800;
+                        textCol = deletedTextColor;
                         prefix = '- ';
                       }
 

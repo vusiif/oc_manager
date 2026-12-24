@@ -6,6 +6,7 @@ import '../../core/history/diff/lore_revision_diff.dart';
 import '../../core/history/models/character_snapshot.dart';
 import '../../core/history/models/lore_snapshot.dart';
 import '../../data/database/app_database.dart';
+import '../../data/database/daos/revision_dao.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/revision_provider.dart';
 import 'revision/character_revision_workspace.dart';
@@ -145,7 +146,7 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
   }
 
   Future<void> _handleDelete(EntityRevision revision) async {
-    final isMilestone = revision.content.contains('"isMilestone":true');
+    final isMilestone = RevisionDao.isMilestoneContent(revision.content);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -187,7 +188,7 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
   }
 
   Future<void> _toggleMilestone(EntityRevision revision) async {
-    final isMilestone = revision.content.contains('"isMilestone":true');
+    final isMilestone = RevisionDao.isMilestoneContent(revision.content);
     await ref
         .read(revisionActionsProvider)
         .toggleMilestone(
@@ -198,20 +199,23 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
         );
   }
 
-  void _restoreCharacter(EntityRevision revision) {
+  Future<void> _restoreCharacter(EntityRevision revision) async {
     final character = _getEffectiveCharacter();
     final baseSnapshot = CharacterSnapshot.parse(
       revision.content,
       defaultName: widget.entityName,
       defaultTimestamp: revision.createdAt,
     );
-    final currentSnapshot = CharacterSnapshot(
-      name: character?.name ?? widget.entityName,
-      gender: character?.gender,
-      avatarPath: character?.avatarPath,
-      description: character?.description ?? widget.currentContent,
-      timestamp: DateTime.now(),
-    );
+    final currentSnapshot = character != null
+        ? await ref
+              .read(revisionActionsProvider)
+              .buildCurrentCharacterSnapshot(character)
+        : CharacterSnapshot(
+            name: widget.entityName,
+            description: widget.currentContent,
+            timestamp: DateTime.now(),
+          );
+    if (!mounted) return;
     final diff = CharacterRevisionDiffEngine.compare(
       base: baseSnapshot,
       current: currentSnapshot,

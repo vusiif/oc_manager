@@ -44,8 +44,8 @@ class _ChronicleEventEditDialogState
     _sortController = TextEditingController(
       text: (ev?.sortOrder ?? 0.0).toString(),
     );
-    _category = ev?.category ?? 'general';
-    _importance = ev?.importance ?? 1;
+    _category = TimelineCategoryConfig.find(ev?.category).key;
+    _importance = (ev?.importance ?? 1).clamp(1, 3);
     _characterId = ev?.characterId;
   }
 
@@ -64,14 +64,24 @@ class _ChronicleEventEditDialogState
     final year = _yearController.text.trim();
     final title = _titleController.text.trim();
     final desc = _descController.text.trim();
-    final sort = double.tryParse(_sortController.text.trim()) ?? 0.0;
+    final sortText = _sortController.text.trim();
+    final parsedSort = sortText.isEmpty ? 0.0 : double.tryParse(sortText);
+    if (parsedSort == null || !parsedSort.isFinite) {
+      return;
+    }
+    final sort = parsedSort;
+    final effectiveCharacterId =
+        (_characterId != null &&
+            widget.characters.any((c) => c.id == _characterId))
+        ? _characterId
+        : null;
 
     try {
       final actions = ref.read(timelineActionsProvider);
       if (widget.event == null) {
         await actions.createEvent(
           worldId: widget.worldId,
-          characterId: _characterId,
+          characterId: effectiveCharacterId,
           year: year,
           sortOrder: sort,
           title: title,
@@ -87,7 +97,7 @@ class _ChronicleEventEditDialogState
             ev.description != desc ||
             ev.category != _category ||
             ev.importance != _importance ||
-            ev.characterId != _characterId ||
+            ev.characterId != effectiveCharacterId ||
             ev.sortOrder != sort;
 
         if (hasChanged) {
@@ -98,7 +108,7 @@ class _ChronicleEventEditDialogState
         await actions.updateEvent(
           id: widget.event!.id,
           worldId: widget.worldId,
-          characterId: _characterId,
+          characterId: effectiveCharacterId,
           year: year,
           sortOrder: sort,
           title: title,
@@ -122,7 +132,15 @@ class _ChronicleEventEditDialogState
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final isEditing = widget.event != null;
+    final effectiveCharacterId =
+        (_characterId != null &&
+            widget.characters.any((c) => c.id == _characterId))
+        ? _characterId
+        : null;
+    final hasMissingCharacter =
+        _characterId != null && effectiveCharacterId == null;
 
     return AlertDialog(
       title: Text(isEditing ? '修撰编年史纪事' : '新撰编年史纪事'),
@@ -137,7 +155,9 @@ class _ChronicleEventEditDialogState
               children: [
                 // 关联人物选择
                 DropdownButtonFormField<int?>(
-                  initialValue: _characterId,
+                  key: ValueKey<String>('char_$effectiveCharacterId'),
+                  initialValue: effectiveCharacterId,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: '关联角色 (可选)',
                     border: OutlineInputBorder(),
@@ -146,15 +166,42 @@ class _ChronicleEventEditDialogState
                   items: [
                     const DropdownMenuItem<int?>(
                       value: null,
-                      child: Text('无角色绑定（世界宏观大事件）'),
+                      child: Text(
+                        '无角色绑定（世界宏观大事件）',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     for (final c in widget.characters)
-                      DropdownMenuItem<int?>(value: c.id, child: Text(c.name)),
+                      DropdownMenuItem<int?>(
+                        value: c.id,
+                        child: Text(c.name, overflow: TextOverflow.ellipsis),
+                      ),
                   ],
                   onChanged: (val) {
                     setState(() => _characterId = val);
                   },
                 ),
+                if (hasMissingCharacter) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: theme.colorScheme.error,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '原关联角色已不存在，保存将清空此关联',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
 
                 // 纪元 / 年份
@@ -222,6 +269,7 @@ class _ChronicleEventEditDialogState
                       flex: 3,
                       child: DropdownButtonFormField<String>(
                         initialValue: _category,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: '事件分类',
                           border: OutlineInputBorder(),
@@ -237,7 +285,12 @@ class _ChronicleEventEditDialogState
                               children: [
                                 Icon(c.icon, size: 16, color: c.color),
                                 const SizedBox(width: 8),
-                                Text(c.label),
+                                Flexible(
+                                  child: Text(
+                                    c.label,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                               ],
                             ),
                           );
@@ -254,6 +307,7 @@ class _ChronicleEventEditDialogState
                       flex: 2,
                       child: DropdownButtonFormField<int>(
                         initialValue: _importance,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: '重要度',
                           border: OutlineInputBorder(),
@@ -263,9 +317,27 @@ class _ChronicleEventEditDialogState
                           ),
                         ),
                         items: const [
-                          DropdownMenuItem(value: 1, child: Text('常规记事 (★)')),
-                          DropdownMenuItem(value: 2, child: Text('重大转折 (★★)')),
-                          DropdownMenuItem(value: 3, child: Text('史诗浩劫 (★★★)')),
+                          DropdownMenuItem(
+                            value: 1,
+                            child: Text(
+                              '常规记事 (★)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 2,
+                            child: Text(
+                              '重大转折 (★★)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 3,
+                            child: Text(
+                              '史诗浩劫 (★★★)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ],
                         onChanged: (val) {
                           if (val != null) {
@@ -291,6 +363,15 @@ class _ChronicleEventEditDialogState
                     prefixIcon: Icon(Icons.sort_rounded, size: 20),
                     border: OutlineInputBorder(),
                   ),
+                  validator: (v) {
+                    final trimmed = v?.trim() ?? '';
+                    if (trimmed.isEmpty) return null;
+                    final parsed = double.tryParse(trimmed);
+                    if (parsed == null || !parsed.isFinite) {
+                      return '请输入有效的有限数字';
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 12),
 

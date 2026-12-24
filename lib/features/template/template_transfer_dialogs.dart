@@ -16,55 +16,74 @@ class TemplateTransferDialogs {
     WidgetRef ref, {
     List<Template>? targetTemplates,
   }) async {
-    final dao = ref.read(templateDaoProvider);
-    final list = targetTemplates ?? await dao.getGlobalTemplates();
-    if (list.isEmpty) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('当前没有可导出的全局模板')));
+    try {
+      final dao = ref.read(templateDaoProvider);
+      final list = targetTemplates ?? await dao.getGlobalTemplates();
+      if (list.isEmpty) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('当前没有可导出的全局模板')));
+        }
+        return;
       }
-      return;
-    }
 
-    final items = <TemplatePackageItem>[];
-    for (final t in list) {
-      final fields = await dao.getTemplateFields(t.id);
-      items.add(
-        TemplatePackageItem(
-          name: t.name,
-          fields: fields
-              .map(
-                (f) => TemplateFieldSpec(
-                  fieldName: f.fieldName,
-                  fieldType: f.fieldType,
-                  defaultValue: f.defaultValue,
-                  sortOrder: f.sortOrder,
-                ),
-              )
-              .toList(),
-        ),
+      final items = <TemplatePackageItem>[];
+      for (final t in list) {
+        final fields = await dao.getTemplateFields(t.id);
+        items.add(
+          TemplatePackageItem(
+            name: t.name,
+            fields: fields
+                .map(
+                  (f) => TemplateFieldSpec(
+                    fieldName: f.fieldName,
+                    fieldType: f.fieldType,
+                    defaultValue: f.defaultValue,
+                    sortOrder: f.sortOrder,
+                  ),
+                )
+                .toList(),
+          ),
+        );
+      }
+
+      final safeSingleName = list.first.name
+          .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+          .trim();
+      final defaultName = list.length == 1
+          ? '${safeSingleName.isEmpty ? 'template' : safeSingleName}.oc_templates.json'
+          : 'oc_templates_bundle.json';
+      final savePath = await FilePicker.platform.saveFile(
+        dialogTitle: '导出人物模板',
+        fileName: defaultName,
+        type: FileType.custom,
+        allowedExtensions: ['json'],
       );
-    }
+      if (savePath == null) return;
 
-    final defaultName = list.length == 1
-        ? '${list.first.name}.oc_templates.json'
-        : 'oc_templates_bundle.json';
-    final savePath = await FilePicker.platform.saveFile(
-      dialogTitle: '导出人物模板',
-      fileName: defaultName,
-      type: FileType.custom,
-      allowedExtensions: ['json'],
-    );
-    if (savePath == null) return;
+      var finalPath = savePath;
+      if (!finalPath.toLowerCase().endsWith('.json')) {
+        finalPath += '.json';
+      }
 
-    await File(
-      savePath,
-    ).writeAsString(TemplateTransferService.encodeBundle(items));
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已导出 ${items.length} 个模板到 $savePath')),
-      );
+      await File(
+        finalPath,
+      ).writeAsString(TemplateTransferService.encodeBundle(items));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已导出 ${items.length} 个模板到 $finalPath')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('导出模板失败: $e'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
     }
   }
 
@@ -73,15 +92,15 @@ class TemplateTransferDialogs {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final picked = await FilePicker.platform.pickFiles(
-      dialogTitle: '选择人物模板 JSON 文件',
-      type: FileType.custom,
-      allowedExtensions: ['json'],
-    );
-    final path = picked?.files.single.path;
-    if (path == null) return;
-
     try {
+      final picked = await FilePicker.platform.pickFiles(
+        dialogTitle: '选择人物模板 JSON 文件',
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      final path = picked?.files.single.path;
+      if (path == null) return;
+
       final raw = await File(path).readAsString();
       final existing = await ref.read(templateDaoProvider).getGlobalTemplates();
       final preview = TemplateTransferService.inspectJson(
@@ -193,20 +212,31 @@ class TemplateTransferDialogs {
               onPressed: selected.isEmpty
                   ? null
                   : () async {
-                      final toImport = TemplateTransferService.officialPresets
-                          .where((p) => selected.contains(p.name))
-                          .toList();
-                      final count =
-                          await TemplateTransferService.importTemplates(
-                            ref: ref,
-                            items: toImport,
-                            policy: TemplateConflictPolicy.renameCopy,
+                      try {
+                        final toImport = TemplateTransferService.officialPresets
+                            .where((p) => selected.contains(p.name))
+                            .toList();
+                        final count =
+                            await TemplateTransferService.importTemplates(
+                              ref: ref,
+                              items: toImport,
+                              policy: TemplateConflictPolicy.renameCopy,
+                            );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('已导入 $count 套官方预设模板')),
                           );
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('已导入 $count 套官方预设模板')),
-                        );
+                        }
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('导入官方预设模板失败: $e'),
+                              backgroundColor: AppColors.danger,
+                            ),
+                          );
+                        }
                       }
                     },
               child: Text('导入已选 (${selected.length})'),
@@ -296,16 +326,27 @@ class TemplateTransferDialogs {
             ),
             FilledButton(
               onPressed: () async {
-                final count = await TemplateTransferService.importTemplates(
-                  ref: ref,
-                  items: preview.templates,
-                  policy: policy,
-                );
-                if (ctx.mounted) Navigator.pop(ctx);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text('成功导入 $count 个模板')));
+                try {
+                  final count = await TemplateTransferService.importTemplates(
+                    ref: ref,
+                    items: preview.templates,
+                    policy: policy,
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text('成功导入 $count 个模板')));
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('导入模板失败: $e'),
+                        backgroundColor: AppColors.danger,
+                      ),
+                    );
+                  }
                 }
               },
               child: const Text('确认导入'),

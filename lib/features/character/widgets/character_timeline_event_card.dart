@@ -44,49 +44,58 @@ class CharacterTimelineEventCard extends StatelessWidget {
             // 顶部：年份 + 分类 + 重要度 + 更多操作
             Row(
               children: [
-                // 年份纪元胶囊
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: categoryConfig.color.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    event.year,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: categoryConfig.color,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // 分类名
-                Text(
-                  categoryConfig.label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                // 重要度星标
-                if (event.importance > 1)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: List.generate(
-                      event.importance,
-                      (i) => const Icon(
-                        Icons.star_rounded,
-                        size: 13,
-                        color: Color(0xFFF59E0B),
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      // 年份纪元胶囊
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: categoryConfig.color.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          event.year,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: categoryConfig.color,
+                          ),
+                        ),
                       ),
-                    ),
+                      // 分类名
+                      Text(
+                        categoryConfig.label,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      // 重要度星标
+                      if (event.importance > 1)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List.generate(
+                            event.importance,
+                            (i) => const Icon(
+                              Icons.star_rounded,
+                              size: 13,
+                              color: Color(0xFFF59E0B),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                const Spacer(),
+                ),
+                const SizedBox(width: 4),
                 // 操作按钮
                 IconButton(
                   icon: const Icon(Icons.history_rounded, size: 16),

@@ -34,8 +34,7 @@ Future<void> exportHtmlBooklet({
       if (file != null && await file.exists()) {
         try {
           final bytes = await file.readAsBytes();
-          final ext = p.extension(file.path).toLowerCase().replaceAll('.', '');
-          final mime = ext == 'png' ? 'image/png' : 'image/jpeg';
+          final mime = _mimeTypeForImagePath(file.path);
           avatarBase64Map[c.id] = 'data:$mime;base64,${base64Encode(bytes)}';
         } catch (_) {}
       }
@@ -52,11 +51,7 @@ Future<void> exportHtmlBooklet({
         if (file != null && await file.exists()) {
           try {
             final bytes = await file.readAsBytes();
-            final ext = p
-                .extension(file.path)
-                .toLowerCase()
-                .replaceAll('.', '');
-            final mime = ext == 'png' ? 'image/png' : 'image/jpeg';
+            final mime = _mimeTypeForImagePath(file.path);
             galleryBase64Map[cId]![g.id] =
                 'data:$mime;base64,${base64Encode(bytes)}';
           } catch (_) {}
@@ -99,17 +94,40 @@ Future<void> exportHtmlBooklet({
       </section>
     ''');
 
-  // 2. Table of Contents
+  // 2. Table of Contents (dynamically built from enabled options)
+  final tocItems = <(String title, String label)>[];
+  int tocIndex = 0;
+  String nextTocNum() => (++tocIndex).toString().padLeft(2, '0');
+  if (options.includeWorldOverview) {
+    tocItems.add(('${nextTocNum()} / 世界纲要 (World Overview)', '世界纲要'));
+  }
+  if (options.includeGroups && groups.isNotEmpty) {
+    tocItems.add(('${nextTocNum()} / 势力与组织 (Factions & Groups)', '势力组织'));
+  }
+  if (options.includeTimeline && timelineEvents.isNotEmpty) {
+    tocItems.add(('${nextTocNum()} / 纪元编年史 (World Chronicle)', '编年史'));
+  }
+  if (options.includeCharacters && characters.isNotEmpty) {
+    tocItems.add(('${nextTocNum()} / 角色档案全录 (Character Compendium)', '角色全录'));
+  }
+  if (options.includeLoreEntities && loreEntities.isNotEmpty) {
+    tocItems.add(('${nextTocNum()} / 世界观百科图鉴 (World Lore Encyclopedia)', '图鉴'));
+  }
+  if (options.includeRelations && relations.isNotEmpty) {
+    tocItems.add(('${nextTocNum()} / 人际关系网络 (Relational Network)', '附录'));
+  }
+
   sb.writeln('''
       <section class="page toc-page">
         <h2 class="section-heading">全书目录 (Table of Contents)</h2>
         <div class="toc-list">
-          <div class="toc-item"><span class="toc-title">01 / 世界纲要 (World Overview)</span><span class="toc-dots"></span><span class="toc-page-num">P. 3</span></div>
-          <div class="toc-item"><span class="toc-title">02 / 势力与组织 (Factions & Groups)</span><span class="toc-dots"></span><span class="toc-page-num">P. 4</span></div>
-          <div class="toc-item"><span class="toc-title">03 / 纪元编年史 (World Chronicle)</span><span class="toc-dots"></span><span class="toc-page-num">P. 5</span></div>
-          <div class="toc-item"><span class="toc-title">04 / 角色档案全录 (Character Compendium)</span><span class="toc-dots"></span><span class="toc-page-num">P. 6+</span></div>
-          <div class="toc-item"><span class="toc-title">05 / 世界观百科图鉴 (World Lore Encyclopedia)</span><span class="toc-dots"></span><span class="toc-page-num">图鉴</span></div>
-          <div class="toc-item"><span class="toc-title">06 / 人际关系网络 (Relational Network)</span><span class="toc-dots"></span><span class="toc-page-num">附录</span></div>
+    ''');
+  for (final item in tocItems) {
+    sb.writeln(
+      '          <div class="toc-item"><span class="toc-title">${escapeHtml(item.$1)}</span><span class="toc-dots"></span><span class="toc-page-num">${escapeHtml(item.$2)}</span></div>',
+    );
+  }
+  sb.writeln('''
         </div>
       </section>
     ''');
@@ -174,7 +192,8 @@ Future<void> exportHtmlBooklet({
       final relCharName = ev.characterId != null
           ? charNameMap[ev.characterId]
           : null;
-      final stars = '★' * ev.importance + '☆' * (3 - ev.importance);
+      final clampedImportance = ev.importance.clamp(0, 3);
+      final stars = '★' * clampedImportance + '☆' * (3 - clampedImportance);
       sb.writeln('''
           <div class="timeline-item">
             <div class="timeline-year">${escapeHtml(ev.year)}</div>
@@ -231,7 +250,7 @@ Future<void> exportHtmlBooklet({
           <section class="page character-profile-page">
             <div class="character-header">
               <div class="character-avatar-wrap">
-                ${avatarUrl != null ? '<img class="character-avatar" src="$avatarUrl" alt="${escapeHtml(c.name)}"/>' : '<div class="character-avatar-placeholder">${escapeHtml(c.name.isNotEmpty ? c.name[0] : "?")}</div>'}
+                ${avatarUrl != null ? '<img class="character-avatar" src="$avatarUrl" alt="${escapeHtml(c.name)}"/>' : '<div class="character-avatar-placeholder">${escapeHtml(_safeFirstGraphemeOrRune(c.name))}</div>'}
               </div>
               <div class="character-summary">
                 <h2 class="character-name">${escapeHtml(c.name)}</h2>
@@ -259,9 +278,17 @@ Future<void> exportHtmlBooklet({
                     <tbody>
           ''');
         for (final s in charStats) {
-          final pct = s.maxValue > 0 ? (s.value / s.maxValue * 100).round() : 0;
+          final rawRatio =
+              (s.value.isFinite && s.maxValue.isFinite && s.maxValue > 0)
+              ? (s.value / s.maxValue)
+              : 0.0;
+          final pct = rawRatio.isFinite ? (rawRatio * 100).round() : 0;
+          final valStr = s.value.isFinite ? s.value.toStringAsFixed(1) : '0.0';
+          final maxStr = s.maxValue.isFinite
+              ? s.maxValue.toStringAsFixed(1)
+              : '0.0';
           sb.writeln(
-            '<tr><td>${escapeHtml(s.label)}</td><td>${s.value.toStringAsFixed(1)}</td><td>${s.maxValue.toStringAsFixed(1)}</td><td><strong>$pct%</strong></td></tr>',
+            '<tr><td>${escapeHtml(s.label)}</td><td>$valStr</td><td>$maxStr</td><td><strong>$pct%</strong></td></tr>',
           );
         }
         sb.writeln('</tbody></table></div></div></div>');
@@ -371,7 +398,34 @@ Future<void> exportHtmlBooklet({
   sb.writeln('</body></html>');
 
   final file = File(outputPath);
+  if (!file.parent.existsSync()) {
+    file.parent.createSync(recursive: true);
+  }
   await file.writeAsString(sb.toString(), encoding: utf8);
+}
+
+String _safeFirstGraphemeOrRune(String name) {
+  final runes = name.runes;
+  if (runes.isEmpty) return '?';
+  return String.fromCharCode(runes.first);
+}
+
+String _mimeTypeForImagePath(String filePath) {
+  switch (p.extension(filePath).toLowerCase()) {
+    case '.png':
+      return 'image/png';
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.webp':
+      return 'image/webp';
+    case '.gif':
+      return 'image/gif';
+    case '.bmp':
+      return 'image/bmp';
+    default:
+      return 'application/octet-stream';
+  }
 }
 
 // ==========================================

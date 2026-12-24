@@ -19,6 +19,17 @@ class KnowledgeNetworkLayoutEngine {
   const KnowledgeNetworkLayoutEngine._();
 
   static const Offset defaultCenter = Offset(1600, 1200);
+  static const double _maxSafeCoord = 1e6;
+
+  static Offset _sanitizeCenter(Offset center) {
+    final dx = center.dx.isFinite
+        ? center.dx.clamp(-_maxSafeCoord, _maxSafeCoord).toDouble()
+        : defaultCenter.dx;
+    final dy = center.dy.isFinite
+        ? center.dy.clamp(-_maxSafeCoord, _maxSafeCoord).toDouble()
+        : defaultCenter.dy;
+    return Offset(dx, dy);
+  }
 
   /// 根据指定模式计算全图或子图节点坐标
   static Map<String, Offset> computeLayout({
@@ -26,19 +37,26 @@ class KnowledgeNetworkLayoutEngine {
     required List<NetworkNode> nodes,
     required List<NetworkEdge> edges,
     Offset center = defaultCenter,
+    Map<String, Offset>? initialPositions,
   }) {
+    final safeCenter = _sanitizeCenter(center);
     if (nodes.isEmpty) return const {};
     if (nodes.length == 1) {
-      return {nodes.first.id: center};
+      return {nodes.first.id: safeCenter};
     }
 
     switch (mode) {
       case NetworkLayoutMode.galaxy:
-        return _computeGalaxyLayout(nodes, edges, center);
+        return _computeGalaxyLayout(nodes, edges, safeCenter);
       case NetworkLayoutMode.force:
-        return _computeForceDirectedLayout(nodes, edges, center);
+        return _computeForceDirectedLayout(
+          nodes,
+          edges,
+          safeCenter,
+          initialPositions: initialPositions,
+        );
       case NetworkLayoutMode.radial:
-        return _computeRadialLayout(nodes, edges, center);
+        return _computeRadialLayout(nodes, edges, safeCenter);
     }
   }
 
@@ -104,10 +122,12 @@ class KnowledgeNetworkLayoutEngine {
   static Map<String, Offset> _computeForceDirectedLayout(
     List<NetworkNode> nodes,
     List<NetworkEdge> edges,
-    Offset center,
-  ) {
-    // 初始位置以星系同心圆为基底
-    final initialPositions = _computeGalaxyLayout(nodes, edges, center);
+    Offset center, {
+    Map<String, Offset>? initialPositions,
+  }) {
+    // 初始位置默认以星系同心圆为基底，也支持调用方注入自定义初始坐标
+    final seedPositions =
+        initialPositions ?? _computeGalaxyLayout(nodes, edges, center);
 
     const int iterations = 60;
     double temperature = 120.0;
@@ -132,12 +152,20 @@ class KnowledgeNetworkLayoutEngine {
     final fx = Float64List(n);
     final fy = Float64List(n);
 
+    final centerX = center.dx;
+    final centerY = center.dy;
+
     for (int i = 0; i < n; i++) {
       final id = idList[i];
       idToIndex[id] = i;
-      final pos = initialPositions[id] ?? center;
-      px[i] = pos.dx;
-      py[i] = pos.dy;
+      final pos = seedPositions[id] ?? center;
+      if (pos.dx.isFinite && pos.dy.isFinite) {
+        px[i] = pos.dx.clamp(-_maxSafeCoord, _maxSafeCoord).toDouble();
+        py[i] = pos.dy.clamp(-_maxSafeCoord, _maxSafeCoord).toDouble();
+      } else {
+        px[i] = centerX;
+        py[i] = centerY;
+      }
     }
 
     // 扁平化有效边索引数组，消除迭代期 Map 查找与 Offset 分配
@@ -175,12 +203,20 @@ class KnowledgeNetworkLayoutEngine {
       touchedBuckets = Int32List(n);
     }
 
-    final centerX = center.dx;
-    final centerY = center.dy;
-
     for (int iter = 0; iter < iterations; iter++) {
       fx.fillRange(0, n, 0.0);
       fy.fillRange(0, n, 0.0);
+
+      // Guard non-finite / out-of-range coordinates before spatial grid hashing & physics
+      for (int i = 0; i < n; i++) {
+        if (!px[i].isFinite || !py[i].isFinite) {
+          px[i] = centerX;
+          py[i] = centerY;
+        } else {
+          px[i] = px[i].clamp(-_maxSafeCoord, _maxSafeCoord).toDouble();
+          py[i] = py[i].clamp(-_maxSafeCoord, _maxSafeCoord).toDouble();
+        }
+      }
 
       // A. 节点间库仑斥力
       if (!useSpatialGrid) {
@@ -338,6 +374,7 @@ class KnowledgeNetworkLayoutEngine {
         final dx = px[v] - px[u];
         final dy = py[v] - py[u];
         final distSq = dx * dx + dy * dy;
+        if (!distSq.isFinite) continue;
         final dist = distSq < 1.0 ? 1.0 : sqrt(distSq);
         final factor = (kSpring * (dist - idealLength)) / dist;
         final fxVal = dx * factor;
@@ -352,13 +389,20 @@ class KnowledgeNetworkLayoutEngine {
       for (int i = 0; i < n; i++) {
         final totalFx = fx[i] + (centerX - px[i]) * centerGravity;
         final totalFy = fy[i] + (centerY - py[i]) * centerGravity;
+        if (!totalFx.isFinite || !totalFy.isFinite) continue;
         final fMagSq = totalFx * totalFx + totalFy * totalFy;
-        if (fMagSq > 1e-6) {
+        if (fMagSq.isFinite && fMagSq > 1e-6) {
           final fMag = sqrt(fMagSq);
           final step = fMag < temperature ? fMag : temperature;
           final invMag = step / fMag;
-          px[i] += totalFx * invMag;
-          py[i] += totalFy * invMag;
+          final nextX = px[i] + totalFx * invMag;
+          final nextY = py[i] + totalFy * invMag;
+          px[i] = nextX.isFinite
+              ? nextX.clamp(-_maxSafeCoord, _maxSafeCoord).toDouble()
+              : centerX;
+          py[i] = nextY.isFinite
+              ? nextY.clamp(-_maxSafeCoord, _maxSafeCoord).toDouble()
+              : centerY;
         }
       }
 
@@ -437,7 +481,7 @@ class KnowledgeNetworkLayoutEngine {
     double dx = x1 - x2;
     double dy = y1 - y2;
     double distSq = dx * dx + dy * dy;
-    if (distSq > maxRepulsionDistSq) return;
+    if (!distSq.isFinite || distSq > maxRepulsionDistSq) return;
 
     if (distSq < 1.0) {
       if (i < j) {
@@ -486,7 +530,14 @@ class KnowledgeNetworkLayoutEngine {
   }) {
     if (ringNodes.isEmpty) return;
     if (ringNodes.length == 1) {
-      targetMap[ringNodes.first.id] = center;
+      if (radius <= 0) {
+        targetMap[ringNodes.first.id] = center;
+      } else {
+        targetMap[ringNodes.first.id] = Offset(
+          center.dx + radius * cos(angleOffset),
+          center.dy + radius * sin(angleOffset),
+        );
+      }
       return;
     }
 

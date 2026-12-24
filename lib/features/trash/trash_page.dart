@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/database/app_database.dart';
+import '../../data/database/daos/trash_dao.dart';
 import '../../providers/trash_provider.dart';
 
 class TrashPage extends ConsumerWidget {
@@ -55,11 +57,12 @@ class TrashPage extends ConsumerWidget {
             itemCount: items.length,
             itemBuilder: (context, index) {
               final item = items[index];
-              final data = jsonDecode(item.itemData) as Map<String, dynamic>;
-              final name = data['name'] as String? ?? '未知';
+              final name = _parseTrashDisplayName(item);
               final isCharacter = item.itemType == 'character';
               final deletedAt = item.deletedAt;
-              final daysLeft = 30 - DateTime.now().difference(deletedAt).inDays;
+              final daysLeft =
+                  TrashDao.defaultAutoDeleteDays -
+                  DateTime.now().difference(deletedAt).inDays;
 
               return RepaintBoundary(
                 child: Card(
@@ -107,11 +110,40 @@ class TrashPage extends ConsumerWidget {
     );
   }
 
+  String _parseTrashDisplayName(TrashData item) {
+    try {
+      final decoded = jsonDecode(item.itemData);
+      if (decoded is Map<String, dynamic>) {
+        final directName = decoded['name'];
+        if (directName is String && directName.trim().isNotEmpty) {
+          return directName;
+        }
+        final world = decoded['world'];
+        if (world is Map<String, dynamic>) {
+          final worldName = world['name'];
+          if (worldName is String && worldName.trim().isNotEmpty) {
+            return worldName;
+          }
+        }
+        final character = decoded['character'];
+        if (character is Map<String, dynamic>) {
+          final charName = character['name'];
+          if (charName is String && charName.trim().isNotEmpty) {
+            return charName;
+          }
+        }
+      }
+    } catch (_) {
+      // Corrupt JSON snapshots must degrade gracefully without crashing the list.
+    }
+    return '未知';
+  }
+
   String _formatDate(DateTime date) {
     return '${date.month}/${date.day} ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
   }
 
-  void _restore(BuildContext context, WidgetRef ref, dynamic item) async {
+  void _restore(BuildContext context, WidgetRef ref, TrashData item) async {
     try {
       final actions = ref.read(trashActionsProvider);
       if (item.itemType == 'character') {
@@ -136,10 +168,9 @@ class TrashPage extends ConsumerWidget {
   void _confirmPermanentDelete(
     BuildContext context,
     WidgetRef ref,
-    dynamic item,
+    TrashData item,
   ) {
-    final data = jsonDecode(item.itemData) as Map<String, dynamic>;
-    final name = data['name'] as String? ?? '未知';
+    final name = _parseTrashDisplayName(item);
 
     showDialog(
       context: context,

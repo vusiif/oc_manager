@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/story_provider.dart';
 
@@ -82,7 +83,8 @@ class _StoryChapterDialogState extends ConsumerState<StoryChapterDialog> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
 
-    final wordCount = int.tryParse(_wordCountController.text.trim()) ?? 0;
+    final rawWordCount = int.tryParse(_wordCountController.text.trim()) ?? 0;
+    final wordCount = rawWordCount < 0 ? 0 : rawWordCount;
     final arcName = _arcNameController.text.trim().isEmpty
         ? '正卷'
         : _arcNameController.text.trim();
@@ -115,9 +117,13 @@ class _StoryChapterDialogState extends ConsumerState<StoryChapterDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存章节失败: $e')));
+        final msg = e is WorldLockedException ? e.toString() : '保存章节失败: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -212,6 +218,7 @@ class _StoryChapterDialogState extends ConsumerState<StoryChapterDialog> {
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             initialValue: _status,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: '章节状态',
                               border: OutlineInputBorder(),
@@ -221,7 +228,10 @@ class _StoryChapterDialogState extends ConsumerState<StoryChapterDialog> {
                                 .map(
                                   (s) => DropdownMenuItem(
                                     value: s,
-                                    child: Text(s),
+                                    child: Text(
+                                      s,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                                 )
                                 .toList(),
@@ -243,6 +253,15 @@ class _StoryChapterDialogState extends ConsumerState<StoryChapterDialog> {
                                 Icons.format_list_numbered_rounded,
                               ),
                             ),
+                            validator: (v) {
+                              final text = v?.trim() ?? '';
+                              if (text.isEmpty) return null;
+                              final parsed = int.tryParse(text);
+                              if (parsed == null || parsed < 0) {
+                                return '字数不能为负数';
+                              }
+                              return null;
+                            },
                           ),
                         ),
                       ],

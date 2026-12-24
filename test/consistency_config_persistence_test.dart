@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -151,52 +152,76 @@ void main() {
     test(
       'WorldRuleConfigsNotifier and IssueStatusNotifier persist across instances',
       () async {
-        // Instance 1: Mutate and persist
-        final notifier1 = WorldRuleConfigsNotifier(
-          service: configService,
-          worldId: 1,
+        // Container 1: Mutate and deterministically await persistence writes
+        final container1 = ProviderContainer(
+          overrides: [databaseProvider.overrideWithValue(db)],
         );
-        // Disable media rule and set completeness to warning
+        addTearDown(container1.dispose);
+
+        final notifier1 = container1.read(worldRuleConfigsProvider(1).notifier);
         notifier1.toggleRule('RULE_MEDIA_FILE_INTEGRITY');
         notifier1.setRuleSeverity('RULE_COMPLETENESS', IssueSeverity.error);
+        await notifier1.waitForPendingWrites();
 
-        // Allow async persist to complete
-        await Future.delayed(const Duration(milliseconds: 50));
-
-        // Instance 2: Load fresh from disk
-        final notifier2 = WorldRuleConfigsNotifier(
-          service: configService,
-          worldId: 1,
+        // Container 2: Load fresh from DB and await async hydration deterministically
+        final container2 = ProviderContainer(
+          overrides: [databaseProvider.overrideWithValue(db)],
         );
-        await Future.delayed(const Duration(milliseconds: 50));
+        addTearDown(container2.dispose);
 
-        expect(notifier2.state['RULE_MEDIA_FILE_INTEGRITY']?.enabled, isFalse);
+        final rulesLoaded = Completer<Map<String, RuleConfig>>();
+        final rulesSub = container2.listen(worldRuleConfigsProvider(1), (
+          _,
+          next,
+        ) {
+          if (next['RULE_MEDIA_FILE_INTEGRITY']?.enabled == false &&
+              next['RULE_COMPLETENESS']?.customSeverity ==
+                  IssueSeverity.error &&
+              !rulesLoaded.isCompleted) {
+            rulesLoaded.complete(next);
+          }
+        }, fireImmediately: true);
+        final loadedRules = await rulesLoaded.future.timeout(
+          const Duration(seconds: 5),
+        );
+        rulesSub.close();
+
+        expect(loadedRules['RULE_MEDIA_FILE_INTEGRITY']?.enabled, isFalse);
         expect(
-          notifier2.state['RULE_COMPLETENESS']?.customSeverity,
+          loadedRules['RULE_COMPLETENESS']?.customSeverity,
           equals(IssueSeverity.error),
         );
 
         // Test IssueStatusNotifier persistence
-        final issueNotifier1 = IssueStatusNotifier(
-          service: configService,
-          worldId: 1,
+        final issueNotifier1 = container1.read(
+          worldIssueStatusProvider(1).notifier,
         );
         issueNotifier1.ignore('mock_issue_1');
         issueNotifier1.resolve('mock_issue_2');
-        await Future.delayed(const Duration(milliseconds: 50));
+        await issueNotifier1.waitForPendingWrites();
 
-        final issueNotifier2 = IssueStatusNotifier(
-          service: configService,
-          worldId: 1,
+        final issuesLoaded = Completer<Map<String, IssueHandlingStatus>>();
+        final issuesSub = container2.listen(worldIssueStatusProvider(1), (
+          _,
+          next,
+        ) {
+          if (next.containsKey('mock_issue_1') &&
+              next.containsKey('mock_issue_2') &&
+              !issuesLoaded.isCompleted) {
+            issuesLoaded.complete(next);
+          }
+        }, fireImmediately: true);
+        final loadedIssues = await issuesLoaded.future.timeout(
+          const Duration(seconds: 5),
         );
-        await Future.delayed(const Duration(milliseconds: 50));
+        issuesSub.close();
 
         expect(
-          issueNotifier2.state['mock_issue_1'],
+          loadedIssues['mock_issue_1'],
           equals(IssueHandlingStatus.ignored),
         );
         expect(
-          issueNotifier2.state['mock_issue_2'],
+          loadedIssues['mock_issue_2'],
           equals(IssueHandlingStatus.resolved),
         );
       },

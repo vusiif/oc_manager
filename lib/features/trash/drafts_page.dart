@@ -138,9 +138,14 @@ class _DraftsPageState extends ConsumerState<DraftsPage> {
                         }
                       },
                     ),
-                    onTap: () => context.push(
-                      '/world/${draft.worldId}/character/${draft.id}',
-                    ),
+                    onTap: () async {
+                      await context.push(
+                        '/world/${draft.worldId}/character/${draft.id}',
+                      );
+                      if (mounted) {
+                        _refreshDrafts();
+                      }
+                    },
                   ),
                 ),
               );

@@ -3,6 +3,8 @@ import 'package:drift/drift.dart';
 import '../app_database.dart';
 import '../tables/revisions.dart';
 import '../../../core/history/models/character_snapshot.dart';
+import '../../../core/history/models/lore_snapshot.dart';
+import '../../../core/history/models/event_snapshot.dart';
 
 part 'revision_dao.g.dart';
 
@@ -10,6 +12,71 @@ part 'revision_dao.g.dart';
 class RevisionDao extends DatabaseAccessor<AppDatabase>
     with _$RevisionDaoMixin {
   RevisionDao(super.db);
+
+  static const Set<String> _volatileSnapshotKeys = {
+    'timestamp',
+    'source',
+    'note',
+  };
+
+  /// Structurally check whether a revision content JSON has `isMilestone: true`.
+  static bool isMilestoneContent(String rawContent) {
+    final clean = rawContent.trim();
+    if (!clean.startsWith('{')) return false;
+    try {
+      final decoded = jsonDecode(clean);
+      if (decoded is Map<String, dynamic>) {
+        return decoded['isMilestone'] == true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Compare two revision payloads, ignoring volatile metadata (`timestamp`,
+  /// `source`, `note`) on structured JSON snapshots so identical states
+  /// deduplicate accurately.
+  static bool areContentsEquivalent(String a, String b) {
+    final cleanA = a.trim();
+    final cleanB = b.trim();
+    if (cleanA == cleanB) return true;
+    if (!cleanA.startsWith('{') || !cleanB.startsWith('{')) return false;
+    try {
+      final decodedA = jsonDecode(cleanA);
+      final decodedB = jsonDecode(cleanB);
+      if (decodedA is Map<String, dynamic> &&
+          decodedB is Map<String, dynamic> &&
+          decodedA.containsKey('_snapshot_type') &&
+          decodedB.containsKey('_snapshot_type')) {
+        final normA = Map<String, dynamic>.from(decodedA)
+          ..removeWhere((k, _) => _volatileSnapshotKeys.contains(k));
+        final normB = Map<String, dynamic>.from(decodedB)
+          ..removeWhere((k, _) => _volatileSnapshotKeys.contains(k));
+        return _deepEquals(normA, normB);
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  static bool _deepEquals(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final key in a.keys) {
+        if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (int i = 0; i < a.length; i++) {
+        if (!_deepEquals(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
 
   /// 获取指定实体的历史版本列表（最新在前）
   Future<List<EntityRevision>> getRevisions(String entityType, int entityId) {
@@ -57,69 +124,83 @@ class RevisionDao extends DatabaseAccessor<AppDatabase>
     required String content,
     String? title,
     int maxRetain = 30,
+    int maxMilestones = 100,
   }) async {
     final cleanContent = content.trim();
     if (cleanContent.isEmpty) return null;
 
-    final existing =
-        await (select(entityRevisions)
-              ..where(
-                (t) =>
-                    t.entityType.equals(entityType) &
-                    t.entityId.equals(entityId),
-              )
-              ..orderBy([(t) => OrderingTerm.desc(t.id)])
-              ..limit(1))
-            .get();
+    return transaction(() async {
+      final existing =
+          await (select(entityRevisions)
+                ..where(
+                  (t) =>
+                      t.entityType.equals(entityType) &
+                      t.entityId.equals(entityId),
+                )
+                ..orderBy([(t) => OrderingTerm.desc(t.id)])
+                ..limit(1))
+              .get();
 
-    // 如果与最新一条快照内容完全相同，无需重复打快照
-    if (existing.isNotEmpty && existing.first.content.trim() == cleanContent) {
-      return existing.first.id;
-    }
+      // 如果与最新一条快照内容等价，无需重复打快照
+      if (existing.isNotEmpty &&
+          areContentsEquivalent(existing.first.content, cleanContent)) {
+        return existing.first.id;
+      }
 
-    final autoTitle =
-        title ??
-        '快照 · ${DateTime.now().month.toString().padLeft(2, '0')}-${DateTime.now().day.toString().padLeft(2, '0')} ${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}';
+      final now = DateTime.now();
+      final autoTitle =
+          title ??
+          '快照 · ${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
-    final id = await into(entityRevisions).insert(
-      EntityRevisionsCompanion.insert(
-        worldId: worldId,
-        entityType: entityType,
-        entityId: entityId,
-        title: Value(autoTitle),
-        content: cleanContent,
-        charCount: Value(cleanContent.length),
-      ),
-    );
+      final id = await into(entityRevisions).insert(
+        EntityRevisionsCompanion.insert(
+          worldId: worldId,
+          entityType: entityType,
+          entityId: entityId,
+          title: Value(autoTitle),
+          content: cleanContent,
+          charCount: Value(cleanContent.length),
+        ),
+      );
 
-    // 自动修剪超过 maxRetain 的老记录
-    final all =
-        await (select(entityRevisions)
-              ..where(
-                (t) =>
-                    t.entityType.equals(entityType) &
-                    t.entityId.equals(entityId),
-              )
-              ..orderBy([(t) => OrderingTerm.desc(t.id)]))
-            .get();
+      // 自动修剪超过 maxRetain 的老记录 (HISTORY-001 保留策略: 里程碑快照受保护跳过，但不超过 maxMilestones 上限)
+      final all =
+          await (select(entityRevisions)
+                ..where(
+                  (t) =>
+                      t.entityType.equals(entityType) &
+                      t.entityId.equals(entityId),
+                )
+                ..orderBy([(t) => OrderingTerm.desc(t.id)]))
+              .get();
 
-    // 自动修剪超过 maxRetain 的老记录 (HISTORY-001 保留策略: 里程碑快照受保护跳过，仅淘汰普通记录)
-    if (all.length > maxRetain) {
-      final candidates = all.sublist(maxRetain);
-      final toDeleteIds = <int>[];
-      for (final rev in candidates) {
-        if (!rev.content.contains('"isMilestone":true')) {
+      if (all.length > maxRetain) {
+        int milestoneCount = 0;
+        for (int i = 0; i < maxRetain; i++) {
+          if (isMilestoneContent(all[i].content)) {
+            milestoneCount++;
+          }
+        }
+        final candidates = all.sublist(maxRetain);
+        final toDeleteIds = <int>[];
+        for (final rev in candidates) {
+          if (isMilestoneContent(rev.content)) {
+            if (milestoneCount < maxMilestones) {
+              milestoneCount++;
+              continue;
+            }
+          }
           toDeleteIds.add(rev.id);
         }
+        if (toDeleteIds.isNotEmpty) {
+          await (delete(
+            entityRevisions,
+          )..where((t) => t.id.isIn(toDeleteIds))).go();
+        }
       }
-      if (toDeleteIds.isNotEmpty) {
-        await (delete(
-          entityRevisions,
-        )..where((t) => t.id.isIn(toDeleteIds))).go();
-      }
-    }
 
-    return id;
+      return id;
+    });
   }
 
   /// 切换快照的里程碑标记 (HISTORY-001)
@@ -127,21 +208,58 @@ class RevisionDao extends DatabaseAccessor<AppDatabase>
     final rev = await getRevisionById(revisionId);
     if (rev == null) return false;
 
-    String newContent = rev.content;
-    if (newContent.startsWith('{') && newContent.contains('"_snapshot_type"')) {
+    final trimmed = rev.content.trim();
+    String newContent;
+    if (trimmed.startsWith('{') && trimmed.contains('"_snapshot_type"')) {
       try {
-        final Map<String, dynamic> map = jsonDecode(newContent);
-        map['isMilestone'] = isMilestone;
-        newContent = jsonEncode(map);
-      } catch (_) {}
+        final decoded = jsonDecode(trimmed);
+        if (decoded is! Map<String, dynamic>) return false;
+        decoded['isMilestone'] = isMilestone;
+        newContent = jsonEncode(decoded);
+      } catch (_) {
+        return false;
+      }
     } else {
-      final snapshot = CharacterSnapshot(
-        description: rev.content,
-        name: rev.title,
-        isMilestone: isMilestone,
-        timestamp: rev.createdAt,
-      );
-      newContent = snapshot.toJsonString();
+      switch (rev.entityType) {
+        case 'lore':
+          final snapshot = LoreSnapshot(
+            schemaVersion: 0,
+            source: 'legacy',
+            isMilestone: isMilestone,
+            name: rev.title,
+            entityType: 'other',
+            content: rev.content,
+            timestamp: rev.createdAt,
+          );
+          newContent = snapshot.toJsonString();
+          break;
+        case 'event':
+          final snapshot = EventSnapshot(
+            schemaVersion: 0,
+            source: 'legacy',
+            isMilestone: isMilestone,
+            title: rev.title,
+            year: '',
+            category: 'general',
+            description: rev.content,
+            importance: 1,
+            timestamp: rev.createdAt,
+          );
+          newContent = snapshot.toJsonString();
+          break;
+        case 'character':
+        default:
+          final snapshot = CharacterSnapshot(
+            schemaVersion: 0,
+            source: 'legacy',
+            isMilestone: isMilestone,
+            description: rev.content,
+            name: rev.title,
+            timestamp: rev.createdAt,
+          );
+          newContent = snapshot.toJsonString();
+          break;
+      }
     }
 
     await (update(entityRevisions)..where((t) => t.id.equals(revisionId)))

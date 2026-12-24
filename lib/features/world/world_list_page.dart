@@ -83,9 +83,19 @@ class WorldListPage extends ConsumerWidget {
               onPrimaryAction: () => _showCreateDialog(context),
               secondaryActionLabel: '导入示例世界观',
               onSecondaryAction: () async {
-                final worldId = await SampleWorldService.createAndRefresh(ref);
-                if (context.mounted) {
-                  context.push('/world/$worldId');
+                try {
+                  final worldId = await SampleWorldService.createAndRefresh(
+                    ref,
+                  );
+                  if (context.mounted) {
+                    context.push('/world/$worldId');
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text('导入示例世界观失败：$e')));
+                  }
                 }
               },
             );
@@ -105,7 +115,11 @@ class WorldListPage extends ConsumerWidget {
                       crossAxisCount: crossAxisCount,
                       mainAxisSpacing: AppSpacing.md,
                       crossAxisSpacing: AppSpacing.md,
-                      mainAxisExtent: 132,
+                      mainAxisExtent:
+                          132.0 *
+                          MediaQuery.textScalerOf(
+                            context,
+                          ).scale(1.0).clamp(1.0, 2.0),
                     ),
                     itemCount: worlds.length,
                     itemBuilder: (context, index) {

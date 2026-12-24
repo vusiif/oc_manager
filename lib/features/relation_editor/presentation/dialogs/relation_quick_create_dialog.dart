@@ -88,7 +88,7 @@ Future<QuickCreateRelationInput?> showQuickCreateRelationDialog({
   String toGender = '',
   bool isSelfLoop = false,
   bool isFamilyMode = false,
-}) async {
+}) {
   if (isFamilyMode) {
     return _showFamilyQuickCreateRelationDialog(
       context: context,
@@ -100,139 +100,164 @@ Future<QuickCreateRelationInput?> showQuickCreateRelationDialog({
     );
   }
 
-  final presetTypes = defaultRelationTypes;
-  String selectedType = presetTypes.first;
-  bool isCustomType = false;
-  bool reversed = false;
-  bool isBidirectional = true;
-  final customController = TextEditingController();
-  final noteController = TextEditingController();
-
-  bool autoDisabledBidirectionalForFamily = false;
-
-  final result = await showDialog<QuickCreateRelationInput>(
+  return showDialog<QuickCreateRelationInput>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) {
-        final effectiveType = isCustomType
-            ? customController.text.trim()
-            : selectedType;
-        final isFamilyType = familyRelationTypes.contains(effectiveType);
-        final currentFromName = reversed ? toName : fromName;
-        final currentToName = reversed ? fromName : toName;
+    builder: (_) => _QuickCreateRelationDialog(
+      fromName: fromName,
+      toName: toName,
+      isSelfLoop: isSelfLoop,
+    ),
+  );
+}
 
-        return AlertDialog(
-          title: const Text('创建人物关系'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+class _QuickCreateRelationDialog extends StatefulWidget {
+  final String fromName;
+  final String toName;
+  final bool isSelfLoop;
+
+  const _QuickCreateRelationDialog({
+    required this.fromName,
+    required this.toName,
+    required this.isSelfLoop,
+  });
+
+  @override
+  State<_QuickCreateRelationDialog> createState() =>
+      _QuickCreateRelationDialogState();
+}
+
+class _QuickCreateRelationDialogState
+    extends State<_QuickCreateRelationDialog> {
+  String _selectedType = defaultRelationTypes.first;
+  bool _isCustomType = false;
+  bool _reversed = false;
+  bool _isBidirectional = true;
+  bool _autoDisabledBidirectionalForFamily = false;
+  final _customController = TextEditingController();
+  final _noteController = TextEditingController();
+
+  @override
+  void dispose() {
+    _customController.dispose();
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveType = _isCustomType
+        ? _customController.text.trim()
+        : _selectedType;
+    final isFamilyType = familyRelationTypes.contains(effectiveType);
+    final currentFromName = _reversed ? widget.toName : widget.fromName;
+    final currentToName = _reversed ? widget.fromName : widget.toName;
+
+    return AlertDialog(
+      title: const Text('创建人物关系'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            RelationDirectionHeader(
+              fromName: currentFromName,
+              toName: currentToName,
+              isSelfLoop: widget.isSelfLoop,
+              isFamilyType: isFamilyType,
+              isBidirectional: _isBidirectional,
+              onReverse: () => setState(() => _reversed = !_reversed),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text('关系类型', style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
               children: [
-                RelationDirectionHeader(
-                  fromName: currentFromName,
-                  toName: currentToName,
-                  isSelfLoop: isSelfLoop,
-                  isFamilyType: isFamilyType,
-                  isBidirectional: isBidirectional,
-                  onReverse: () => setState(() => reversed = !reversed),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Text('关系类型', style: Theme.of(ctx).textTheme.bodySmall),
-                const SizedBox(height: AppSpacing.xs),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final t in presetTypes)
-                      ChoiceChip(
-                        label: Text(t, style: const TextStyle(fontSize: 12)),
-                        selected: !isCustomType && selectedType == t,
-                        onSelected: (_) => setState(() {
-                          selectedType = t;
-                          isCustomType = false;
-                          if (familyRelationTypes.contains(t)) {
-                            isBidirectional = false;
-                          }
-                        }),
-                      ),
-                    ChoiceChip(
-                      label: const Text('自定义', style: TextStyle(fontSize: 12)),
-                      selected: isCustomType,
-                      onSelected: (_) => setState(() => isCustomType = true),
-                    ),
-                  ],
-                ),
-                if (isCustomType) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  TextField(
-                    controller: customController,
-                    maxLength: 50,
-                    onChanged: (val) => setState(() {
-                      final trimmed = val.trim();
-                      if (familyRelationTypes.contains(trimmed) &&
-                          !autoDisabledBidirectionalForFamily) {
-                        isBidirectional = false;
-                        autoDisabledBidirectionalForFamily = true;
+                for (final t in defaultRelationTypes)
+                  ChoiceChip(
+                    label: Text(t, style: const TextStyle(fontSize: 12)),
+                    selected: !_isCustomType && _selectedType == t,
+                    onSelected: (_) => setState(() {
+                      _selectedType = t;
+                      _isCustomType = false;
+                      if (familyRelationTypes.contains(t)) {
+                        _isBidirectional = false;
                       }
                     }),
-                    decoration: const InputDecoration(
-                      labelText: '自定义关系名称',
-                      hintText: '如：宿敌、同门、契约者',
-                    ),
                   ),
-                ],
-                const SizedBox(height: AppSpacing.sm),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('双向关系'),
-                  subtitle: Text(
-                    isBidirectional
-                        ? '双方互为该关系'
-                        : '仅 $currentFromName 单向指向 $currentToName',
-                  ),
-                  value: isBidirectional,
-                  onChanged: (v) => setState(() => isBidirectional = v),
-                ),
-                if (isFamilyType) const FamilyBidirectionalHint(),
-                TextField(
-                  controller: noteController,
-                  maxLength: 200,
-                  decoration: const InputDecoration(
-                    labelText: '备注（可选）',
-                    hintText: '补充背景或羁绊说明',
-                  ),
+                ChoiceChip(
+                  label: const Text('自定义', style: TextStyle(fontSize: 12)),
+                  selected: _isCustomType,
+                  onSelected: (_) => setState(() => _isCustomType = true),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
+            if (_isCustomType) ...[
+              const SizedBox(height: AppSpacing.sm),
+              TextField(
+                controller: _customController,
+                maxLength: 50,
+                onChanged: (val) => setState(() {
+                  final trimmed = val.trim();
+                  if (familyRelationTypes.contains(trimmed) &&
+                      !_autoDisabledBidirectionalForFamily) {
+                    _isBidirectional = false;
+                    _autoDisabledBidirectionalForFamily = true;
+                  }
+                }),
+                decoration: const InputDecoration(
+                  labelText: '自定义关系名称',
+                  hintText: '如：宿敌、同门、契约者',
+                ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('双向关系'),
+              subtitle: Text(
+                _isBidirectional
+                    ? '双方互为该关系'
+                    : '仅 $currentFromName 单向指向 $currentToName',
+              ),
+              value: _isBidirectional,
+              onChanged: (v) => setState(() => _isBidirectional = v),
             ),
-            FilledButton(
-              onPressed: effectiveType.isEmpty
-                  ? null
-                  : () {
-                      final note = noteController.text.trim();
-                      Navigator.pop(ctx, (
-                        relationType: effectiveType,
-                        isBidirectional: isBidirectional,
-                        note: note.isEmpty ? null : note,
-                        reversed: reversed,
-                      ));
-                    },
-              child: const Text('创建'),
+            if (isFamilyType) const FamilyBidirectionalHint(),
+            TextField(
+              controller: _noteController,
+              maxLength: 200,
+              decoration: const InputDecoration(
+                labelText: '备注（可选）',
+                hintText: '补充背景或羁绊说明',
+              ),
             ),
           ],
-        );
-      },
-    ),
-  );
-
-  customController.dispose();
-  noteController.dispose();
-  return result;
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: effectiveType.isEmpty
+              ? null
+              : () {
+                  final note = _noteController.text.trim();
+                  Navigator.pop(context, (
+                    relationType: effectiveType,
+                    isBidirectional: _isBidirectional,
+                    note: note.isEmpty ? null : note,
+                    reversed: _reversed,
+                  ));
+                },
+          child: const Text('创建'),
+        ),
+      ],
+    );
+  }
 }
 
 Future<QuickCreateRelationInput?> _showFamilyQuickCreateRelationDialog({
@@ -242,192 +267,228 @@ Future<QuickCreateRelationInput?> _showFamilyQuickCreateRelationDialog({
   required String fromGender,
   required String toGender,
   required bool isSelfLoop,
-}) async {
-  final naturalOptions = PedigreeGenderRules.buildNaturalRelationOptions(
-    fromName: fromName,
-    toName: toName,
-    fromGender: fromGender,
-    toGender: toGender,
-    isSelfLoop: isSelfLoop,
-  );
-  final selectedType = naturalOptions.first.relationType;
-  bool reversed = false;
-  bool isBidirectional = false;
-  final customController = TextEditingController();
-  final noteController = TextEditingController();
-
-  final result = await showDialog<QuickCreateRelationInput>(
+}) {
+  return showDialog<QuickCreateRelationInput>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        final effectiveType = customController.text.trim().isNotEmpty
-            ? customController.text.trim()
-            : selectedType;
-        final curFrom = reversed ? toName : fromName;
-        final curTo = reversed ? fromName : toName;
-
-        return AlertDialog(
-          title: const Text('选择他们之间的关系'),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '点击下方任意一项即可立即建立关系',
-                    style: Theme.of(ctx).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  for (final opt in naturalOptions)
-                    Card(
-                      margin: const EdgeInsets.only(bottom: AppSpacing.xs),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: AppRadius.radiusMd,
-                        side: BorderSide(
-                          color: isDark
-                              ? AppColors.darkBorder
-                              : AppColors.lightBorder,
-                        ),
-                      ),
-                      child: ListTile(
-                        dense: true,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: AppRadius.radiusMd,
-                        ),
-                        title: Text(
-                          opt.title,
-                          style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          opt.subtitle,
-                          style: Theme.of(ctx).textTheme.labelSmall,
-                        ),
-                        trailing: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.brand.withValues(alpha: 0.12),
-                            borderRadius: AppRadius.radiusSm,
-                          ),
-                          child: Text(
-                            opt.badge,
-                            style: Theme.of(ctx).textTheme.labelSmall?.copyWith(
-                              color: AppColors.brand,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        onTap: () => Navigator.pop(ctx, (
-                          relationType: opt.relationType,
-                          isBidirectional: opt.isBidirectional,
-                          note: null,
-                          reversed: opt.reversed,
-                        )),
-                      ),
-                    ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Theme(
-                    data: Theme.of(
-                      ctx,
-                    ).copyWith(dividerColor: Colors.transparent),
-                    child: ExpansionTile(
-                      tilePadding: EdgeInsets.zero,
-                      initiallyExpanded: false,
-                      title: Text(
-                        '自定义称谓或添加备注',
-                        style: Theme.of(ctx).textTheme.labelLarge,
-                      ),
-                      children: [
-                        if (!isSelfLoop)
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  isBidirectional
-                                      ? '$curFrom ↔ $curTo'
-                                      : '父母：$curFrom → 子女：$curTo',
-                                  style: Theme.of(ctx).textTheme.bodySmall,
-                                ),
-                              ),
-                              TextButton.icon(
-                                onPressed: () =>
-                                    setState(() => reversed = !reversed),
-                                icon: const Icon(Icons.swap_horiz, size: 16),
-                                label: const Text('反转方向'),
-                              ),
-                            ],
-                          ),
-                        TextField(
-                          controller: customController,
-                          maxLength: 50,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: '自定义关系名称（可选）',
-                            hintText: '如：养父子、义母女、契约绑定…',
-                            isDense: true,
-                          ),
-                        ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          title: const Text('双向关系'),
-                          value: isBidirectional,
-                          onChanged: (v) => setState(() => isBidirectional = v),
-                        ),
-                        TextField(
-                          controller: noteController,
-                          maxLength: 200,
-                          decoration: const InputDecoration(
-                            labelText: '备注（可选）',
-                            hintText: '补充背景或羁绊说明',
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed: effectiveType.isEmpty
-                                ? null
-                                : () {
-                                    final note = noteController.text.trim();
-                                    Navigator.pop(ctx, (
-                                      relationType: effectiveType,
-                                      isBidirectional: isBidirectional,
-                                      note: note.isEmpty ? null : note,
-                                      reversed: reversed,
-                                    ));
-                                  },
-                            child: const Text('创建自定义关系'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
-            ),
-          ],
-        );
-      },
+    builder: (_) => _FamilyQuickCreateRelationDialog(
+      fromName: fromName,
+      toName: toName,
+      fromGender: fromGender,
+      toGender: toGender,
+      isSelfLoop: isSelfLoop,
     ),
   );
+}
 
-  customController.dispose();
-  noteController.dispose();
-  return result;
+class _FamilyQuickCreateRelationDialog extends StatefulWidget {
+  final String fromName;
+  final String toName;
+  final String fromGender;
+  final String toGender;
+  final bool isSelfLoop;
+
+  const _FamilyQuickCreateRelationDialog({
+    required this.fromName,
+    required this.toName,
+    required this.fromGender,
+    required this.toGender,
+    required this.isSelfLoop,
+  });
+
+  @override
+  State<_FamilyQuickCreateRelationDialog> createState() =>
+      _FamilyQuickCreateRelationDialogState();
+}
+
+class _FamilyQuickCreateRelationDialogState
+    extends State<_FamilyQuickCreateRelationDialog> {
+  late final List<PedigreeRelationOption> _naturalOptions;
+  bool _reversed = false;
+  bool _isBidirectional = false;
+  final _customController = TextEditingController();
+  final _noteController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _naturalOptions = PedigreeGenderRules.buildNaturalRelationOptions(
+      fromName: widget.fromName,
+      toName: widget.toName,
+      fromGender: widget.fromGender,
+      toGender: widget.toGender,
+      isSelfLoop: widget.isSelfLoop,
+    );
+  }
+
+  @override
+  void dispose() {
+    _customController.dispose();
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final customType = _customController.text.trim();
+    final curFrom = _reversed ? widget.toName : widget.fromName;
+    final curTo = _reversed ? widget.fromName : widget.toName;
+
+    return AlertDialog(
+      title: const Text('选择他们之间的关系'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '点击下方任意一项即可立即建立关系',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              for (final opt in _naturalOptions)
+                Card(
+                  margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadius.radiusMd,
+                    side: BorderSide(
+                      color: isDark
+                          ? AppColors.darkBorder
+                          : AppColors.lightBorder,
+                    ),
+                  ),
+                  child: ListTile(
+                    dense: true,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: AppRadius.radiusMd,
+                    ),
+                    title: Text(
+                      opt.title,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      opt.subtitle,
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                    trailing: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.brand.withValues(alpha: 0.12),
+                        borderRadius: AppRadius.radiusSm,
+                      ),
+                      child: Text(
+                        opt.badge,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: AppColors.brand,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    onTap: () => Navigator.pop(context, (
+                      relationType: opt.relationType,
+                      isBidirectional: opt.isBidirectional,
+                      note: null,
+                      reversed: opt.reversed,
+                    )),
+                  ),
+                ),
+              const SizedBox(height: AppSpacing.xs),
+              Theme(
+                data: Theme.of(
+                  context,
+                ).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  initiallyExpanded: false,
+                  title: Text(
+                    '自定义称谓或添加备注',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                  children: [
+                    if (!widget.isSelfLoop)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _isBidirectional
+                                  ? '$curFrom ↔ $curTo'
+                                  : '父母：$curFrom → 子女：$curTo',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () =>
+                                setState(() => _reversed = !_reversed),
+                            icon: const Icon(Icons.swap_horiz, size: 16),
+                            label: const Text('反转方向'),
+                          ),
+                        ],
+                      ),
+                    TextField(
+                      controller: _customController,
+                      maxLength: 50,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: '自定义关系名称（可选）',
+                        hintText: '如：养父子、义母女、契约绑定…',
+                        isDense: true,
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('双向关系'),
+                      value: _isBidirectional,
+                      onChanged: (v) => setState(() => _isBidirectional = v),
+                    ),
+                    TextField(
+                      controller: _noteController,
+                      maxLength: 200,
+                      decoration: const InputDecoration(
+                        labelText: '备注（可选）',
+                        hintText: '补充背景或羁绊说明',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: customType.isEmpty
+                            ? null
+                            : () {
+                                final note = _noteController.text.trim();
+                                Navigator.pop(context, (
+                                  relationType: customType,
+                                  isBidirectional: _isBidirectional,
+                                  note: note.isEmpty ? null : note,
+                                  reversed: _reversed,
+                                ));
+                              },
+                        child: const Text('创建自定义关系'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+      ],
+    );
+  }
 }

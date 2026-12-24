@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/world_lock_guard.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/revision_provider.dart';
 import '../../../providers/timeline_provider.dart';
@@ -63,7 +64,8 @@ class _TimelineEventEditDialogState
     final year = _yearController.text.trim();
     final title = _titleController.text.trim();
     final desc = _descController.text.trim();
-    final sort = double.tryParse(_sortController.text.trim()) ?? 0.0;
+    final rawSort = double.tryParse(_sortController.text.trim());
+    final sort = (rawSort != null && rawSort.isFinite) ? rawSort : 0.0;
 
     try {
       final actions = ref.read(timelineActionsProvider);
@@ -111,9 +113,10 @@ class _TimelineEventEditDialogState
       }
     } catch (e) {
       if (mounted) {
+        final msg = e is WorldLockedException ? e.toString() : '保存事件失败: $e';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('保存事件失败: $e'),
+            content: Text(msg),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -181,6 +184,7 @@ class _TimelineEventEditDialogState
                       flex: 3,
                       child: DropdownButtonFormField<String>(
                         initialValue: _category,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: '事件分类',
                           border: OutlineInputBorder(),
@@ -196,7 +200,12 @@ class _TimelineEventEditDialogState
                               children: [
                                 Icon(c.icon, size: 16, color: c.color),
                                 const SizedBox(width: 8),
-                                Text(c.label),
+                                Flexible(
+                                  child: Text(
+                                    c.label,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                               ],
                             ),
                           );
@@ -213,6 +222,7 @@ class _TimelineEventEditDialogState
                       flex: 2,
                       child: DropdownButtonFormField<int>(
                         initialValue: _importance,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: '重要度',
                           border: OutlineInputBorder(),
@@ -222,9 +232,27 @@ class _TimelineEventEditDialogState
                           ),
                         ),
                         items: const [
-                          DropdownMenuItem(value: 1, child: Text('常规轶事 (★)')),
-                          DropdownMenuItem(value: 2, child: Text('关键转折 (★★)')),
-                          DropdownMenuItem(value: 3, child: Text('史诗浩劫 (★★★)')),
+                          DropdownMenuItem(
+                            value: 1,
+                            child: Text(
+                              '常规轶事 (★)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 2,
+                            child: Text(
+                              '关键转折 (★★)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 3,
+                            child: Text(
+                              '史诗浩劫 (★★★)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ],
                         onChanged: (val) {
                           if (val != null) {
@@ -250,6 +278,15 @@ class _TimelineEventEditDialogState
                     prefixIcon: Icon(Icons.sort_rounded, size: 20),
                     border: OutlineInputBorder(),
                   ),
+                  validator: (v) {
+                    final text = v?.trim() ?? '';
+                    if (text.isEmpty) return null;
+                    final parsed = double.tryParse(text);
+                    if (parsed == null || !parsed.isFinite) {
+                      return '请输入有效的有限数值';
+                    }
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 12),
 

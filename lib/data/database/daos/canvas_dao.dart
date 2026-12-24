@@ -67,65 +67,103 @@ class CanvasDao extends DatabaseAccessor<AppDatabase> with _$CanvasDaoMixin {
         .getSingleOrNull();
   }
 
+  Future<void> _migrateLegacyLayoutsToCanvas(
+    int worldId,
+    int targetCanvasId,
+  ) async {
+    final legacyRows =
+        await (select(graphLayouts)
+              ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull())
+              ..orderBy([(t) => OrderingTerm.desc(t.id)]))
+            .get();
+    if (legacyRows.isEmpty) return;
+
+    final existingTargetRows =
+        await (select(graphLayouts)..where(
+              (t) =>
+                  t.worldId.equals(worldId) & t.canvasId.equals(targetCanvasId),
+            ))
+            .get();
+    final existingCharIds = existingTargetRows
+        .map((r) => r.characterId)
+        .toSet();
+
+    final idsToDelete = <int>[];
+    final seenLegacyCharIds = <int>{};
+    for (final row in legacyRows) {
+      if (existingCharIds.contains(row.characterId) ||
+          !seenLegacyCharIds.add(row.characterId)) {
+        idsToDelete.add(row.id);
+      }
+    }
+
+    for (var i = 0; i < idsToDelete.length; i += 450) {
+      final chunk = idsToDelete.sublist(
+        i,
+        i + 450 > idsToDelete.length ? idsToDelete.length : i + 450,
+      );
+      await (delete(graphLayouts)..where((t) => t.id.isIn(chunk))).go();
+    }
+
+    await (update(graphLayouts)
+          ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
+        .write(GraphLayoutsCompanion(canvasId: Value(targetCanvasId)));
+  }
+
   /// Ensures a default canvas exists for the world & [canvasType].
   /// Only links unassigned legacy layouts (`canvasId == null`) when
   /// [canvasType] is `'relation'`.
   Future<GraphCanvas> ensureDefaultCanvas(
     int worldId, {
     String canvasType = 'relation',
-  }) async {
-    final existingDefault = await getDefaultCanvas(
-      worldId,
-      canvasType: canvasType,
-    );
-    if (existingDefault != null) {
-      if (canvasType == 'relation') {
-        await (update(graphLayouts)
-              ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
-            .write(GraphLayoutsCompanion(canvasId: Value(existingDefault.id)));
-      }
-      return existingDefault;
-    }
-
-    final allCanvases = await getCanvasesByWorld(
-      worldId,
-      canvasType: canvasType,
-    );
-    if (allCanvases.isNotEmpty) {
-      final first = allCanvases.first;
-      await (update(graphCanvases)..where((t) => t.id.equals(first.id))).write(
-        const GraphCanvasesCompanion(isDefault: Value(true)),
+  }) {
+    return db.transaction(() async {
+      final existingDefault = await getDefaultCanvas(
+        worldId,
+        canvasType: canvasType,
       );
-      if (canvasType == 'relation') {
-        await (update(graphLayouts)
-              ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
-            .write(GraphLayoutsCompanion(canvasId: Value(first.id)));
+      if (existingDefault != null) {
+        if (canvasType == 'relation') {
+          await _migrateLegacyLayoutsToCanvas(worldId, existingDefault.id);
+        }
+        return existingDefault;
       }
-      return (await getCanvasById(first.id))!;
-    }
 
-    // Create a new default canvas for the requested type.
-    final now = DateTime.now();
-    final isFamily = canvasType == 'family';
-    final newId = await into(graphCanvases).insert(
-      GraphCanvasesCompanion(
-        worldId: Value(worldId),
-        name: Value(isFamily ? '主家谱' : '主画布'),
-        canvasType: Value(canvasType),
-        description: Value(isFamily ? '默认家族谱系画布' : '默认全局关系网络画布'),
-        isDefault: const Value(true),
-        createdAt: Value(now),
-        updatedAt: Value(now),
-      ),
-    );
+      final allCanvases = await getCanvasesByWorld(
+        worldId,
+        canvasType: canvasType,
+      );
+      if (allCanvases.isNotEmpty) {
+        final first = allCanvases.first;
+        await (update(graphCanvases)..where((t) => t.id.equals(first.id)))
+            .write(const GraphCanvasesCompanion(isDefault: Value(true)));
+        if (canvasType == 'relation') {
+          await _migrateLegacyLayoutsToCanvas(worldId, first.id);
+        }
+        return (await getCanvasById(first.id))!;
+      }
 
-    if (canvasType == 'relation') {
-      await (update(graphLayouts)
-            ..where((t) => t.worldId.equals(worldId) & t.canvasId.isNull()))
-          .write(GraphLayoutsCompanion(canvasId: Value(newId)));
-    }
+      // Create a new default canvas for the requested type.
+      final now = DateTime.now();
+      final isFamily = canvasType == 'family';
+      final newId = await into(graphCanvases).insert(
+        GraphCanvasesCompanion(
+          worldId: Value(worldId),
+          name: Value(isFamily ? '主家谱' : '主画布'),
+          canvasType: Value(canvasType),
+          description: Value(isFamily ? '默认家族谱系画布' : '默认全局关系网络画布'),
+          isDefault: const Value(true),
+          createdAt: Value(now),
+          updatedAt: Value(now),
+        ),
+      );
 
-    return (await getCanvasById(newId))!;
+      if (canvasType == 'relation') {
+        await _migrateLegacyLayoutsToCanvas(worldId, newId);
+      }
+
+      return (await getCanvasById(newId))!;
+    });
   }
 
   Future<int> createCanvas(GraphCanvasesCompanion entry) async {
@@ -181,45 +219,44 @@ class CanvasDao extends DatabaseAccessor<AppDatabase> with _$CanvasDaoMixin {
   }
 
   /// Duplicates a canvas: copies canvas settings and all character layout positions.
-  Future<GraphCanvas> duplicateCanvas(
-    int sourceCanvasId,
-    String newName,
-  ) async {
-    final source = await getCanvasById(sourceCanvasId);
-    if (source == null) throw ArgumentError('Source canvas not found.');
+  Future<GraphCanvas> duplicateCanvas(int sourceCanvasId, String newName) {
+    return db.transaction(() async {
+      final source = await getCanvasById(sourceCanvasId);
+      if (source == null) throw ArgumentError('Source canvas not found.');
 
-    final now = DateTime.now();
-    final newCanvasId = await into(graphCanvases).insert(
-      GraphCanvasesCompanion(
-        worldId: Value(source.worldId),
-        name: Value(newName),
-        canvasType: Value(source.canvasType),
-        description: Value(source.description),
-        isDefault: const Value(false),
-        viewportX: Value(source.viewportX),
-        viewportY: Value(source.viewportY),
-        zoomScale: Value(source.zoomScale),
-        filterConfig: Value(source.filterConfig),
-        createdAt: Value(now),
-        updatedAt: Value(now),
-      ),
-    );
-
-    // Copy all node positions from source canvas
-    final sourceLayouts = await getLayoutsByCanvas(sourceCanvasId);
-    for (final l in sourceLayouts) {
-      await into(graphLayouts).insert(
-        GraphLayoutsCompanion(
+      final now = DateTime.now();
+      final newCanvasId = await into(graphCanvases).insert(
+        GraphCanvasesCompanion(
           worldId: Value(source.worldId),
-          canvasId: Value(newCanvasId),
-          characterId: Value(l.characterId),
-          x: Value(l.x),
-          y: Value(l.y),
+          name: Value(newName),
+          canvasType: Value(source.canvasType),
+          description: Value(source.description),
+          isDefault: const Value(false),
+          viewportX: Value(source.viewportX),
+          viewportY: Value(source.viewportY),
+          zoomScale: Value(source.zoomScale),
+          filterConfig: Value(source.filterConfig),
+          createdAt: Value(now),
+          updatedAt: Value(now),
         ),
       );
-    }
 
-    return (await getCanvasById(newCanvasId))!;
+      // Copy all node positions from source canvas
+      final sourceLayouts = await getLayoutsByCanvas(sourceCanvasId);
+      for (final l in sourceLayouts) {
+        await into(graphLayouts).insert(
+          GraphLayoutsCompanion(
+            worldId: Value(source.worldId),
+            canvasId: Value(newCanvasId),
+            characterId: Value(l.characterId),
+            x: Value(l.x),
+            y: Value(l.y),
+          ),
+        );
+      }
+
+      return (await getCanvasById(newCanvasId))!;
+    });
   }
 
   /// Deletes a canvas and all its layout coordinates.

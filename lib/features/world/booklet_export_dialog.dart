@@ -124,12 +124,20 @@ class _BookletExportDialogState extends ConsumerState<BookletExportDialog> {
                         ButtonSegment(
                           value: BookletFormat.html,
                           icon: Icon(Icons.html),
-                          label: Text('HTML 出版设定集 (打印/PDF 就绪)'),
+                          label: Text(
+                            'HTML 设定集',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         ButtonSegment(
                           value: BookletFormat.markdownZip,
                           icon: Icon(Icons.folder_zip),
-                          label: Text('Markdown 文档树 (.zip 归档)'),
+                          label: Text(
+                            'Markdown (.zip)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ],
                       selected: {_format},
@@ -288,11 +296,15 @@ class _BookletExportDialogState extends ConsumerState<BookletExportDialog> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  '收录角色选择 (${_selectedCharacterIds?.length ?? chars.length}/${chars.length})',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
+                                Expanded(
+                                  child: Text(
+                                    '收录角色选择 (${_selectedCharacterIds?.length ?? chars.length}/${chars.length})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
                                 TextButton(
@@ -389,6 +401,14 @@ class _BookletExportDialogState extends ConsumerState<BookletExportDialog> {
     );
   }
 
+  String _sanitizeFileName(String raw) {
+    final cleaned = raw
+        .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+        .replaceAll(RegExp(r'\s+'), '_')
+        .replaceAll(RegExp(r'^\.+|\.+$'), '');
+    return cleaned.isEmpty ? 'world_booklet' : cleaned;
+  }
+
   Future<void> _handleExport() async {
     final defaultExt = _format == BookletFormat.html ? 'html' : 'zip';
     final nowStr = DateTime.now()
@@ -398,16 +418,27 @@ class _BookletExportDialogState extends ConsumerState<BookletExportDialog> {
         .first
         .replaceAll(':', '-')
         .replaceAll(' ', '_');
-    final defaultFileName = '${widget.world.name}_设定集_$nowStr.$defaultExt';
+    final safeWorldName = _sanitizeFileName(widget.world.name);
+    final defaultFileName = '${safeWorldName}_设定集_$nowStr.$defaultExt';
 
-    final savePath = await FilePicker.platform.saveFile(
-      dialogTitle: '保存设定集',
-      fileName: defaultFileName,
-      type: FileType.custom,
-      allowedExtensions: [defaultExt],
-    );
+    String? savePath;
+    try {
+      savePath = await FilePicker.platform.saveFile(
+        dialogTitle: '保存设定集',
+        fileName: defaultFileName,
+        type: FileType.custom,
+        allowedExtensions: [defaultExt],
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('打开保存对话框失败：$e')));
+      }
+      return;
+    }
 
-    if (savePath == null) return;
+    if (savePath == null || !mounted) return;
 
     setState(() => _isExporting = true);
 

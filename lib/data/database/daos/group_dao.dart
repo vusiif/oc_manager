@@ -110,8 +110,15 @@ class GroupDao extends DatabaseAccessor<AppDatabase> with _$GroupDaoMixin {
     final allCharacters = await (select(
       characters,
     )..where((c) => c.worldId.equals(worldId))).get();
-    final groupedRows = await (select(characterGroups)).get();
-    final groupedIds = groupedRows.map((r) => r.characterId).toSet();
+    if (allCharacters.isEmpty) return [];
+
+    final groupedQuery = select(characterGroups).join([
+      innerJoin(groups, groups.id.equalsExp(characterGroups.groupId)),
+    ])..where(groups.worldId.equals(worldId));
+    final groupedRows = await groupedQuery.get();
+    final groupedIds = groupedRows
+        .map((row) => row.readTable(characterGroups).characterId)
+        .toSet();
     return allCharacters
         .where((c) => !groupedIds.contains(c.id))
         .map((c) => c.id)
@@ -119,15 +126,22 @@ class GroupDao extends DatabaseAccessor<AppDatabase> with _$GroupDaoMixin {
   }
 
   // 删除世界观下的所有分组
-  Future<void> deleteGroupsByWorld(int worldId) async {
-    final worldGroupIds = await (select(
-      groups,
-    )..where((g) => g.worldId.equals(worldId))).get();
-    for (final group in worldGroupIds) {
-      await (delete(
-        characterGroups,
-      )..where((cg) => cg.groupId.equals(group.id))).go();
-    }
-    await (delete(groups)..where((g) => g.worldId.equals(worldId))).go();
+  Future<void> deleteGroupsByWorld(int worldId) {
+    return transaction(() async {
+      final worldGroups = await (select(
+        groups,
+      )..where((g) => g.worldId.equals(worldId))).get();
+      final groupIds = worldGroups.map((g) => g.id).toList();
+      for (var i = 0; i < groupIds.length; i += 450) {
+        final chunk = groupIds.sublist(
+          i,
+          i + 450 > groupIds.length ? groupIds.length : i + 450,
+        );
+        await (delete(
+          characterGroups,
+        )..where((cg) => cg.groupId.isIn(chunk))).go();
+      }
+      await (delete(groups)..where((g) => g.worldId.equals(worldId))).go();
+    });
   }
 }

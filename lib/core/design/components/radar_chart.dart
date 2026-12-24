@@ -166,18 +166,31 @@ class RadarChart extends StatelessWidget {
       );
     }
 
-    final chartWidget = CustomPaint(
-      size: size != null ? Size(size!, size!) : Size.infinite,
-      painter: _RadarChartPainter(
-        items: items,
-        ringCount: ringCount,
-        fillColor: fill,
-        strokeColor: primary,
-        gridColor: grid,
-        showLabels: showLabels,
-        showValues: showValues,
-        textColor: theme.colorScheme.onSurface,
-        secondaryTextColor: theme.colorScheme.onSurfaceVariant,
+    final semanticsSummary = items
+        .map((e) {
+          final v = e.value.truncateToDouble() == e.value
+              ? e.value.toInt().toString()
+              : e.value.toStringAsFixed(1);
+          return '${e.label} $v';
+        })
+        .join('，');
+
+    final chartWidget = Semantics(
+      label: '属性雷达图：$semanticsSummary',
+      image: true,
+      child: CustomPaint(
+        size: size != null ? Size(size!, size!) : Size.infinite,
+        painter: _RadarChartPainter(
+          items: items,
+          ringCount: ringCount,
+          fillColor: fill,
+          strokeColor: primary,
+          gridColor: grid,
+          showLabels: showLabels,
+          showValues: showValues,
+          textColor: theme.colorScheme.onSurface,
+          secondaryTextColor: theme.colorScheme.onSurfaceVariant,
+        ),
       ),
     );
 
@@ -387,6 +400,7 @@ class _RadarChartPainter extends CustomPainter {
         }
 
         tp.paint(canvas, Offset(lx + offsetX, ly + offsetY));
+        tp.dispose();
       }
     }
   }
@@ -399,7 +413,9 @@ class _RadarChartPainter extends CustomPainter {
         oldDelegate.strokeColor != strokeColor ||
         oldDelegate.gridColor != gridColor ||
         oldDelegate.showLabels != showLabels ||
-        oldDelegate.showValues != showValues) {
+        oldDelegate.showValues != showValues ||
+        oldDelegate.textColor != textColor ||
+        oldDelegate.secondaryTextColor != secondaryTextColor) {
       return true;
     }
     for (var i = 0; i < items.length; i++) {

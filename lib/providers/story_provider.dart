@@ -91,6 +91,45 @@ class StoryActions {
     }
   }
 
+  Future<void> _validateSceneReferences({
+    required int chapterId,
+    int? povCharacterId,
+    int? locationId,
+    required List<int> characterIds,
+  }) async {
+    final chapter = await _dao.getChapterById(chapterId);
+    if (chapter == null) {
+      throw ArgumentError('Chapter $chapterId does not exist.');
+    }
+    final work = await _dao.getWorkById(chapter.workId);
+    if (work == null) {
+      throw ArgumentError('Work ${chapter.workId} does not exist.');
+    }
+    final worldId = work.worldId;
+
+    final allCharIds = <int>{?povCharacterId, ...characterIds};
+    if (allCharIds.isNotEmpty) {
+      final chars = await _ref
+          .read(characterDaoProvider)
+          .getCharactersByIds(allCharIds.toList());
+      if (chars.length != allCharIds.length ||
+          chars.any((c) => c.worldId != worldId)) {
+        throw ArgumentError(
+          'Scene POV character and cast characters must exist and belong to world $worldId.',
+        );
+      }
+    }
+
+    if (locationId != null) {
+      final loc = await _ref.read(loreDaoProvider).getEntityById(locationId);
+      if (loc == null || loc.worldId != worldId) {
+        throw ArgumentError(
+          'Scene location $locationId must exist and belong to world $worldId.',
+        );
+      }
+    }
+  }
+
   // --- 作品 (Work) ---
 
   Future<int> createWork({
@@ -126,7 +165,13 @@ class StoryActions {
     String? coverImagePath,
   }) async {
     await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
-    await _assertWorkUnlocked(id);
+    final existing = await _dao.getWorkById(id);
+    if (existing != null && existing.worldId != worldId) {
+      await WorldLockGuard.assertUnlocked(
+        _ref.read(databaseProvider),
+        existing.worldId,
+      );
+    }
     await _dao.updateWork(
       StoryWorksCompanion(
         id: drift.Value(id),
@@ -136,6 +181,12 @@ class StoryActions {
         summary: drift.Value(summary),
         status: drift.Value(status),
         coverImagePath: drift.Value(coverImagePath),
+        sortOrder: existing != null
+            ? drift.Value(existing.sortOrder)
+            : const drift.Value.absent(),
+        createdAt: existing != null
+            ? drift.Value(existing.createdAt)
+            : const drift.Value.absent(),
         updatedAt: drift.Value(DateTime.now()),
       ),
     );
@@ -149,6 +200,11 @@ class StoryActions {
     await _dao.deleteWork(id);
     _ref.invalidate(worksByWorldProvider(worldId));
     _ref.invalidate(workStatsProvider(id));
+    _ref.invalidate(chaptersByWorkProvider(id));
+    _ref.invalidate(scenesByChapterProvider);
+    _ref.invalidate(sceneDetailsByChapterProvider);
+    _ref.invalidate(workCastStatsProvider(id));
+    _ref.invalidate(characterAppearanceSummaryProvider);
   }
 
   // --- 章节 (Chapter) ---
@@ -190,7 +246,10 @@ class StoryActions {
     int wordCount = 0,
   }) async {
     await _assertWorkUnlocked(workId);
-    await _assertChapterUnlocked(id);
+    final existing = await _dao.getChapterById(id);
+    if (existing != null && existing.workId != workId) {
+      await _assertWorkUnlocked(existing.workId);
+    }
     await _dao.updateChapter(
       StoryChaptersCompanion(
         id: drift.Value(id),
@@ -201,6 +260,9 @@ class StoryActions {
         status: drift.Value(status),
         sortOrder: drift.Value(sortOrder),
         wordCount: drift.Value(wordCount),
+        createdAt: existing != null
+            ? drift.Value(existing.createdAt)
+            : const drift.Value.absent(),
         updatedAt: drift.Value(DateTime.now()),
       ),
     );
@@ -214,6 +276,10 @@ class StoryActions {
     await _dao.deleteChapter(id);
     _ref.invalidate(chaptersByWorkProvider(workId));
     _ref.invalidate(workStatsProvider(workId));
+    _ref.invalidate(scenesByChapterProvider(id));
+    _ref.invalidate(sceneDetailsByChapterProvider(id));
+    _ref.invalidate(workCastStatsProvider(workId));
+    _ref.invalidate(characterAppearanceSummaryProvider);
   }
 
   // --- 场景 (Scene) ---
@@ -232,6 +298,12 @@ class StoryActions {
     int sortOrder = 0,
   }) async {
     await _assertChapterUnlocked(chapterId);
+    await _validateSceneReferences(
+      chapterId: chapterId,
+      povCharacterId: povCharacterId,
+      locationId: locationId,
+      characterIds: characterIds,
+    );
     final id = await _dao.createScene(
       StoryScenesCompanion.insert(
         chapterId: chapterId,
@@ -273,6 +345,12 @@ class StoryActions {
     if (existing != null && existing.chapterId != chapterId) {
       await _assertChapterUnlocked(existing.chapterId);
     }
+    await _validateSceneReferences(
+      chapterId: chapterId,
+      povCharacterId: povCharacterId,
+      locationId: locationId,
+      characterIds: characterIds,
+    );
     await _dao.updateScene(
       StoryScenesCompanion(
         id: drift.Value(id),
@@ -287,6 +365,9 @@ class StoryActions {
         mood: drift.Value(mood),
         characterIds: drift.Value(jsonEncode(characterIds)),
         sortOrder: drift.Value(sortOrder),
+        createdAt: existing != null
+            ? drift.Value(existing.createdAt)
+            : const drift.Value.absent(),
         updatedAt: drift.Value(DateTime.now()),
       ),
     );

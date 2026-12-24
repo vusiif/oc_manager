@@ -249,13 +249,16 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
                     final crossAxisCount = (constraints.maxWidth / 320)
                         .floor()
                         .clamp(1, 4);
+                    final textScale = MediaQuery.textScalerOf(
+                      context,
+                    ).scale(1.0).clamp(1.0, 2.0);
                     return GridView.builder(
                       padding: const EdgeInsets.all(16),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: crossAxisCount,
                         crossAxisSpacing: 16,
                         mainAxisSpacing: 16,
-                        mainAxisExtent: 210,
+                        mainAxisExtent: 90.0 + 120.0 * textScale,
                       ),
                       itemCount: filteredEntities.length,
                       itemBuilder: (context, index) {
@@ -266,6 +269,9 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
                             onTap: () => LoreEntityDetailDialog.show(
                               context,
                               entity: entity,
+                              onCharacterTap: (c) => context.push(
+                                '/world/${entity.worldId}/character/${c.id}',
+                              ),
                             ),
                           ),
                         );

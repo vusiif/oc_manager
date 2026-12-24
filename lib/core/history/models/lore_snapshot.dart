@@ -41,15 +41,30 @@ class LoreSnapshot {
     bool isMilestone = false,
     String? note,
   }) {
-    // 解析 tags
+    // 解析 tags：同时支持 JSON 数组与逗号/中文逗号/顿号/换行分隔的字符串
     List<String> parsedTags = [];
-    if (entity.tags.trim().isNotEmpty) {
-      try {
-        final dynamic decoded = jsonDecode(entity.tags);
-        if (decoded is List) {
-          parsedTags = decoded.map((e) => e.toString()).toList();
-        }
-      } catch (_) {}
+    final rawTags = entity.tags.trim();
+    if (rawTags.isNotEmpty) {
+      bool parsedAsJsonList = false;
+      if (rawTags.startsWith('[')) {
+        try {
+          final dynamic decoded = jsonDecode(rawTags);
+          if (decoded is List) {
+            parsedTags = decoded
+                .map((e) => e?.toString().trim() ?? '')
+                .where((e) => e.isNotEmpty)
+                .toList();
+            parsedAsJsonList = true;
+          }
+        } catch (_) {}
+      }
+      if (!parsedAsJsonList) {
+        parsedTags = rawTags
+            .split(RegExp(r'[,，、\r\n]+'))
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+      }
     }
 
     // 解析 customFields
@@ -58,9 +73,11 @@ class LoreSnapshot {
       try {
         final dynamic decoded = jsonDecode(entity.customFields);
         if (decoded is Map) {
-          parsedFields = decoded.map(
-            (k, v) => MapEntry(k.toString(), v.toString()),
-          );
+          parsedFields = {
+            for (final entry in decoded.entries)
+              if (entry.key != null)
+                entry.key.toString(): entry.value?.toString() ?? '',
+          };
         }
       } catch (_) {}
     }
@@ -113,34 +130,75 @@ class LoreSnapshot {
     final clean = rawContent.trim();
     if (clean.startsWith('{') && clean.contains('"_snapshot_type"')) {
       try {
-        final Map<String, dynamic> map = jsonDecode(clean);
-        return LoreSnapshot(
-          schemaVersion: map['schemaVersion'] as int? ?? 1,
-          source: map['source'] as String? ?? 'auto',
-          isMilestone: map['isMilestone'] as bool? ?? false,
-          note: map['note'] as String?,
-          name: map['name'] as String? ?? defaultName,
-          entityType: map['entityType'] as String? ?? defaultType,
-          summary: map['summary'] as String? ?? '',
-          content: map['content'] as String? ?? '',
-          coverImagePath: map['coverImagePath'] as String?,
-          parentId: map['parentId'] as int?,
-          customFields:
-              (map['customFields'] as Map<String, dynamic>?)?.map(
-                (k, v) => MapEntry(k, v.toString()),
-              ) ??
-              const {},
-          tags:
-              (map['tags'] as List<dynamic>?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              const [],
-          timestamp: map['timestamp'] != null
-              ? DateTime.tryParse(map['timestamp']) ??
-                    defaultTimestamp ??
-                    DateTime.now()
-              : defaultTimestamp ?? DateTime.now(),
-        );
+        final decoded = jsonDecode(clean);
+        if (decoded is Map<String, dynamic>) {
+          final rawSchemaVersion = decoded['schemaVersion'];
+          final schemaVersion = rawSchemaVersion is int
+              ? rawSchemaVersion
+              : (rawSchemaVersion is num
+                    ? rawSchemaVersion.toInt()
+                    : (rawSchemaVersion is String
+                          ? int.tryParse(rawSchemaVersion) ?? 1
+                          : 1));
+          final rawSource = decoded['source'];
+          final rawIsMilestone = decoded['isMilestone'];
+          final rawNote = decoded['note'];
+          final rawName = decoded['name'];
+          final rawEntityType = decoded['entityType'];
+          final rawSummary = decoded['summary'];
+          final rawContentVal = decoded['content'];
+          final rawCover = decoded['coverImagePath'];
+          final rawParentId = decoded['parentId'];
+          final parentId = rawParentId is int
+              ? rawParentId
+              : (rawParentId is num
+                    ? rawParentId.toInt()
+                    : (rawParentId is String
+                          ? int.tryParse(rawParentId)
+                          : null));
+          final rawCustomFields = decoded['customFields'];
+          final rawTags = decoded['tags'];
+          final rawTimestamp = decoded['timestamp'];
+
+          final customFields = <String, String>{};
+          if (rawCustomFields is Map) {
+            for (final entry in rawCustomFields.entries) {
+              if (entry.key != null) {
+                customFields[entry.key.toString()] =
+                    entry.value?.toString() ?? '';
+              }
+            }
+          }
+
+          final tags = <String>[];
+          if (rawTags is List) {
+            for (final item in rawTags) {
+              if (item != null) {
+                tags.add(item.toString());
+              }
+            }
+          }
+
+          return LoreSnapshot(
+            schemaVersion: schemaVersion,
+            source: rawSource is String ? rawSource : 'auto',
+            isMilestone: rawIsMilestone is bool ? rawIsMilestone : false,
+            note: rawNote is String ? rawNote : null,
+            name: rawName is String ? rawName : defaultName,
+            entityType: rawEntityType is String ? rawEntityType : defaultType,
+            summary: rawSummary is String ? rawSummary : '',
+            content: rawContentVal is String ? rawContentVal : '',
+            coverImagePath: rawCover is String ? rawCover : null,
+            parentId: parentId,
+            customFields: customFields,
+            tags: tags,
+            timestamp: rawTimestamp is String
+                ? (DateTime.tryParse(rawTimestamp) ??
+                      defaultTimestamp ??
+                      DateTime.now())
+                : (defaultTimestamp ?? DateTime.now()),
+          );
+        }
       } catch (_) {
         // Fallback to legacy plain text
       }

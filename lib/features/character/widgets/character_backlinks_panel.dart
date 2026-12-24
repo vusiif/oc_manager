@@ -59,15 +59,19 @@ class _CharacterBacklinksPanelState extends State<CharacterBacklinksPanel> {
                     color: theme.colorScheme.primary,
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    '反向引用 (Backlinks) · 被 ${backlinks.length} 位角色提及',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.primary,
+                  Expanded(
+                    child: Text(
+                      '反向引用 (Backlinks) · 被 ${backlinks.length} 位角色提及',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.primary,
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 4),
                   Icon(
                     _isBacklinksExpanded
                         ? Icons.keyboard_arrow_up_rounded
@@ -130,14 +134,18 @@ class _CharacterBacklinksPanelState extends State<CharacterBacklinksPanel> {
                             children: [
                               Row(
                                 children: [
-                                  Text(
-                                    other.name,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.bold,
+                                  Expanded(
+                                    child: Text(
+                                      other.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
-                                  const Spacer(),
+                                  const SizedBox(width: 8),
                                   Text(
                                     '查看档案 ›',
                                     style: TextStyle(

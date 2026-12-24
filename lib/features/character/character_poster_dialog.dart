@@ -46,6 +46,14 @@ class _CharacterPosterDialogState extends ConsumerState<CharacterPosterDialog> {
 
   // 用户指定展示的立绘路径（默认主头像）
   String? _selectedImagePath;
+  final Map<String, Future<File?>> _galleryImageFutures = {};
+
+  Future<File?> _resolveGalleryImage(String path) {
+    return _galleryImageFutures.putIfAbsent(
+      path,
+      () => ImageStorageService.instance.resolveImageFile(path),
+    );
+  }
 
   @override
   void initState() {
@@ -78,13 +86,22 @@ class _CharacterPosterDialogState extends ConsumerState<CharacterPosterDialog> {
       }
 
       final image = await boundary.toImage(pixelRatio: _exportScale);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        throw Exception('PNG 编码转换失败');
+      final List<int> pngBytes;
+      try {
+        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (byteData == null) {
+          throw Exception('PNG 编码转换失败');
+        }
+        pngBytes = byteData.buffer.asUint8List();
+      } finally {
+        image.dispose();
       }
-      final pngBytes = byteData.buffer.asUint8List();
 
-      final defaultFileName = '${widget.character.name}_人设卡.png';
+      final safeName = widget.character.name
+          .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+          .trim();
+      final defaultFileName =
+          '${safeName.isEmpty ? 'character' : safeName}_人设卡.png';
       final savePath = await FilePicker.platform.saveFile(
         dialogTitle: '保存人设卡海报',
         fileName: defaultFileName,
@@ -284,9 +301,7 @@ class _CharacterPosterDialogState extends ConsumerState<CharacterPosterDialog> {
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: FutureBuilder<File?>(
-                      future: ImageStorageService.instance.resolveImageFile(
-                        g.imagePath,
-                      ),
+                      future: _resolveGalleryImage(g.imagePath),
                       builder: (context, snapshot) {
                         final file = snapshot.data;
                         if (file != null && file.existsSync()) {

@@ -75,6 +75,12 @@ class EventRevisionDiffEngine {
       '${base.importance} 星',
       '${current.importance} 星',
     );
+    compareField(
+      'characterId',
+      '关联角色ID',
+      base.characterId?.toString(),
+      current.characterId?.toString(),
+    );
 
     final lineDiffs = TextDiffUtil.computeLineDiff(
       base.description,

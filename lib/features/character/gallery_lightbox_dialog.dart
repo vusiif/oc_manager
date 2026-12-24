@@ -1,14 +1,15 @@
-import '../../core/storage/image_storage_service.dart';
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 
+import '../../core/storage/image_storage_service.dart';
 import '../../data/database/app_database.dart';
 import 'color_palette_bar.dart';
 
 class GalleryLightboxDialog extends StatefulWidget {
   final List<CharacterGallery> galleries;
   final int initialIndex;
-  final ValueChanged<CharacterGallery> onSetPrimary;
+  final FutureOr<void> Function(CharacterGallery) onSetPrimary;
 
   const GalleryLightboxDialog({
     super.key,
@@ -23,6 +24,8 @@ class GalleryLightboxDialog extends StatefulWidget {
 
 class _GalleryLightboxDialogState extends State<GalleryLightboxDialog> {
   late int _currentIndex;
+  int? _primaryGalleryId;
+  bool _isSettingPrimary = false;
   final TransformationController _transformController =
       TransformationController();
 
@@ -30,6 +33,33 @@ class _GalleryLightboxDialogState extends State<GalleryLightboxDialog> {
   void initState() {
     super.initState();
     _currentIndex = widget.initialIndex;
+    for (final g in widget.galleries) {
+      if (g.isPrimary) {
+        _primaryGalleryId = g.id;
+        break;
+      }
+    }
+  }
+
+  Future<void> _handleSetPrimary(CharacterGallery gallery) async {
+    if (_isSettingPrimary) return;
+    setState(() => _isSettingPrimary = true);
+    try {
+      await widget.onSetPrimary(gallery);
+      if (mounted) {
+        setState(() => _primaryGalleryId = gallery.id);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('设为主封面失败: $e')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSettingPrimary = false);
+      }
+    }
   }
 
   @override
@@ -60,6 +90,7 @@ class _GalleryLightboxDialogState extends State<GalleryLightboxDialog> {
   Widget build(BuildContext context) {
     final current = widget.galleries[_currentIndex];
     final total = widget.galleries.length;
+    final isPrimary = _primaryGalleryId == current.id;
 
     return Dialog.fullscreen(
       backgroundColor: Colors.black.withValues(alpha: 0.94),
@@ -98,45 +129,57 @@ class _GalleryLightboxDialogState extends State<GalleryLightboxDialog> {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Text(
-                      current.caption.isNotEmpty ? current.caption : '未命名立绘',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              current.caption.isNotEmpty
+                                  ? current.caption
+                                  : '未命名立绘',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          if (isPrimary) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade700,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                '当前主封面',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    if (current.isPrimary) ...[
+                    if (!isPrimary) ...[
                       const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.shade700,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          '当前主封面',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const Spacer(),
-                    if (!current.isPrimary)
                       FilledButton.tonalIcon(
                         icon: const Icon(Icons.star_rounded, size: 16),
                         label: const Text('设为主封面'),
-                        onPressed: () {
-                          widget.onSetPrimary(current);
-                          setState(() {});
-                        },
+                        onPressed: _isSettingPrimary
+                            ? null
+                            : () => _handleSetPrimary(current),
                       ),
+                    ],
                     const SizedBox(width: 8),
                     IconButton(
                       icon: const Icon(
@@ -179,6 +222,7 @@ class _GalleryLightboxDialogState extends State<GalleryLightboxDialog> {
                       child: Image.file(
                         file,
                         fit: BoxFit.contain,
+                        cacheWidth: 2048,
                         errorBuilder: (context, error, stackTrace) =>
                             const Center(
                               child: Text(

@@ -390,12 +390,14 @@ class SceneExporter {
         }
       }
       if (!edge.labelHiddenByCrowding && !edge.suppressDefaultBadge) {
-        final badgeText = scopedDoc.workspaceMode == GraphWorkspaceMode.family
-            ? SceneGeometryBuilder.pedigreeEdgeDisplayLabel(
-                edge.relationType,
-                edge.pedigreeKind,
-              )
-            : edge.relationType;
+        final badgeText =
+            edge.displayLabel ??
+            (scopedDoc.workspaceMode == GraphWorkspaceMode.family
+                ? SceneGeometryBuilder.pedigreeEdgeDisplayLabel(
+                    edge.relationType,
+                    edge.pedigreeKind,
+                  )
+                : edge.relationType);
         _writeLabelBadge(
           buf,
           text: badgeText,
@@ -541,10 +543,6 @@ class SceneExporter {
         buf.writeln(
           '    <text class="node-title" x="${_fmt(textX)}" y="${_fmt(rect.center.dy)}" fill="$textHex" font-size="13" dominant-baseline="central">$escapedName</text>',
         );
-        final statusHex = _hexColor(_statusDotColor(node.status));
-        buf.writeln(
-          '    <circle cx="${_fmt(rect.right - 9.0)}" cy="${_fmt(rect.top + 9.0)}" r="3.2" fill="$statusHex"/>',
-        );
       }
 
       if (nodeGeo.duplicateGroupNumber != null) {
@@ -561,6 +559,11 @@ class SceneExporter {
         );
         buf.writeln(
           '    <text class="node-title" x="${_fmt(bx)}" y="${_fmt(by)}" fill="$badgeTextColor" font-size="10.5" text-anchor="middle" dominant-baseline="central">$badgeText</text>',
+        );
+      } else if (options.nodeViewMode == EditorNodeViewMode.standard) {
+        final statusHex = _hexColor(_statusDotColor(node.status));
+        buf.writeln(
+          '    <circle cx="${_fmt(rect.right - 9.0)}" cy="${_fmt(rect.top + 9.0)}" r="3.2" fill="$statusHex"/>',
         );
       }
     }
@@ -590,7 +593,10 @@ class SceneExporter {
         ? const Rect.fromLTWH(0, 0, 420, 220)
         : geometry.contentBounds!.inflate(options.padding);
 
-    final desiredScale = options.pixelRatio.clamp(0.25, 4.0);
+    final safePixelRatio = options.pixelRatio.isFinite
+        ? options.pixelRatio
+        : 2.0;
+    final desiredScale = safePixelRatio.clamp(0.25, 4.0);
     double effectiveScale = desiredScale;
     bool wasDownscaled = false;
 
@@ -682,8 +688,13 @@ class SceneExporter {
       return (width: 420, height: 220, exceedsBudget: false);
     }
     final inflated = rawBounds.inflate(options.padding);
-    final w = (inflated.width * options.pixelRatio).round();
-    final h = (inflated.height * options.pixelRatio).round();
+    final safePixelRatio =
+        (options.pixelRatio.isFinite ? options.pixelRatio : 2.0).clamp(
+          0.25,
+          4.0,
+        );
+    final w = (inflated.width * safePixelRatio).round();
+    final h = (inflated.height * safePixelRatio).round();
     final exceeds =
         w > options.maxDimensionPx ||
         h > options.maxDimensionPx ||
@@ -691,8 +702,13 @@ class SceneExporter {
     return (width: w, height: h, exceedsBudget: exceeds);
   }
 
+  static final RegExp _xmlIllegalControlChars = RegExp(
+    r'[\x00-\x08\x0B\x0C\x0E-\x1F]',
+  );
+
   static String escapeXml(String input) {
     return input
+        .replaceAll(_xmlIllegalControlChars, '')
         .replaceAll('&', '&amp;')
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;')

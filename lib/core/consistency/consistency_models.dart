@@ -29,6 +29,13 @@ enum IssueCategory {
   const IssueCategory(this.label, this.icon);
 }
 
+/// Issue 处理状态枚举 (CONSIST-005: 检查结果工作台)
+enum IssueHandlingStatus {
+  active, // 待处理
+  ignored, // 已忽略 (不参与健康指数扣分)
+  resolved, // 创作者标记已解决
+}
+
 /// 单项一致性问题报告实体 (CONSIST-001)
 class ConsistencyIssue {
   /// 问题实例唯一 ID

@@ -6,6 +6,11 @@ import '../../../core/export/models/export_bundle.dart';
 import '../../../core/export/oc_package_service.dart';
 import '../../../providers/character_provider.dart';
 import '../../../providers/database_provider.dart';
+import '../../../providers/group_provider.dart';
+import '../../../providers/lore_provider.dart';
+import '../../../providers/relation_provider.dart';
+import '../../../providers/story_provider.dart';
+import '../../../providers/timeline_provider.dart';
 import '../../../providers/world_provider.dart';
 
 /// Modal dialog for importing an .ocpkg file with pre-inspection & conflict resolution
@@ -32,6 +37,7 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
   PackageInspectionResult? _inspection;
   bool _isLoading = false;
   bool _isImporting = false;
+  bool _isTargetWorldLocked = false;
   String? _errorMessage;
 
   ConflictPolicy _conflictPolicy = ConflictPolicy.renameCopy;
@@ -40,8 +46,31 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _pickAndInspectFile();
+      if (!mounted) return;
+      _initAndPickFile();
     });
+  }
+
+  Future<void> _initAndPickFile() async {
+    if (widget.targetWorldId != null) {
+      try {
+        final world = await ref.read(
+          worldByIdProvider(widget.targetWorldId!).future,
+        );
+        if (!mounted) return;
+        if (world.isLocked) {
+          setState(() {
+            _isTargetWorldLocked = true;
+            _isLoading = false;
+          });
+          return;
+        }
+      } catch (_) {
+        // Proceed if world lookup fails; import service will validate.
+      }
+    }
+    if (!mounted) return;
+    await _pickAndInspectFile();
   }
 
   Future<void> _pickAndInspectFile() async {
@@ -90,6 +119,15 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final targetWorldLocked =
+        _isTargetWorldLocked ||
+        (widget.targetWorldId != null &&
+            (ref
+                    .watch(worldByIdProvider(widget.targetWorldId!))
+                    .valueOrNull
+                    ?.isLocked ??
+                false));
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
@@ -151,7 +189,25 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
 
               // Content Area
               Expanded(
-                child: _isLoading
+                child: targetWorldLocked
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.lock_outline_rounded,
+                              size: 48,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              '目标世界观已开启只读防误改锁定，无法导入数据包。\n请先解除锁定后再尝试导入。',
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      )
+                    : _isLoading
                     ? const Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -193,7 +249,19 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
               const SizedBox(height: 16),
 
               // Bottom Actions
-              if (!_isLoading && _errorMessage == null && _inspection != null)
+              if (targetWorldLocked)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('关闭'),
+                    ),
+                  ],
+                )
+              else if (!_isLoading &&
+                  _errorMessage == null &&
+                  _inspection != null)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
@@ -350,7 +418,12 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    '检测到包内有 ${ins.existingConflictedCharacters.length} 位角色与当前数据库同名。请选择冲突解决策略：',
+                    ins.existingConflictedCharacters.isNotEmpty &&
+                            ins.hasWorldConflict
+                        ? '检测到世界观同名冲突，且包内有 ${ins.existingConflictedCharacters.length} 位角色与当前数据库同名。请选择冲突解决策略：'
+                        : ins.existingConflictedCharacters.isNotEmpty
+                        ? '检测到包内有 ${ins.existingConflictedCharacters.length} 位角色与当前数据库同名。请选择冲突解决策略：'
+                        : '检测到包内世界观与当前已有世界观同名。请选择冲突解决策略：',
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
@@ -427,10 +500,22 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
         targetWorldId: widget.targetWorldId,
       );
 
-      // Invalidate relevant providers
+      // Invalidate all affected providers
       ref.invalidate(worldsProvider);
-      if (widget.targetWorldId != null) {
-        ref.invalidate(charactersByWorldProvider(widget.targetWorldId!));
+      final targetId = widget.targetWorldId;
+      if (targetId != null) {
+        ref.invalidate(worldByIdProvider(targetId));
+        ref.invalidate(charactersByWorldProvider(targetId));
+        ref.invalidate(groupsByWorldProvider(targetId));
+        ref.invalidate(unassignedCharactersByWorldProvider(targetId));
+        ref.invalidate(relationsByWorldProvider(targetId));
+        ref.invalidate(loreEntitiesByWorldProvider(targetId));
+        ref.invalidate(loreEntitiesByTypeProvider);
+        ref.invalidate(worldLoreRelationsProvider(targetId));
+        ref.invalidate(worldLoreEntityRelationsProvider(targetId));
+        ref.invalidate(worldTimelineEventsProvider(targetId));
+        ref.invalidate(canvasesByWorldProvider(targetId));
+        ref.invalidate(worksByWorldProvider(targetId));
       }
 
       if (mounted) {

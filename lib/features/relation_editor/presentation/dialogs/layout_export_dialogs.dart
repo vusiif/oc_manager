@@ -28,6 +28,7 @@ Future<AutoLayoutMode?> showAutoLayoutDialog({
 }) async {
   var selected = AutoLayoutMode.circular;
   var didTriggerInitialPreview = false;
+  var isClosed = false;
 
   final chosen = await showDialog<AutoLayoutMode>(
     context: context,
@@ -36,7 +37,9 @@ Future<AutoLayoutMode?> showAutoLayoutDialog({
         if (!didTriggerInitialPreview) {
           didTriggerInitialPreview = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            onPreview(selected);
+            if (!isClosed) {
+              onPreview(selected);
+            }
           });
         }
         return AlertDialog(
@@ -82,6 +85,7 @@ Future<AutoLayoutMode?> showAutoLayoutDialog({
     ),
   );
 
+  isClosed = true;
   if (chosen == null) {
     onCancelPreview();
   }

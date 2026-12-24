@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/design/components/empty_state.dart';
 import '../../core/design/components/oc_card.dart';
 import '../../core/design/design_tokens.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/group_provider.dart';
@@ -360,14 +361,31 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
     );
   }
 
-  Future<void> _toggleWorldLock(BuildContext context, World world) async {
-    final nextLocked = await ref
-        .read(worldActionsProvider)
-        .toggleLock(world.id);
+  void _showActionError(BuildContext context, Object error) {
     if (!context.mounted) return;
+    final message = error is WorldLockedException
+        ? error.toString()
+        : '操作失败：$error';
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(nextLocked ? '已开启只读防误改锁定' : '已解除只读锁定，恢复正常编辑')),
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Theme.of(context).colorScheme.error,
+      ),
     );
+  }
+
+  Future<void> _toggleWorldLock(BuildContext context, World world) async {
+    try {
+      final nextLocked = await ref
+          .read(worldActionsProvider)
+          .toggleLock(world.id);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(nextLocked ? '已开启只读防误改锁定' : '已解除只读锁定，恢复正常编辑')),
+      );
+    } catch (e) {
+      if (context.mounted) _showActionError(context, e);
+    }
   }
 
   Widget _buildAllCharactersWithViewMode(
@@ -548,9 +566,20 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
     return OcCard(
       character: c,
       onTap: () => widget.onCharacterSelected?.call(c.id),
-      onFavoriteToggle: () =>
-          ref.read(characterActionsProvider).toggleFavorite(c),
-      onPinToggle: () => ref.read(characterActionsProvider).togglePin(c),
+      onFavoriteToggle: () async {
+        try {
+          await ref.read(characterActionsProvider).toggleFavorite(c);
+        } catch (e) {
+          if (mounted) _showActionError(context, e);
+        }
+      },
+      onPinToggle: () async {
+        try {
+          await ref.read(characterActionsProvider).togglePin(c);
+        } catch (e) {
+          if (mounted) _showActionError(context, e);
+        }
+      },
     );
   }
 

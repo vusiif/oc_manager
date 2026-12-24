@@ -69,6 +69,7 @@ class RelationEditorController implements RelationControllerHost {
   int _canvasId = 0;
   int _sessionGeneration = 0;
   int _internalWriteDepth = 0;
+  bool _pendingExternalReload = false;
   bool _isDisposed = false;
 
   RelationEditorController({
@@ -101,6 +102,7 @@ class RelationEditorController implements RelationControllerHost {
       renderNotifier: renderNotifier,
       repository: repository,
       saveDebounce: viewportSaveDebounce,
+      runInternalWrite: runInternalWrite,
     );
     commandEngine = CommandEngine(repository: repository);
     _canvasCoordinator = CanvasManagementCoordinator(this);
@@ -110,6 +112,8 @@ class RelationEditorController implements RelationControllerHost {
       viewportController: viewportController,
       onMoveNodesCommit: _handleMoveNodesCommit,
       onMoveAliasesCommit: _pedigreeCoordinator.handleMoveAliasesCommit,
+      onMoveNodesAndAliasesCommit:
+          _pedigreeCoordinator.handleMoveNodesAndAliasesCommit,
       onConnectionCompleted: (fromId, toId) =>
           onConnectionCompleted?.call(fromId, toId),
       onEdgeDisambiguationRequested: (candidates, pos) =>
@@ -236,6 +240,17 @@ class RelationEditorController implements RelationControllerHost {
     _sessionGeneration++;
     final gen = _sessionGeneration;
 
+    // Detach the old external-sync pipeline; it is re-attached below so DB and
+    // world-lock sync stays alive after every canvas switch.
+    _externalDebounceTimer?.cancel();
+    _externalDebounceTimer = null;
+    _pendingExternalReload = false;
+    final oldSub = _externalSubscription;
+    _externalSubscription = null;
+    if (oldSub != null) {
+      unawaited(oldSub.cancel());
+    }
+
     try {
       final doc = await repository.loadDocument(
         worldId: _worldId,
@@ -284,8 +299,10 @@ class RelationEditorController implements RelationControllerHost {
           ),
         ),
       );
+      _subscribeExternalChanges(_worldId, gen);
     } catch (e) {
       if (_isDisposed || gen != _sessionGeneration) return;
+      _subscribeExternalChanges(_worldId, gen);
       onFeedback?.call('切换画布失败：$e', isError: true);
     }
   }
@@ -549,14 +566,18 @@ class RelationEditorController implements RelationControllerHost {
 
   void selectHitCandidate(HitTestCandidate candidate) {
     final current = renderNotifier.value;
+    final isFamilySelection =
+        candidate.kind == HitTargetKind.familyTrunk ||
+        (candidate.kind == HitTargetKind.edgeLabel &&
+            candidate.familyGroupKey != null);
     renderNotifier.value = current.copyWith(
       session: current.session.copyWith(
         selectedNodeIds: const {},
         selectedEdgeIds: candidate.relationIds.toSet(),
-        selectedFamilyGroupKey: candidate.kind == HitTargetKind.familyTrunk
+        selectedFamilyGroupKey: isFamilySelection
             ? candidate.familyGroupKey
             : null,
-        clearSelectedFamilyGroup: candidate.kind != HitTargetKind.familyTrunk,
+        clearSelectedFamilyGroup: !isFamilySelection,
       ),
     );
   }
@@ -784,6 +805,10 @@ class RelationEditorController implements RelationControllerHost {
       return await action();
     } finally {
       _internalWriteDepth--;
+      if (_internalWriteDepth == 0 && _pendingExternalReload && !_isDisposed) {
+        _pendingExternalReload = false;
+        _scheduleExternalReload(_sessionGeneration);
+      }
     }
   }
 
@@ -823,9 +848,15 @@ class RelationEditorController implements RelationControllerHost {
   void clearNodePositionOverrides() {
     if (_isDisposed) return;
     final current = renderNotifier.value;
-    if (current.transient.nodePositionOverrides.isNotEmpty) {
+    // Never wipe an active drag preview; only settled (idle) previews clear.
+    if (current.transient.kind == EditorInteractionKind.draggingNodes) return;
+    if (current.transient.nodePositionOverrides.isNotEmpty ||
+        current.transient.aliasPositionOverrides.isNotEmpty) {
       renderNotifier.value = current.copyWith(
-        transient: current.transient.copyWith(nodePositionOverrides: const {}),
+        transient: current.transient.copyWith(
+          nodePositionOverrides: const {},
+          aliasPositionOverrides: const {},
+        ),
       );
     }
   }
@@ -871,7 +902,12 @@ class RelationEditorController implements RelationControllerHost {
         clearSelectedFamilyGroup: !hasFamilyKey,
         isReadOnly: nextDoc.isWorldLocked,
       ),
-      transient: current.transient.copyWith(nodePositionOverrides: const {}),
+      transient: current.transient.kind == EditorInteractionKind.idle
+          ? current.transient.copyWith(
+              nodePositionOverrides: const {},
+              aliasPositionOverrides: const {},
+            )
+          : current.transient,
     );
   }
 
@@ -879,19 +915,29 @@ class RelationEditorController implements RelationControllerHost {
     _externalSubscription = repository.watchExternalChanges(worldId).listen((
       _,
     ) {
-      if (_isDisposed || gen != _sessionGeneration || _internalWriteDepth > 0) {
+      if (_isDisposed || gen != _sessionGeneration) return;
+      if (_internalWriteDepth > 0) {
+        // Do not drop the event: replay it once the internal write settles.
+        _pendingExternalReload = true;
         return;
       }
-      _externalDebounceTimer?.cancel();
-      _externalDebounceTimer = Timer(
-        const Duration(milliseconds: 80),
-        () => unawaited(_reloadFromExternalChange(gen)),
-      );
+      _scheduleExternalReload(gen);
     });
   }
 
+  void _scheduleExternalReload(int gen) {
+    if (_isDisposed || gen != _sessionGeneration) return;
+    _externalDebounceTimer?.cancel();
+    _externalDebounceTimer = Timer(
+      const Duration(milliseconds: 80),
+      () => unawaited(_reloadFromExternalChange(gen)),
+    );
+  }
+
   Future<void> _reloadFromExternalChange(int gen) async {
-    if (_isDisposed || gen != _sessionGeneration || _internalWriteDepth > 0) {
+    if (_isDisposed || gen != _sessionGeneration) return;
+    if (_internalWriteDepth > 0) {
+      _pendingExternalReload = true;
       return;
     }
 
@@ -906,7 +952,9 @@ class RelationEditorController implements RelationControllerHost {
         _worldId,
         workspaceMode: workspaceMode,
       );
-      if (_isDisposed || gen != _sessionGeneration || _internalWriteDepth > 0) {
+      if (_isDisposed || gen != _sessionGeneration) return;
+      if (_internalWriteDepth > 0) {
+        _pendingExternalReload = true;
         return;
       }
 
@@ -924,12 +972,30 @@ class RelationEditorController implements RelationControllerHost {
           .where(refreshed.nodes.containsKey)
           .toSet();
 
-      viewportController.bindSession(
-        worldId: refreshed.worldId,
-        canvasId: refreshed.canvasId,
-        generation: gen,
-        isReadOnly: refreshed.isWorldLocked,
-      );
+      // Rebinding resets the viewport debounce and the undo history, so only
+      // do it when the session identity or lock state actually changed.
+      final bindingChanged =
+          refreshed.worldId != _worldId ||
+          refreshed.canvasId != _canvasId ||
+          refreshed.isWorldLocked != afterCancel.document.isWorldLocked;
+      if (bindingChanged) {
+        final canvasChanged =
+            refreshed.worldId != _worldId || refreshed.canvasId != _canvasId;
+        _canvasId = refreshed.canvasId;
+        viewportController.bindSession(
+          worldId: refreshed.worldId,
+          canvasId: refreshed.canvasId,
+          generation: gen,
+          isReadOnly: refreshed.isWorldLocked,
+        );
+        if (canvasChanged) {
+          commandEngine.bindSession(
+            worldId: refreshed.worldId,
+            canvasId: refreshed.canvasId,
+            generation: gen,
+          );
+        }
+      }
 
       renderNotifier.value = afterCancel.copyWith(
         document: refreshed.copyWith(

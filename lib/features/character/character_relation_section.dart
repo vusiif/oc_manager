@@ -2,12 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' show Value;
 
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/relation_provider.dart';
 import '../../providers/group_provider.dart';
 
-const _relationTypes = ['亲属', '朋友', '恋人', '师徒', '敌对', '宿敌', '同事', '其他'];
+const _relationTypes = [
+  '亲属',
+  '亲子',
+  '配偶',
+  '朋友',
+  '恋人',
+  '师徒',
+  '敌对',
+  '宿敌',
+  '同事',
+  '性转',
+  '其他',
+];
 
 /// 人物关系展示与编辑卡片 (REL-001 ~ REL-004)
 class CharacterRelationSection extends ConsumerWidget {
@@ -42,7 +55,6 @@ class CharacterRelationSection extends ConsumerWidget {
                   icon: const Icon(Icons.add),
                   onPressed: () => _showAddRelationDialog(
                     context,
-                    ref,
                     charactersAsync.valueOrNull ?? [],
                   ),
                 ),
@@ -90,12 +102,8 @@ class CharacterRelationSection extends ConsumerWidget {
                           Icon(directionIcon, size: 18, color: Colors.grey),
                           IconButton(
                             icon: const Icon(Icons.edit, size: 18),
-                            onPressed: () => _showEditRelationDialog(
-                              context,
-                              ref,
-                              rel,
-                              allChars,
-                            ),
+                            onPressed: () =>
+                                _showEditRelationDialog(context, rel),
                           ),
                           IconButton(
                             icon: const Icon(
@@ -121,11 +129,7 @@ class CharacterRelationSection extends ConsumerWidget {
     );
   }
 
-  void _showAddRelationDialog(
-    BuildContext context,
-    WidgetRef ref,
-    List<Character> allChars,
-  ) {
+  void _showAddRelationDialog(BuildContext context, List<Character> allChars) {
     final others = allChars.where((c) => c.id != characterId).toList();
     if (others.isEmpty) {
       ScaffoldMessenger.of(
@@ -134,156 +138,25 @@ class CharacterRelationSection extends ConsumerWidget {
       return;
     }
 
-    int? selectedCharId = others.first.id;
-    String selectedType = '朋友';
-    bool isBidirectional = true;
-    final noteController = TextEditingController();
-
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('添加关系'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<int>(
-                initialValue: selectedCharId,
-                decoration: const InputDecoration(labelText: '目标人物'),
-                items: others
-                    .map(
-                      (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
-                    )
-                    .toList(),
-                onChanged: (v) => setState(() => selectedCharId = v),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: selectedType,
-                decoration: const InputDecoration(labelText: '关系类型'),
-                items: _relationTypes
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => selectedType = v);
-                },
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('双向关系'),
-                value: isBidirectional,
-                onChanged: (v) => setState(() => isBidirectional = v),
-              ),
-              TextField(
-                controller: noteController,
-                decoration: const InputDecoration(labelText: '备注（可选）'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (selectedCharId != null) {
-                  await ref
-                      .read(relationActionsProvider)
-                      .create(
-                        fromCharacterId: characterId,
-                        toCharacterId: selectedCharId!,
-                        relationType: selectedType,
-                        isBidirectional: isBidirectional,
-                        note: noteController.text.trim().isEmpty
-                            ? null
-                            : noteController.text.trim(),
-                      );
-                  ref.invalidate(relationsByCharacterProvider(characterId));
-                  ref.invalidate(relationsByWorldProvider(worldId));
-                  if (context.mounted) Navigator.pop(context);
-                }
-              },
-              child: const Text('添加'),
-            ),
-          ],
-        ),
+      builder: (_) => _AddRelationDialog(
+        worldId: worldId,
+        characterId: characterId,
+        others: others,
       ),
-    ).then((_) => noteController.dispose());
+    );
   }
 
-  void _showEditRelationDialog(
-    BuildContext context,
-    WidgetRef ref,
-    Relation rel,
-    List<Character> allChars,
-  ) {
-    String selectedType = rel.relationType;
-    bool isBidirectional = rel.isBidirectional;
-    final noteController = TextEditingController(text: rel.note ?? '');
-
+  void _showEditRelationDialog(BuildContext context, Relation rel) {
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('编辑关系'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                initialValue: selectedType,
-                decoration: const InputDecoration(labelText: '关系类型'),
-                items: _relationTypes
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => selectedType = v);
-                },
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('双向关系'),
-                value: isBidirectional,
-                onChanged: (v) => setState(() => isBidirectional = v),
-              ),
-              TextField(
-                controller: noteController,
-                decoration: const InputDecoration(labelText: '备注（可选）'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                await ref
-                    .read(relationActionsProvider)
-                    .update(
-                      rel.copyWith(
-                        relationType: selectedType,
-                        isBidirectional: isBidirectional,
-                        note: Value(
-                          noteController.text.trim().isEmpty
-                              ? null
-                              : noteController.text.trim(),
-                        ),
-                      ),
-                    );
-                ref.invalidate(relationsByCharacterProvider(characterId));
-                ref.invalidate(relationsByWorldProvider(worldId));
-                if (context.mounted) Navigator.pop(context);
-              },
-              child: const Text('保存'),
-            ),
-          ],
-        ),
+      builder: (_) => _EditRelationDialog(
+        worldId: worldId,
+        characterId: characterId,
+        relation: rel,
       ),
-    ).then((_) => noteController.dispose());
+    );
   }
 
   void _confirmDeleteRelation(
@@ -293,25 +166,280 @@ class CharacterRelationSection extends ConsumerWidget {
   ) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('删除关系'),
         content: const Text('确定要删除这条关系吗？'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('取消'),
           ),
           TextButton(
             onPressed: () async {
-              await ref.read(relationActionsProvider).delete(rel.id);
-              ref.invalidate(relationsByCharacterProvider(characterId));
-              ref.invalidate(relationsByWorldProvider(worldId));
-              if (context.mounted) Navigator.pop(context);
+              try {
+                await ref.read(relationActionsProvider).delete(rel.id);
+                ref.invalidate(relationsByCharacterProvider(characterId));
+                ref.invalidate(relationsByWorldProvider(worldId));
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+              } catch (e) {
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                if (context.mounted) {
+                  final msg = e is WorldLockedException
+                      ? e.toString()
+                      : '删除关系失败: $e';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(msg),
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                  );
+                }
+              }
             },
             child: const Text('删除', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AddRelationDialog extends ConsumerStatefulWidget {
+  final int worldId;
+  final int characterId;
+  final List<Character> others;
+
+  const _AddRelationDialog({
+    required this.worldId,
+    required this.characterId,
+    required this.others,
+  });
+
+  @override
+  ConsumerState<_AddRelationDialog> createState() => _AddRelationDialogState();
+}
+
+class _AddRelationDialogState extends ConsumerState<_AddRelationDialog> {
+  int? _selectedCharId;
+  String _selectedType = '朋友';
+  bool _isBidirectional = true;
+  late final TextEditingController _noteController;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedCharId = widget.others.first.id;
+    _noteController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('添加关系'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DropdownButtonFormField<int>(
+            initialValue: _selectedCharId,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: '目标人物'),
+            items: widget.others
+                .map(
+                  (c) => DropdownMenuItem(
+                    value: c.id,
+                    child: Text(c.name, overflow: TextOverflow.ellipsis),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) => setState(() => _selectedCharId = v),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _selectedType,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: '关系类型'),
+            items: _relationTypes
+                .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => _selectedType = v);
+            },
+          ),
+          const SizedBox(height: 12),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('双向关系'),
+            value: _isBidirectional,
+            onChanged: (v) => setState(() => _isBidirectional = v),
+          ),
+          TextField(
+            controller: _noteController,
+            decoration: const InputDecoration(labelText: '备注（可选）'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        ElevatedButton(
+          onPressed: () async {
+            if (_selectedCharId != null) {
+              final trimmedNote = _noteController.text.trim();
+              try {
+                await ref
+                    .read(relationActionsProvider)
+                    .create(
+                      fromCharacterId: widget.characterId,
+                      toCharacterId: _selectedCharId!,
+                      relationType: _selectedType,
+                      isBidirectional: _isBidirectional,
+                      note: trimmedNote.isEmpty ? null : trimmedNote,
+                    );
+                if (!context.mounted) return;
+                ref.invalidate(
+                  relationsByCharacterProvider(widget.characterId),
+                );
+                ref.invalidate(relationsByWorldProvider(widget.worldId));
+                Navigator.pop(context);
+              } catch (e) {
+                if (context.mounted) {
+                  final msg = e is WorldLockedException
+                      ? e.toString()
+                      : '添加关系失败: $e';
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(msg),
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                  );
+                }
+              }
+            }
+          },
+          child: const Text('添加'),
+        ),
+      ],
+    );
+  }
+}
+
+class _EditRelationDialog extends ConsumerStatefulWidget {
+  final int worldId;
+  final int characterId;
+  final Relation relation;
+
+  const _EditRelationDialog({
+    required this.worldId,
+    required this.characterId,
+    required this.relation,
+  });
+
+  @override
+  ConsumerState<_EditRelationDialog> createState() =>
+      _EditRelationDialogState();
+}
+
+class _EditRelationDialogState extends ConsumerState<_EditRelationDialog> {
+  late String _selectedType;
+  late bool _isBidirectional;
+  late final TextEditingController _noteController;
+  late final List<String> _dropdownTypes;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedType = widget.relation.relationType;
+    _isBidirectional = widget.relation.isBidirectional;
+    _noteController = TextEditingController(text: widget.relation.note ?? '');
+    _dropdownTypes = _relationTypes.contains(_selectedType)
+        ? _relationTypes
+        : <String>[..._relationTypes, _selectedType];
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('编辑关系'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: _selectedType,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: '关系类型'),
+            items: _dropdownTypes
+                .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => _selectedType = v);
+            },
+          ),
+          const SizedBox(height: 12),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('双向关系'),
+            value: _isBidirectional,
+            onChanged: (v) => setState(() => _isBidirectional = v),
+          ),
+          TextField(
+            controller: _noteController,
+            decoration: const InputDecoration(labelText: '备注（可选）'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        ElevatedButton(
+          onPressed: () async {
+            final trimmedNote = _noteController.text.trim();
+            try {
+              await ref
+                  .read(relationActionsProvider)
+                  .update(
+                    widget.relation.copyWith(
+                      relationType: _selectedType,
+                      isBidirectional: _isBidirectional,
+                      note: Value(trimmedNote.isEmpty ? null : trimmedNote),
+                    ),
+                  );
+              if (!context.mounted) return;
+              ref.invalidate(relationsByCharacterProvider(widget.characterId));
+              ref.invalidate(relationsByWorldProvider(widget.worldId));
+              Navigator.pop(context);
+            } catch (e) {
+              if (context.mounted) {
+                final msg = e is WorldLockedException
+                    ? e.toString()
+                    : '更新关系失败: $e';
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(msg),
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                );
+              }
+            }
+          },
+          child: const Text('保存'),
+        ),
+      ],
     );
   }
 }
@@ -372,23 +500,40 @@ class _CharacterGroupSelectorState
                           label: Text(group.name),
                           selected: isSelected,
                           onSelected: (selected) async {
-                            if (selected) {
-                              await ref
-                                  .read(groupActionsProvider)
-                                  .addCharacterToGroup(
-                                    widget.characterId,
-                                    group.id,
-                                  );
-                            } else {
-                              await ref
-                                  .read(groupActionsProvider)
-                                  .removeCharacterFromGroup(
-                                    widget.characterId,
-                                    group.id,
-                                  );
+                            try {
+                              if (selected) {
+                                await ref
+                                    .read(groupActionsProvider)
+                                    .addCharacterToGroup(
+                                      widget.characterId,
+                                      group.id,
+                                    );
+                              } else {
+                                await ref
+                                    .read(groupActionsProvider)
+                                    .removeCharacterFromGroup(
+                                      widget.characterId,
+                                      group.id,
+                                    );
+                              }
+                              if (!mounted) return;
+                              ref.invalidate(characterGroupIdsProvider);
+                              ref.invalidate(charactersByGroupProvider);
+                            } catch (e) {
+                              if (context.mounted) {
+                                final msg = e is WorldLockedException
+                                    ? e.toString()
+                                    : '更新分组失败: $e';
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(msg),
+                                    backgroundColor: Theme.of(
+                                      context,
+                                    ).colorScheme.error,
+                                  ),
+                                );
+                              }
                             }
-                            ref.invalidate(characterGroupIdsProvider);
-                            ref.invalidate(charactersByGroupProvider);
                           },
                         );
                       }).toList(),

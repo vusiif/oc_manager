@@ -230,25 +230,45 @@ class CanvasManagementCoordinator {
   Future<void> updateFilter(EditorFilterState nextFilter) async {
     if (_host.isDisposed) return;
     final current = _host.renderNotifier.value;
+    final previousFilter = current.session.filter;
+    final capturedWorldId = _host.worldId;
+    final capturedCanvasId = _host.canvasId;
     _host.renderNotifier.value = current.copyWith(
       session: current.session.copyWith(filter: nextFilter),
     );
-    if (_host.canvasId <= 0 ||
+    if (capturedCanvasId <= 0 ||
         current.document.isWorldLocked ||
         current.session.isReadOnly) {
       return;
     }
     await _host.runInternalWrite(() async {
       try {
+        // Serialize behind in-flight commands so the persisted filterConfig
+        // always carries the latest aliasPositions (never a stale snapshot).
+        await _host.commandEngine.waitForIdle();
+        if (_host.isDisposed ||
+            _host.canvasId != capturedCanvasId ||
+            _host.worldId != capturedWorldId) {
+          return;
+        }
+        final latest = _host.renderNotifier.value.session;
         await _host.repository.saveFilterConfig(
-          worldId: _host.worldId,
-          canvasId: _host.canvasId,
+          worldId: capturedWorldId,
+          canvasId: capturedCanvasId,
           filterConfigJson: EditorFilterState.encodeCanvasConfigJson(
-            nextFilter,
-            current.session.aliasPositions,
+            latest.filter,
+            latest.aliasPositions,
           ),
         );
       } catch (e) {
+        if (!_host.isDisposed && _host.canvasId == capturedCanvasId) {
+          final now = _host.renderNotifier.value;
+          if (now.session.filter == nextFilter) {
+            _host.renderNotifier.value = now.copyWith(
+              session: now.session.copyWith(filter: previousFilter),
+            );
+          }
+        }
         _host.reportFeedback('保存画布筛选状态失败：$e', isError: true);
       }
     });

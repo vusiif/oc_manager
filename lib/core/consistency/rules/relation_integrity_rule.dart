@@ -167,7 +167,13 @@ class RelationIntegrityRule extends ConsistencyRule {
       if (hasRomantic && hasHostile) {
         final rel = list.first;
         final romanticTypes = types
-            .where((t) => t.contains('恋') || t.contains('伴') || t.contains('妻'))
+            .where(
+              (t) =>
+                  t.contains('恋') ||
+                  t.contains('伴') ||
+                  t.contains('妻') ||
+                  t.contains('侣'),
+            )
             .join('/');
         final hostileTypes = types
             .where((t) => t.contains('仇') || t.contains('敌'))

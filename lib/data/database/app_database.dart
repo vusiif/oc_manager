@@ -357,12 +357,34 @@ class AppDatabase extends _$AppDatabase {
 
   Future<void> backupTo(String targetPath) async {
     final targetFile = File(targetPath);
-    if (await targetFile.exists()) {
-      await targetFile.delete();
+    if (!await targetFile.parent.exists()) {
+      await targetFile.parent.create(recursive: true);
     }
-    final escapedPath = targetPath.replaceAll("'", "''");
-    await customStatement('PRAGMA wal_checkpoint(FULL);');
-    await customStatement("VACUUM INTO '$escapedPath';");
+    final tempPath = '$targetPath.tmp';
+    final tempFile = File(tempPath);
+    if (await tempFile.exists()) {
+      await tempFile.delete();
+    }
+    final escapedTempPath = tempPath.replaceAll("'", "''");
+    try {
+      await customStatement('PRAGMA wal_checkpoint(FULL);');
+      await customStatement("VACUUM INTO '$escapedTempPath';");
+      try {
+        await tempFile.rename(targetFile.path);
+      } on FileSystemException {
+        if (await targetFile.exists()) {
+          await targetFile.delete();
+        }
+        await tempFile.rename(targetFile.path);
+      }
+    } catch (_) {
+      try {
+        if (await tempFile.exists()) {
+          await tempFile.delete();
+        }
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   Future<bool> checkIntegrity() async {

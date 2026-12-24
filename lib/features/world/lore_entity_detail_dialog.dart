@@ -5,6 +5,7 @@ import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/lore_provider.dart';
 import '../../providers/revision_provider.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../core/util/wiki_link_parser.dart';
 import 'lore_cover_image.dart';
 import 'lore_entity_dialog.dart';
@@ -128,7 +129,12 @@ class LoreEntityDetailDialog extends ConsumerWidget {
                         InkWell(
                           onTap: () {
                             Navigator.pop(context);
-                            show(context, entity: ancestors[i]);
+                            show(
+                              context,
+                              entity: ancestors[i],
+                              onCharacterTap: onCharacterTap,
+                              onLoreEntityTap: onLoreEntityTap,
+                            );
                           },
                           borderRadius: BorderRadius.circular(4),
                           child: Padding(
@@ -280,10 +286,29 @@ class LoreEntityDetailDialog extends ConsumerWidget {
                           ),
                         );
                         if (confirmed == true) {
-                          await ref
-                              .read(loreActionsProvider)
-                              .deleteEntity(entity.id, worldId: entity.worldId);
-                          if (context.mounted) Navigator.pop(context);
+                          try {
+                            await ref
+                                .read(loreActionsProvider)
+                                .deleteEntity(
+                                  entity.id,
+                                  worldId: entity.worldId,
+                                );
+                            if (context.mounted) Navigator.pop(context);
+                          } catch (e) {
+                            if (context.mounted) {
+                              final message = e is WorldLockedException
+                                  ? e.toString()
+                                  : '删除词条失败：$e';
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(message),
+                                  backgroundColor: Theme.of(
+                                    context,
+                                  ).colorScheme.error,
+                                ),
+                              );
+                            }
+                          }
                         }
                       },
                     ),
@@ -435,7 +460,12 @@ class LoreEntityDetailDialog extends ConsumerWidget {
                         children: children,
                         onChildTap: (child) {
                           Navigator.pop(context);
-                          show(context, entity: child);
+                          show(
+                            context,
+                            entity: child,
+                            onCharacterTap: onCharacterTap,
+                            onLoreEntityTap: onLoreEntityTap,
+                          );
                         },
                       ),
 
@@ -465,7 +495,12 @@ class LoreEntityDetailDialog extends ConsumerWidget {
                         relations: relations,
                         onEntityTap: (other) {
                           Navigator.pop(context);
-                          show(context, entity: other);
+                          show(
+                            context,
+                            entity: other,
+                            onCharacterTap: onCharacterTap,
+                            onLoreEntityTap: onLoreEntityTap,
+                          );
                         },
                         onAddRelationPressed: () =>
                             LoreRelationDialogs.showAddEntityRelationDialog(

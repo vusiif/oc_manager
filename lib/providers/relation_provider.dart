@@ -116,20 +116,22 @@ class RelationActions {
     await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
 
     final groupId = DateTime.now().microsecondsSinceEpoch.toString();
-    for (final cid in distinctIds) {
-      await _ref
-          .read(relationDaoProvider)
-          .createRelation(
-            RelationsCompanion(
-              fromCharacterId: Value(hubId),
-              toCharacterId: Value(cid),
-              relationType: Value(relationType),
-              isBidirectional: Value(isBidirectional),
-              note: Value(note),
-              relationGroupId: Value(groupId),
-            ),
-          );
-    }
+    await _ref.read(databaseProvider).transaction(() async {
+      for (final cid in distinctIds) {
+        await _ref
+            .read(relationDaoProvider)
+            .createRelation(
+              RelationsCompanion(
+                fromCharacterId: Value(hubId),
+                toCharacterId: Value(cid),
+                relationType: Value(relationType),
+                isBidirectional: Value(isBidirectional),
+                note: Value(note),
+                relationGroupId: Value(groupId),
+              ),
+            );
+      }
+    });
   }
 
   /// 创建家谱关系：每个父母到每个子女各一条 relation，共用 groupId
@@ -167,41 +169,61 @@ class RelationActions {
 
     final List<Relation> createdRelations = [];
     final groupId = 'family_${DateTime.now().microsecondsSinceEpoch}';
-    for (final pid in parentSet) {
-      for (final cid in childSet) {
-        final id = await _ref
-            .read(relationDaoProvider)
-            .createRelation(
-              RelationsCompanion(
-                fromCharacterId: Value(pid),
-                toCharacterId: Value(cid),
-                relationType: const Value('亲子'),
-                isBidirectional: const Value(false),
-                note: Value(note),
-                relationGroupId: Value(groupId),
-              ),
-            );
-        createdRelations.add(
-          Relation(
-            id: id,
-            fromCharacterId: pid,
-            toCharacterId: cid,
-            relationType: '亲子',
-            isBidirectional: false,
-            note: note,
-            relationGroupId: groupId,
-          ),
-        );
+    await _ref.read(databaseProvider).transaction(() async {
+      for (final pid in parentSet) {
+        for (final cid in childSet) {
+          final id = await _ref
+              .read(relationDaoProvider)
+              .createRelation(
+                RelationsCompanion(
+                  fromCharacterId: Value(pid),
+                  toCharacterId: Value(cid),
+                  relationType: const Value('亲子'),
+                  isBidirectional: const Value(false),
+                  note: Value(note),
+                  relationGroupId: Value(groupId),
+                ),
+              );
+          createdRelations.add(
+            Relation(
+              id: id,
+              fromCharacterId: pid,
+              toCharacterId: cid,
+              relationType: '亲子',
+              isBidirectional: false,
+              note: note,
+              relationGroupId: groupId,
+            ),
+          );
+        }
       }
-    }
+    });
     return createdRelations;
   }
 
   Future<bool> update(Relation relation) async {
+    if (relation.fromCharacterId == relation.toCharacterId) {
+      throw ArgumentError(
+        'Cannot create a relation from a character to themselves.',
+      );
+    }
+
     final db = _ref.read(databaseProvider);
     final existing = await (db.select(
       db.relations,
     )..where((r) => r.id.equals(relation.id))).getSingleOrNull();
+    final chars = await _ref.read(characterDaoProvider).getCharactersByIds([
+      relation.fromCharacterId,
+      relation.toCharacterId,
+    ]);
+    if (chars.length < 2) {
+      throw ArgumentError('Both characters must exist to update a relation.');
+    }
+    if (chars[0].worldId != chars[1].worldId) {
+      throw ArgumentError(
+        'Characters must belong to the same world to update a relation.',
+      );
+    }
     await _assertCharactersUnlocked([
       relation.fromCharacterId,
       relation.toCharacterId,
@@ -218,15 +240,33 @@ class RelationActions {
             relationType: Value(relation.relationType),
             isBidirectional: Value(relation.isBidirectional),
             note: Value(relation.note),
+            relationGroupId: Value(relation.relationGroupId),
           ),
         );
   }
 
   Future<void> restore(Relation relation) async {
-    await _assertCharactersUnlocked([
+    if (relation.fromCharacterId == relation.toCharacterId) {
+      throw ArgumentError(
+        'Cannot restore a relation from a character to themselves.',
+      );
+    }
+    final chars = await _ref.read(characterDaoProvider).getCharactersByIds([
       relation.fromCharacterId,
       relation.toCharacterId,
     ]);
+    if (chars.length < 2) {
+      throw ArgumentError('Both characters must exist to restore a relation.');
+    }
+    if (chars[0].worldId != chars[1].worldId) {
+      throw ArgumentError(
+        'Characters must belong to the same world to restore a relation.',
+      );
+    }
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      chars[0].worldId,
+    );
     await _ref
         .read(relationDaoProvider)
         .createRelation(
@@ -359,8 +399,14 @@ class CanvasActions {
     final db = _ref.read(databaseProvider);
     await WorldLockGuard.assertUnlocked(db, worldId);
     final canvas = await _ref.read(canvasDaoProvider).getCanvasById(canvasId);
-    if (canvas != null && canvas.worldId != worldId) {
+    if (canvas == null) {
+      throw ArgumentError('Canvas $canvasId does not exist.');
+    }
+    if (canvas.worldId != worldId) {
       await WorldLockGuard.assertUnlocked(db, canvas.worldId);
+      throw ArgumentError(
+        'Canvas $canvasId does not belong to world $worldId.',
+      );
     }
     await _ref.read(canvasDaoProvider).setDefaultCanvas(worldId, canvasId);
   }
@@ -421,13 +467,34 @@ class GraphLayoutActions {
 
   GraphLayoutActions(this._ref);
 
-  Future<void> _assertLayoutUnlocked(int worldId, {int? canvasId}) async {
+  Future<void> _assertLayoutUnlockedAndValid(
+    int worldId,
+    Iterable<int> characterIds, {
+    int? canvasId,
+  }) async {
     final db = _ref.read(databaseProvider);
     await WorldLockGuard.assertUnlocked(db, worldId);
     if (canvasId != null) {
       final canvas = await _ref.read(canvasDaoProvider).getCanvasById(canvasId);
-      if (canvas != null && canvas.worldId != worldId) {
-        await WorldLockGuard.assertUnlocked(db, canvas.worldId);
+      if (canvas == null || canvas.worldId != worldId) {
+        if (canvas != null && canvas.worldId != worldId) {
+          await WorldLockGuard.assertUnlocked(db, canvas.worldId);
+        }
+        throw ArgumentError(
+          'Canvas $canvasId does not belong to world $worldId.',
+        );
+      }
+    }
+    final uniqueIds = characterIds.toSet().toList();
+    if (uniqueIds.isNotEmpty) {
+      final chars = await _ref
+          .read(characterDaoProvider)
+          .getCharactersByIds(uniqueIds);
+      if (chars.length != uniqueIds.length ||
+          chars.any((c) => c.worldId != worldId)) {
+        throw ArgumentError(
+          'All characters must exist and belong to world $worldId.',
+        );
       }
     }
   }
@@ -439,7 +506,9 @@ class GraphLayoutActions {
     double y, {
     int? canvasId,
   }) async {
-    await _assertLayoutUnlocked(worldId, canvasId: canvasId);
+    await _assertLayoutUnlockedAndValid(worldId, [
+      characterId,
+    ], canvasId: canvasId);
     if (canvasId != null) {
       await _ref
           .read(canvasDaoProvider)
@@ -471,7 +540,11 @@ class GraphLayoutActions {
     Map<int, Offset> positions, {
     int? canvasId,
   }) async {
-    await _assertLayoutUnlocked(worldId, canvasId: canvasId);
+    await _assertLayoutUnlockedAndValid(
+      worldId,
+      positions.keys,
+      canvasId: canvasId,
+    );
     if (canvasId != null) {
       await _ref
           .read(canvasDaoProvider)
@@ -508,7 +581,9 @@ class GraphLayoutActions {
     int characterId, {
     int? canvasId,
   }) async {
-    await _assertLayoutUnlocked(worldId, canvasId: canvasId);
+    await _assertLayoutUnlockedAndValid(worldId, [
+      characterId,
+    ], canvasId: canvasId);
     if (canvasId != null) {
       await _ref.read(canvasDaoProvider).deletePosition(canvasId, characterId);
       _ref.invalidate(layoutsByCanvasProvider(canvasId));

@@ -1,6 +1,6 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 /// 图像主色调调色板提取工具
@@ -11,10 +11,11 @@ class PaletteExtractor {
     int maxColors = 5,
   }) async {
     try {
-      if (!imageFile.existsSync()) return [];
+      if (!await imageFile.exists()) return [];
       final bytes = await imageFile.readAsBytes();
       return await extractFromBytes(bytes, maxColors: maxColors);
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('PaletteExtractor.extractPalette failed: $e\n$st');
       return [];
     }
   }
@@ -24,14 +25,16 @@ class PaletteExtractor {
     Uint8List bytes, {
     int maxColors = 5,
   }) async {
+    ui.Codec? codec;
+    ui.Image? image;
     try {
-      final codec = await ui.instantiateImageCodec(
+      codec = await ui.instantiateImageCodec(
         bytes,
         targetWidth: 80,
         targetHeight: 80,
       );
       final frame = await codec.getNextFrame();
-      final image = frame.image;
+      image = frame.image;
       final byteData = await image.toByteData(
         format: ui.ImageByteFormat.rawRgba,
       );
@@ -69,9 +72,12 @@ class PaletteExtractor {
       final result = <Color>[];
       for (final entry in sorted) {
         final key = entry.key;
-        final r = ((key >> 10) & 0x1F) << 3;
-        final g = ((key >> 5) & 0x1F) << 3;
-        final b = (key & 0x1F) << 3;
+        final qr = (key >> 10) & 0x1F;
+        final qg = (key >> 5) & 0x1F;
+        final qb = key & 0x1F;
+        final r = (qr << 3) | (qr >> 2);
+        final g = (qg << 3) | (qg >> 2);
+        final b = (qb << 3) | (qb >> 2);
         final color = Color.fromARGB(255, r, g, b);
 
         // 差异度去重：确保提取的颜色之间有可感知的色彩区分
@@ -93,8 +99,12 @@ class PaletteExtractor {
       }
 
       return result;
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('PaletteExtractor.extractFromBytes failed: $e\n$st');
       return [];
+    } finally {
+      image?.dispose();
+      codec?.dispose();
     }
   }
 

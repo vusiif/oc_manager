@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:drift/drift.dart' as drift;
 
+import '../../core/util/sql_like_escape.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/world_provider.dart';
@@ -402,12 +403,23 @@ class CommandPaletteService {
 
     // Search lore entities
     try {
-      final pattern = '%$q%';
-      final lores =
-          await (db.select(db.loreEntities)
-                ..where((t) => t.name.like(pattern) | t.summary.like(pattern))
-                ..limit(10))
-              .get();
+      final pattern = buildContainsLikePattern(q);
+      final loreRows = await db
+          .customSelect(
+            '''
+            SELECT * FROM lore_entities
+            WHERE name LIKE ? ESCAPE '\\'
+               OR summary LIKE ? ESCAPE '\\'
+            LIMIT 10
+            ''',
+            variables: [
+              drift.Variable.withString(pattern),
+              drift.Variable.withString(pattern),
+            ],
+            readsFrom: {db.loreEntities},
+          )
+          .get();
+      final lores = loreRows.map((r) => db.loreEntities.map(r.data)).toList();
 
       for (final l in lores) {
         final wName = worldMap[l.worldId] ?? '世界观';

@@ -26,11 +26,17 @@ class RelationShortcutHandler {
   });
 
   bool _isEditingText() {
-    final widget = FocusManager.instance.primaryFocus?.context?.widget;
-    return widget is EditableText;
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
   KeyEventResult handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (_isEditingText()) {
+      return KeyEventResult.ignored;
+    }
+
     final controller = readController();
 
     if (event.logicalKey == LogicalKeyboardKey.space) {
@@ -47,7 +53,7 @@ class RelationShortcutHandler {
       return KeyEventResult.ignored;
     }
 
-    if (event is! KeyDownEvent || _isEditingText()) {
+    if (event is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
 

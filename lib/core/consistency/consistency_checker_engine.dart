@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
 import '../../data/database/app_database.dart';
 import '../util/wiki_link_parser.dart';
@@ -15,10 +16,11 @@ export 'timeline_date_parser.dart';
 /// 设定一致性检查引擎 (CONSIST-001 规则引擎基础)
 class ConsistencyCheckerEngine {
   static const int _maxInlineInParams = 400;
-  static const String _sqlTrimNameExpr =
-      "TRIM(name, ' ' || char(9) || char(10) || char(13))";
+  static const String _sqlTrimChars =
+      "' ' || char(9) || char(10) || char(11) || char(12) || char(13) || char(160) || char(12288) || char(65279)";
+  static const String _sqlTrimNameExpr = 'TRIM(name, $_sqlTrimChars)';
   static const String _sqlTrimTimelineTimeExpr =
-      "TRIM(s.timeline_time, ' ' || char(9) || char(10) || char(13))";
+      'TRIM(s.timeline_time, $_sqlTrimChars)';
 
   final AppDatabase db;
   final ConsistencyRuleRegistry registry;
@@ -185,6 +187,8 @@ class ConsistencyCheckerEngine {
         activeRuleIds.contains('RULE_COMPLETENESS');
     final needStories =
         loadAll || activeRuleIds.contains('RULE_STORY_TIMELINE');
+    final needWorks =
+        needStories || activeRuleIds.contains('RULE_MEDIA_FILE_INTEGRITY');
     final needWikiLinks =
         loadAll || activeRuleIds.contains('RULE_WIKI_LINK_INTEGRITY');
 
@@ -192,7 +196,7 @@ class ConsistencyCheckerEngine {
     final (characters, relations, events, lores, galleries, works) = await (
       (db.select(db.characters)..where((t) => t.worldId.equals(worldId))).get(),
       needRelations
-          ? db.relationDao.getRelationsByWorld(worldId)
+          ? _getRelationsByWorldForConsistency(worldId)
           : Future.value(const <Relation>[]),
       needEvents
           ? db.timelineDao.getEventsByWorld(worldId)
@@ -203,7 +207,7 @@ class ConsistencyCheckerEngine {
       needGalleries
           ? _getGalleriesByWorld(worldId)
           : Future.value(const <CharacterGallery>[]),
-      needStories
+      needWorks
           ? db.storyDao.getWorksByWorld(worldId)
           : Future.value(const <StoryWork>[]),
     ).wait;
@@ -377,23 +381,47 @@ class ConsistencyCheckerEngine {
     return (chapters, scenes);
   }
 
+  Future<List<Relation>> _getRelationsByWorldForConsistency(int worldId) async {
+    final rows = await db
+        .customSelect(
+          '''
+          SELECT DISTINCT r.*
+          FROM relations r
+          LEFT JOIN characters c_from ON c_from.id = r.from_character_id
+          LEFT JOIN characters c_to ON c_to.id = r.to_character_id
+          WHERE c_from.world_id = ? OR c_to.world_id = ?
+          ''',
+          variables: [Variable.withInt(worldId), Variable.withInt(worldId)],
+          readsFrom: {db.relations, db.characters},
+        )
+        .get();
+    return rows.map((row) => db.relations.map(row.data)).toList();
+  }
+
   Future<List<Relation>> _getRelationsByCharacterInWorld(
     int worldId,
     int characterId,
   ) async {
-    final rows =
-        await (db.select(db.relations).join([
-              innerJoin(
-                db.characters,
-                db.characters.id.equalsExp(db.relations.fromCharacterId),
-              ),
-            ])..where(
-              db.characters.worldId.equals(worldId) &
-                  (db.relations.fromCharacterId.equals(characterId) |
-                      db.relations.toCharacterId.equals(characterId)),
-            ))
-            .get();
-    return rows.map((row) => row.readTable(db.relations)).toList();
+    final rows = await db
+        .customSelect(
+          '''
+          SELECT DISTINCT r.*
+          FROM relations r
+          LEFT JOIN characters c_from ON c_from.id = r.from_character_id
+          LEFT JOIN characters c_to ON c_to.id = r.to_character_id
+          WHERE (r.from_character_id = ? OR r.to_character_id = ?)
+            AND (c_from.world_id = ? OR c_to.world_id = ?)
+          ''',
+          variables: [
+            Variable.withInt(characterId),
+            Variable.withInt(characterId),
+            Variable.withInt(worldId),
+            Variable.withInt(worldId),
+          ],
+          readsFrom: {db.relations, db.characters},
+        )
+        .get();
+    return rows.map((row) => db.relations.map(row.data)).toList();
   }
 
   Future<List<Character>> _getCharactersByIdsInWorld(
@@ -636,6 +664,22 @@ class ConsistencyCheckerEngine {
     return false;
   }
 
+  static bool _sceneHasExactCharacterId(StoryScene scene, int characterId) {
+    if (scene.povCharacterId == characterId) return true;
+    final raw = scene.characterIds.trim();
+    if (raw.isEmpty) return false;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        for (final item in decoded) {
+          final id = item is int ? item : int.tryParse(item.toString());
+          if (id == characterId) return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
   Future<List<StoryScene>> _getTimedScenesForCharacterInWorld(
     int worldId,
     int characterId,
@@ -663,6 +707,9 @@ class ConsistencyCheckerEngine {
           readsFrom: {db.storyScenes, db.storyChapters, db.storyWorks},
         )
         .get();
-    return rows.map((r) => db.storyScenes.map(r.data)).toList();
+    return rows
+        .map((r) => db.storyScenes.map(r.data))
+        .where((scene) => _sceneHasExactCharacterId(scene, characterId))
+        .toList();
   }
 }

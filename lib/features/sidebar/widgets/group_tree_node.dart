@@ -11,6 +11,7 @@ import '../group_dialog.dart';
 class GroupTreeNode extends ConsumerStatefulWidget {
   final Group group;
   final int worldId;
+  final bool isWorldLocked;
   final List<Character> allCharacters;
   final bool isSelected;
   final int? selectedCharacterId;
@@ -23,6 +24,7 @@ class GroupTreeNode extends ConsumerStatefulWidget {
     super.key,
     required this.group,
     required this.worldId,
+    this.isWorldLocked = false,
     required this.allCharacters,
     required this.isSelected,
     required this.selectedCharacterId,
@@ -45,9 +47,15 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = AppColors.accent(isDark);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 2.0);
+    final rowHeight = _characterRowHeight * textScale;
 
     final slivers = <Widget>[
-      SliverToBoxAdapter(child: _buildGroupHeader(context, isDark, accent)),
+      SliverToBoxAdapter(
+        child: _buildGroupHeader(context, isDark, accent, rowHeight),
+      ),
     ];
 
     if (widget.isExpanded) {
@@ -59,12 +67,13 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
           if (characters.isNotEmpty) {
             slivers.add(
               SliverFixedExtentList.builder(
-                itemExtent: _characterRowHeight,
+                itemExtent: rowHeight,
                 itemCount: characters.length,
                 itemBuilder: (context, index) => _buildCharacterRow(
                   character: characters[index],
                   isDark: isDark,
                   accent: accent,
+                  rowHeight: rowHeight,
                 ),
               ),
             );
@@ -78,9 +87,18 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
     return SliverMainAxisGroup(slivers: slivers);
   }
 
-  Widget _buildGroupHeader(BuildContext context, bool isDark, Color accent) {
+  Widget _buildGroupHeader(
+    BuildContext context,
+    bool isDark,
+    Color accent,
+    double rowHeight,
+  ) {
     return DragTarget<int>(
       onWillAcceptWithDetails: (details) {
+        final canAccept =
+            !widget.isWorldLocked &&
+            widget.allCharacters.any((c) => c.id == details.data);
+        if (!canAccept) return false;
         if (!_isDragOver) {
           setState(() => _isDragOver = true);
         }
@@ -94,6 +112,10 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
       onAcceptWithDetails: (details) async {
         if (_isDragOver) {
           setState(() => _isDragOver = false);
+        }
+        if (widget.isWorldLocked ||
+            !widget.allCharacters.any((c) => c.id == details.data)) {
+          return;
         }
         try {
           await ref
@@ -112,7 +134,7 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
           borderRadius: AppRadius.radiusSm,
           onTap: widget.onGroupTap,
           child: Container(
-            height: _characterRowHeight,
+            height: rowHeight,
             padding: const EdgeInsets.only(left: 18, right: 6),
             decoration: BoxDecoration(
               borderRadius: AppRadius.radiusSm,
@@ -204,6 +226,7 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
     required Character character,
     required bool isDark,
     required Color accent,
+    required double rowHeight,
   }) {
     final isSelected = widget.selectedCharacterId == character.id;
     return Draggable<int>(
@@ -233,7 +256,7 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
         borderRadius: AppRadius.radiusSm,
         onTap: () => widget.onCharacterSelected(character.id, widget.group.id),
         child: Container(
-          height: _characterRowHeight,
+          height: rowHeight,
           padding: const EdgeInsets.only(left: 40, right: 6),
           decoration: BoxDecoration(
             borderRadius: AppRadius.radiusSm,
@@ -252,6 +275,7 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
                 ),
                 child: Text(
                   character.name.isNotEmpty ? character.name[0] : '?',
+                  textScaler: TextScaler.noScaling,
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
@@ -278,10 +302,21 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
               ),
               // 从分组移除
               GestureDetector(
-                onTap: () {
-                  ref
-                      .read(groupActionsProvider)
-                      .removeCharacterFromGroup(character.id, widget.group.id);
+                onTap: () async {
+                  try {
+                    await ref
+                        .read(groupActionsProvider)
+                        .removeCharacterFromGroup(
+                          character.id,
+                          widget.group.id,
+                        );
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(
+                        context,
+                      ).showSnackBar(SnackBar(content: Text('$e')));
+                    }
+                  }
                 },
                 child: Icon(
                   Icons.close_rounded,
@@ -299,18 +334,27 @@ class _GroupTreeNodeState extends ConsumerState<GroupTreeNode> {
   void _confirmDelete(BuildContext context) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('删除分组'),
         content: Text('确定要删除"${widget.group.name}"吗？\n分组下的人物不会被删除。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('取消'),
           ),
           TextButton(
-            onPressed: () {
-              ref.read(groupActionsProvider).delete(widget.group.id);
-              Navigator.pop(context);
+            onPressed: () async {
+              try {
+                await ref.read(groupActionsProvider).delete(widget.group.id);
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+              } catch (e) {
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text('$e')));
+                }
+              }
             },
             child: const Text('删除', style: TextStyle(color: AppColors.danger)),
           ),

@@ -95,7 +95,12 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
             if (id != null) _selectedCharacterIds.add(id);
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint(
+          'StorySceneDialog: failed to decode characterIds '
+          '(sceneId=${s?.id}): $e',
+        );
+      }
     }
   }
 
@@ -117,6 +122,27 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
     try {
       final actions = ref.read(storyActionsProvider);
       final characterIdsList = _selectedCharacterIds.toList();
+      final characters =
+          ref.read(charactersByWorldProvider(widget.worldId)).valueOrNull ?? [];
+      final locations =
+          ref
+              .read(
+                loreEntitiesByTypeProvider((
+                  worldId: widget.worldId,
+                  entityType: 'location',
+                )),
+              )
+              .valueOrNull ??
+          [];
+      final safePovCharacterId =
+          (_povCharacterId != null &&
+              characters.any((c) => c.id == _povCharacterId))
+          ? _povCharacterId
+          : null;
+      final safeLocationId =
+          (_locationId != null && locations.any((l) => l.id == _locationId))
+          ? _locationId
+          : null;
 
       if (widget.scene == null) {
         final id = await actions.createScene(
@@ -124,8 +150,8 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
           title: _titleController.text.trim(),
           summary: _summaryController.text.trim(),
           content: _contentController.text.trim(),
-          povCharacterId: _povCharacterId,
-          locationId: _locationId,
+          povCharacterId: safePovCharacterId,
+          locationId: safeLocationId,
           locationName: _locationNameController.text.trim(),
           timelineTime: _timelineTimeController.text.trim(),
           mood: _moodController.text.trim(),
@@ -140,8 +166,8 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
           title: _titleController.text.trim(),
           summary: _summaryController.text.trim(),
           content: _contentController.text.trim(),
-          povCharacterId: _povCharacterId,
-          locationId: _locationId,
+          povCharacterId: safePovCharacterId,
+          locationId: safeLocationId,
           locationName: _locationNameController.text.trim(),
           timelineTime: _timelineTimeController.text.trim(),
           mood: _moodController.text.trim(),
@@ -178,6 +204,25 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
 
     final characters = charactersAsync.valueOrNull ?? [];
     final locations = locationsAsync.valueOrNull ?? [];
+
+    final effectivePovId =
+        (_povCharacterId != null &&
+            characters.any((c) => c.id == _povCharacterId))
+        ? _povCharacterId
+        : null;
+    final hasMissingPov =
+        charactersAsync.hasValue &&
+        _povCharacterId != null &&
+        effectivePovId == null;
+
+    final effectiveLocationId =
+        (_locationId != null && locations.any((l) => l.id == _locationId))
+        ? _locationId
+        : null;
+    final hasMissingLocation =
+        locationsAsync.hasValue &&
+        _locationId != null &&
+        effectiveLocationId == null;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -242,7 +287,8 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
 
                     // POV Character Dropdown
                     DropdownButtonFormField<int?>(
-                      initialValue: _povCharacterId,
+                      key: ValueKey<String>('pov_$effectivePovId'),
+                      initialValue: effectivePovId,
                       decoration: const InputDecoration(
                         labelText: 'POV 视点人物',
                         border: OutlineInputBorder(),
@@ -281,6 +327,27 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
                         });
                       },
                     ),
+                    if (hasMissingPov) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 16,
+                            color: theme.colorScheme.error,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '原关联 POV 人物已不存在，保存将清空此关联',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 16),
 
                     // Location Selection (Dropdown with Lore Location + Free Text)
@@ -288,7 +355,8 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<int?>(
-                            initialValue: _locationId,
+                            key: ValueKey<String>('loc_$effectiveLocationId'),
+                            initialValue: effectiveLocationId,
                             decoration: const InputDecoration(
                               labelText: '关联百科地点',
                               border: OutlineInputBorder(),
@@ -310,11 +378,13 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
                               setState(() {
                                 _locationId = val;
                                 if (val != null) {
-                                  final selectedLoc = locations.firstWhere(
-                                    (l) => l.id == val,
-                                  );
-                                  _locationNameController.text =
-                                      selectedLoc.name;
+                                  final selectedLoc = locations
+                                      .where((l) => l.id == val)
+                                      .firstOrNull;
+                                  if (selectedLoc != null) {
+                                    _locationNameController.text =
+                                        selectedLoc.name;
+                                  }
                                 }
                               });
                             },
@@ -335,6 +405,27 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
                         ),
                       ],
                     ),
+                    if (hasMissingLocation) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 16,
+                            color: theme.colorScheme.error,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '原关联百科地点已不存在，保存将清空此关联',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 16),
 
                     // Timeline Time & Mood

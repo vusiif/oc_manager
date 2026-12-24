@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/consistency/consistency_checker_engine.dart';
-import '../../../providers/consistency_provider.dart';
 
 /// An individual issue card tile in the consistency checker list.
 class ConsistencyIssueTile extends StatelessWidget {

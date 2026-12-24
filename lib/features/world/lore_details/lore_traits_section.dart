@@ -15,6 +15,25 @@ class LoreTraitsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final creedTextColor = isDark
+        ? Color.lerp(typeConfig.color, Colors.white, 0.35)!
+        : typeConfig.color;
+    final pinkTextColor = isDark
+        ? const Color(0xFFF472B6)
+        : const Color(0xFFBE185D);
+    final amberTextColor = isDark
+        ? const Color(0xFFFBBF24)
+        : const Color(0xFF92400E);
+    final tealTextColor = isDark
+        ? const Color(0xFF2DD4BF)
+        : const Color(0xFF0F766E);
+    final purpleTextColor = isDark
+        ? const Color(0xFFA78BFA)
+        : const Color(0xFF6D28D9);
+    final redTextColor = isDark
+        ? const Color(0xFFF87171)
+        : const Color(0xFFB91C1C);
 
     final factionCreed =
         (customFields['核心宗旨'] ?? customFields['组织信条'] ?? customFields['宗旨'])
@@ -92,7 +111,7 @@ class LoreTraitsSection extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: typeConfig.color,
+                      color: creedTextColor,
                     ),
                   ),
                 ),
@@ -126,10 +145,10 @@ class LoreTraitsSection extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '装备特效与威能：$itemEffect',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFFDB2777),
+                      color: pinkTextColor,
                     ),
                   ),
                 ),
@@ -164,7 +183,7 @@ class LoreTraitsSection extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: Colors.amber.shade900,
+                      color: amberTextColor,
                     ),
                   ),
                 ),
@@ -198,10 +217,10 @@ class LoreTraitsSection extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '生理与外貌特征：$raceTraits',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF0F766E),
+                      color: tealTextColor,
                     ),
                   ),
                 ),
@@ -236,10 +255,10 @@ class LoreTraitsSection extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '文化习俗与信仰：${raceHabits ?? ''}${raceHabits != null && raceFaith != null ? ' | 信仰崇拜：' : ''}${raceFaith ?? ''}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFFB45309),
+                      color: amberTextColor,
                     ),
                   ),
                 ),
@@ -273,10 +292,10 @@ class LoreTraitsSection extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '生效方式与威能表现：$abilityEffect',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF6D28D9),
+                      color: purpleTextColor,
                     ),
                   ),
                 ),
@@ -312,10 +331,10 @@ class LoreTraitsSection extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '修习前置与限制代价：${abilityRequirements != null && abilityRequirements.isNotEmpty ? '前置要求: $abilityRequirements' : ''}${abilityRequirements != null && abilityRequirements.isNotEmpty && abilityCost != null && abilityCost.isNotEmpty ? ' | ' : ''}${abilityCost != null && abilityCost.isNotEmpty ? '代价限制: $abilityCost' : ''}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFFB91C1C),
+                      color: redTextColor,
                     ),
                   ),
                 ),

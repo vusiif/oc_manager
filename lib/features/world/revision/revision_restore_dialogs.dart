@@ -3,7 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/database/app_database.dart';
 import '../../../core/history/diff/character_revision_diff.dart';
 import '../../../core/history/diff/lore_revision_diff.dart';
+import '../../../core/services/world_lock_guard.dart';
 import '../../../providers/revision_provider.dart';
+
+void _showRestoreErrorSnackBar(BuildContext context, Object error) {
+  if (!context.mounted) return;
+  final message = error is WorldLockedException
+      ? error.toString()
+      : '恢复失败：$error';
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(message),
+      backgroundColor: Theme.of(context).colorScheme.error,
+    ),
+  );
+}
 
 /// 角色、百科词条与编年史大事件的选择性安全恢复弹窗集合 (HISTORY-003 & HISTORY-004)
 class RevisionRestoreDialogs {
@@ -18,7 +32,11 @@ class RevisionRestoreDialogs {
   }) async {
     if (character == null) {
       if (onFallbackRestore != null) {
-        await onFallbackRestore(revision);
+        try {
+          await onFallbackRestore(revision);
+        } catch (e) {
+          if (context.mounted) _showRestoreErrorSnackBar(context, e);
+        }
       }
       return;
     }
@@ -184,23 +202,27 @@ class RevisionRestoreDialogs {
         restoreTags: restoreTags,
       );
 
-      final success = await ref
-          .read(revisionActionsProvider)
-          .restoreCharacterSelective(
-            revisionId: revision.id,
-            currentCharacter: character,
-            options: options,
-          );
+      try {
+        final success = await ref
+            .read(revisionActionsProvider)
+            .restoreCharacterSelective(
+              revisionId: revision.id,
+              currentCharacter: character,
+              options: options,
+            );
 
-      if (context.mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              success ? '已成功将设定选择性回滚至快照 “${revision.title}”' : '恢复失败，快照可能已失效',
+        if (context.mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                success ? '已成功将设定选择性回滚至快照 “${revision.title}”' : '恢复失败，快照可能已失效',
+              ),
             ),
-          ),
-        );
+          );
+        }
+      } catch (e) {
+        if (context.mounted) _showRestoreErrorSnackBar(context, e);
       }
     }
   }
@@ -389,23 +411,27 @@ class RevisionRestoreDialogs {
         restoreTags: restoreTags,
       );
 
-      final success = await ref
-          .read(revisionActionsProvider)
-          .restoreLoreSelective(
-            revisionId: revision.id,
-            currentLore: lore,
-            options: options,
-          );
+      try {
+        final success = await ref
+            .read(revisionActionsProvider)
+            .restoreLoreSelective(
+              revisionId: revision.id,
+              currentLore: lore,
+              options: options,
+            );
 
-      if (context.mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              success ? '已成功将设定选择性回滚至快照 “${revision.title}”' : '恢复失败，快照可能已失效',
+        if (context.mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                success ? '已成功将设定选择性回滚至快照 “${revision.title}”' : '恢复失败，快照可能已失效',
+              ),
             ),
-          ),
-        );
+          );
+        }
+      } catch (e) {
+        if (context.mounted) _showRestoreErrorSnackBar(context, e);
       }
     }
   }
@@ -438,18 +464,22 @@ class RevisionRestoreDialogs {
     );
 
     if (confirmed == true && context.mounted) {
-      final success = await ref
-          .read(revisionActionsProvider)
-          .restoreEvent(revisionId: revision.id, currentEvent: event);
-      if (context.mounted) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              success ? '已成功将事件回滚至快照 “${revision.title}”' : '恢复失败，快照可能已失效',
+      try {
+        final success = await ref
+            .read(revisionActionsProvider)
+            .restoreEvent(revisionId: revision.id, currentEvent: event);
+        if (context.mounted) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                success ? '已成功将事件回滚至快照 “${revision.title}”' : '恢复失败，快照可能已失效',
+              ),
             ),
-          ),
-        );
+          );
+        }
+      } catch (e) {
+        if (context.mounted) _showRestoreErrorSnackBar(context, e);
       }
     }
   }

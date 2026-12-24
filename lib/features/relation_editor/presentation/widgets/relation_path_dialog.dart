@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/design/design_tokens.dart';
 import '../../../../data/database/app_database.dart';
 import '../../analysis/relation_advanced_analysis.dart';
+import '../../domain/pedigree_gender_rules.dart';
 
 /// Dialog allowing creators to pick two characters and analyze their shortest connection.
 class RelationPathDialog extends StatefulWidget {
@@ -51,14 +53,23 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final charMap = {for (final c in widget.characters) c.id: c.name};
+    final isDark = theme.brightness == Brightness.dark;
+    final charMap = PedigreeGenderRules.buildDisambiguatedNameMap(
+      widget.characters,
+    );
 
     return AlertDialog(
-      title: const Row(
+      title: Row(
         children: [
-          Icon(Icons.route_rounded, color: Colors.blueAccent),
-          SizedBox(width: 8),
-          Text('人脉寻径与最短路径分析'),
+          Icon(Icons.route_rounded, color: AppColors.accent(isDark)),
+          const SizedBox(width: AppSpacing.sm),
+          const Expanded(
+            child: Text(
+              '人脉寻径与最短路径分析',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
       content: SizedBox(
@@ -75,12 +86,13 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.md),
               Row(
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<int>(
                       initialValue: _startId,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: '起点人物',
                         isDense: true,
@@ -90,7 +102,7 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                             (c) => DropdownMenuItem(
                               value: c.id,
                               child: Text(
-                                c.name,
+                                charMap[c.id] ?? c.name,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -104,16 +116,19 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                       },
                     ),
                   ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8.0),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                    ),
                     child: Icon(
                       Icons.arrow_forward_rounded,
-                      color: Colors.grey,
+                      color: AppColors.textMuted(isDark),
                     ),
                   ),
                   Expanded(
                     child: DropdownButtonFormField<int>(
                       initialValue: _targetId,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: '目标人物',
                         isDense: true,
@@ -123,7 +138,7 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                             (c) => DropdownMenuItem(
                               value: c.id,
                               child: Text(
-                                c.name,
+                                charMap[c.id] ?? c.name,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -139,7 +154,7 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: AppSpacing.md),
               Center(
                 child: FilledButton.icon(
                   onPressed: _startId != null && _targetId != null
@@ -153,21 +168,21 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                 const Divider(height: 32),
                 if (!_result!.found)
                   Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(AppSpacing.md - 4),
                     decoration: BoxDecoration(
-                      color: Colors.orange.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
+                      color: AppColors.warning.withValues(alpha: 0.1),
+                      borderRadius: AppRadius.radiusSm,
                       border: Border.all(
-                        color: Colors.orange.withValues(alpha: 0.3),
+                        color: AppColors.warning.withValues(alpha: 0.35),
                       ),
                     ),
                     child: Row(
                       children: [
                         const Icon(
                           Icons.info_outline_rounded,
-                          color: Colors.orange,
+                          color: AppColors.warning,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: AppSpacing.sm),
                         Expanded(
                           child: Text(
                             '未找到连通链路：【${charMap[_startId] ?? ""}】与【${charMap[_targetId] ?? ""}】在当前关系网中彼此处于隔离状态。',
@@ -179,13 +194,16 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                   )
                 else ...[
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        '发现最短链路（${_result!.hopCount} 步跃迁）',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
+                      Expanded(
+                        child: Text(
+                          '发现最短链路（${_result!.hopCount} 步跃迁）',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
                         ),
                       ),
                       if (widget.onHighlightPath != null)
@@ -201,11 +219,11 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                   ),
                   const SizedBox(height: 10),
                   Container(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(AppSpacing.md - 4),
                     decoration: BoxDecoration(
                       color: theme.colorScheme.surfaceContainerHighest
                           .withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: AppRadius.radiusSm,
                     ),
                     child: Column(
                       children: [
@@ -215,24 +233,28 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                               CircleAvatar(
                                 radius: 12,
                                 backgroundColor: i == 0
-                                    ? Colors.green
+                                    ? AppColors.success
                                     : (i == _result!.nodePath.length - 1
-                                          ? Colors.blue
-                                          : Colors.purple),
+                                          ? AppColors.info
+                                          : AppColors.brand),
                                 child: Text(
                                   '${i + 1}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 10,
-                                    color: Colors.white,
+                                    color: theme.colorScheme.onPrimary,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              Text(
-                                charMap[_result!.nodePath[i]] ?? '未知角色',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
+                              Flexible(
+                                child: Text(
+                                  charMap[_result!.nodePath[i]] ?? '未知角色',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                               if (i == 0)
@@ -273,15 +295,19 @@ class _RelationPathDialogState extends State<RelationPathDialog> {
                                   Container(
                                     width: 2,
                                     height: 20,
-                                    color: Colors.grey.withValues(alpha: 0.5),
+                                    color: AppColors.borderStrong(isDark),
                                   ),
                                   const SizedBox(width: 12),
-                                  Chip(
-                                    label: Text(
-                                      _result!.edgePath[i].relationType,
-                                      style: const TextStyle(fontSize: 11),
+                                  Flexible(
+                                    child: Chip(
+                                      label: Text(
+                                        _result!.edgePath[i].relationType,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                      visualDensity: VisualDensity.compact,
                                     ),
-                                    visualDensity: VisualDensity.compact,
                                   ),
                                 ],
                               ),

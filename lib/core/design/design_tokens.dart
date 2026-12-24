@@ -56,7 +56,7 @@ class AppColors {
   static const Color lightBorderStrong = Color(0xFFD0D4DC);
   static const Color lightTextPrimary = Color(0xFF111318);
   static const Color lightTextSecondary = Color(0xFF525866);
-  static const Color lightTextMuted = Color(0xFF8B92A2);
+  static const Color lightTextMuted = Color(0xFF5F6675);
 
   // 深色主题：Obsidian Graphite（中性纯粹石墨暗色，无紫/蓝偏色）
   static const Color darkBg = Color(0xFF0D0F12);
@@ -68,7 +68,7 @@ class AppColors {
   static const Color darkBorderStrong = Color(0xFF363C4A);
   static const Color darkTextPrimary = Color(0xFFF2F4F8);
   static const Color darkTextSecondary = Color(0xFFA0A7B5);
-  static const Color darkTextMuted = Color(0xFF697182);
+  static const Color darkTextMuted = Color(0xFF8E97AA);
 
   static Color bg(bool isDark) => isDark ? darkBg : lightBg;
   static Color surface(bool isDark) => isDark ? darkSurface : lightSurface;

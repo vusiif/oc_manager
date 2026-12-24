@@ -14,7 +14,13 @@
 - **无限动态画布与手势互斥锁**：关系图谱解除物理视口限制（`constrained: false`），引入 `_isNodeInteracting` 手势互斥锁彻底解决平移抢夺；三级 LOD (`full`, `medium`, `overview`) 全部支持桌面右键与触屏长按，平移缩放无边界限制。
 - **全工程单文件行数合规**：严格执行模块化拆分，保持高内聚低耦合；核心列表已全面虚拟化/分页。
 - **资源安全与无泄漏生命周期**：移除已 EOL 的 `sqlite3_flutter_libs` 直连 `sqlite3` 3.x；补齐世界观只读防误改锁与回收站/导出包全量百科与故事线覆盖。
-- **自动化测试套件**：全量 **426 项测试用例全部 100% 绿色通过**，`dart format` 0 变更（362 个文件），`flutter analyze` 保持 **0 issues**。
+- **自动化测试套件**：全量 **495 项测试用例全部 100% 绿色通过**，`dart format` 0 变更（368 个文件），`flutter analyze` 保持 **0 issues**。
+
+### Helium 全量审查整改闭环 (2026-12-24 · Batch A–D · 零 Schema 变更)
+- [x] **Batch A（P0 热修与回收站自动清理）**：补全世界观专属模板外键快照清理、`trashActionsProvider` 随 `databaseProvider` 重建与恢复后路由重置、启动幂等 30 天过期回收站自动清理、`ProjectBackupService` 回滚顺序/SHA-256/核心表/流式打包加固、`AndroidManifest.xml` 关闭自动备份、修复命令面板 pop 竞态、知识网络空筛选死循环与拖拽重绘、以及 4 处下拉框断言崩溃；
+- [x] **Batch B（数据安全隔离与领域引擎）**：`LoreRelations` 事务查重、`RelationActions.update` 保留分组并校跨界/自环、全链路补齐锁守卫与 `createdAt` 保护、`.ocpkg` `skip`/`overwrite` 与 `filterConfig` ID 重映射、剧本跨世界隔离、版本历史去重与单事务安全恢复、一致性解析与分析引擎公式修正、`PaletteExtractor` 原生释放；
+- [x] **Batch C（Relation Studio 2.0 稳定性）**：修复 `switchCanvas` 外部同步断链、`saveViewport` 屏蔽自重载、单步复合拖拽撤销、交叉联姻拓扑与谱系缓存、`SceneHitTester` 家族徽章优先级、SVG 控制字符清理、文本焦点空格吞噬、触屏空白长按、头像等比解码、Android 顶栏 100px 防溢出及 11 处弹窗控制器生命周期；
+- [x] **Batch D（UI/无障碍/CI/测试与包装卫生）**：全应用锁定只读态与异常反馈、海报/雷达图原生资源释放、侧栏/看板拖放隔离、搜索清空竞态、WCAG AA 对比度与大字号/360px 适配、v6/v12→v17 迁移测试、消除延时测试、Windows 元数据/`SetupIconFile`/CI Windows 测试与产物上传。
 
 ### 全链路性能优化闭环 (2026-12-12 · OPT-01 ~ OPT-06)
 - [x] **图形渲染与力导向排布优化 (OPT-01 & OPT-02)**：`RelationCanvasPainter` / `PedigreeEdgePainter` 落地徽章 `TextPainter` O(1) LRU 缓存、去非选中态逐项高斯模糊、解析式单 `Path` 虚线与单遍前景分桶，1,000N/3,000E Full LOD 单帧由 `210.95ms` 降至 **`13.07ms` (-93.8%)**；`KnowledgeNetworkLayoutEngine` 改用 `Float64List`/`Int32List` + 空间哈希网格、`KnowledgeNetworkPainter` 落地概览 LOD 裁剪与 O(1) LRU 边标签缓存，1,000N 力导向排布由 `865.48ms` 降至 **`11.59ms` (-98.7%)**，1.0x/0.2x 帧耗时降至 **`0.71ms`/`2.03ms` (-99.5%+)**；
@@ -203,7 +209,7 @@
 - [x] Windows 安装包（Inno Setup）
 - [x] Android APK
 - [x] GitHub Release v1.0.0
-- [x] 全套测试用例通过（9/9 passed）
+- [x] 全套自动化测试用例通过（已持续演进至 **495/495 passed**）
 
 ---
 

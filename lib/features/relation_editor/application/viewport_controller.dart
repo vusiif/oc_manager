@@ -18,6 +18,10 @@ class ViewportController {
   final Duration saveDebounce;
   final void Function(Object error)? onSaveError;
 
+  /// Optional wrapper marking viewport persistence as a self-write so the
+  /// owning session does not treat it as an external change.
+  final Future<T> Function<T>(Future<T> Function() action)? runInternalWrite;
+
   Timer? _saveTimer;
   int _worldId = 0;
   int _canvasId = 0;
@@ -31,6 +35,7 @@ class ViewportController {
     required GraphRepository repository,
     this.saveDebounce = const Duration(milliseconds: 350),
     this.onSaveError,
+    this.runInternalWrite,
   }) : _repository = repository;
 
   ViewportState get viewport => renderNotifier.value.viewport;
@@ -232,11 +237,17 @@ class ViewportController {
     final snapshot = renderNotifier.value.viewport;
     _isDirty = false;
     try {
-      await _repository.saveViewport(
+      Future<void> write() => _repository.saveViewport(
         worldId: worldId,
         canvasId: canvasId,
         viewport: snapshot,
       );
+      final wrap = runInternalWrite;
+      if (wrap != null) {
+        await wrap<void>(write);
+      } else {
+        await write();
+      }
     } catch (e) {
       onSaveError?.call(e);
     }

@@ -52,8 +52,26 @@ class _LoreEntityDialogState extends ConsumerState<LoreEntityDialog> {
   late LoreEntityType _selectedType;
   int? _selectedParentId;
   String? _coverImagePath;
+  Future<List<LoreEntity>>? _parentsFuture;
   final List<MapEntry<TextEditingController, TextEditingController>>
   _customFieldControllers = [];
+
+  bool _supportsHierarchy(LoreEntityType type) =>
+      type == LoreEntityType.location ||
+      type == LoreEntityType.faction ||
+      type == LoreEntityType.race ||
+      type == LoreEntityType.ability;
+
+  Future<List<LoreEntity>>? _loadParentsFuture() {
+    if (!_supportsHierarchy(_selectedType)) return null;
+    return ref
+        .read(loreDaoProvider)
+        .getAvailableParents(
+          widget.worldId,
+          currentEntityId: widget.entity?.id,
+          entityType: _selectedType.key,
+        );
+  }
 
   @override
   void initState() {
@@ -73,6 +91,8 @@ class _LoreEntityDialogState extends ConsumerState<LoreEntityDialog> {
     } else {
       _selectedType = LoreEntityType.location;
     }
+
+    _parentsFuture = _loadParentsFuture();
 
     if (e != null && e.customFields.isNotEmpty) {
       try {
@@ -105,12 +125,21 @@ class _LoreEntityDialogState extends ConsumerState<LoreEntityDialog> {
   }
 
   Future<void> _pickImage() async {
-    final picker = ImagePicker();
-    final picked = await picker.pickImage(source: ImageSource.gallery);
-    if (picked != null) {
-      final savedRelativePath = await ImageStorageService.instance
-          .saveAvatarImage(sourcePath: picked.path);
-      setState(() => _coverImagePath = savedRelativePath);
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(source: ImageSource.gallery);
+      if (picked != null) {
+        final savedRelativePath = await ImageStorageService.instance
+            .saveAvatarImage(sourcePath: picked.path);
+        if (!mounted) return;
+        setState(() => _coverImagePath = savedRelativePath);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('选择封面图片失败：$e')));
+      }
     }
   }
 
@@ -181,6 +210,7 @@ class _LoreEntityDialogState extends ConsumerState<LoreEntityDialog> {
         if (mounted) Navigator.pop(context, id);
       } else {
         final hasChanged =
+            widget.entity!.entityType != _selectedType.key ||
             widget.entity!.content != _contentController.text ||
             widget.entity!.name != _nameController.text.trim() ||
             widget.entity!.summary != _summaryController.text.trim() ||
@@ -292,24 +322,21 @@ class _LoreEntityDialogState extends ConsumerState<LoreEntityDialog> {
                                     : FontWeight.normal,
                               ),
                               onSelected: (val) {
-                                if (val) setState(() => _selectedType = type);
+                                if (val && _selectedType != type) {
+                                  setState(() {
+                                    _selectedType = type;
+                                    _selectedParentId = null;
+                                    _parentsFuture = _loadParentsFuture();
+                                  });
+                                }
                               },
                             );
                           }).toList(),
                         ),
-                        if (_selectedType == LoreEntityType.location ||
-                            _selectedType == LoreEntityType.faction ||
-                            _selectedType == LoreEntityType.race ||
-                            _selectedType == LoreEntityType.ability) ...[
+                        if (_supportsHierarchy(_selectedType)) ...[
                           const SizedBox(height: 12),
                           FutureBuilder<List<LoreEntity>>(
-                            future: ref
-                                .read(loreDaoProvider)
-                                .getAvailableParents(
-                                  widget.worldId,
-                                  currentEntityId: widget.entity?.id,
-                                  entityType: _selectedType.key,
-                                ),
+                            future: _parentsFuture,
                             builder: (context, snapshot) {
                               final parents = snapshot.data ?? [];
                               final hasMatchingParent =

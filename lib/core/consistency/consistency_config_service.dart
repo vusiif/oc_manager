@@ -1,6 +1,5 @@
 import 'dart:convert';
 import '../../data/database/app_database.dart';
-import '../../providers/consistency_provider.dart' show IssueHandlingStatus;
 import 'consistency_models.dart';
 
 /// Service managing persistence of consistency rule preferences and issue statuses (CONSIST-006).

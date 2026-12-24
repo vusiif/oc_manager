@@ -9,6 +9,8 @@ part 'trash_dao.g.dart';
 class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
   TrashDao(super.db);
 
+  static const int defaultAutoDeleteDays = 30;
+
   // 回收站
   Future<List<TrashData>> getAllTrash() => select(trash).get();
 
@@ -17,9 +19,27 @@ class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
   Future<int> removeFromTrash(int id) =>
       (delete(trash)..where((t) => t.id.equals(id))).go();
 
+  Future<int> deleteAllTrash() => delete(trash).go();
+
   Future<int> cleanOldTrash(DateTime before) => (delete(
     trash,
   )..where((t) => t.deletedAt.isSmallerThanValue(before))).go();
+
+  Future<int> cleanExpiredTrash({
+    DateTime? now,
+    int autoDeleteDays = defaultAutoDeleteDays,
+  }) async {
+    if (autoDeleteDays <= 0) return 0;
+    final effectiveNow = now ?? DateTime.now();
+    final items = await getAllTrash();
+    final expiredIds = <int>[
+      for (final item in items)
+        if (effectiveNow.difference(item.deletedAt).inDays >= autoDeleteDays)
+          item.id,
+    ];
+    if (expiredIds.isEmpty) return 0;
+    return (delete(trash)..where((t) => t.id.isIn(expiredIds))).go();
+  }
 
   // 备份
   Future<List<Backup>> getAllBackups() => select(backups).get();

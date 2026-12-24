@@ -602,6 +602,57 @@ class PedigreeActionCoordinator {
     return res;
   }
 
+  Future<void> handleMoveNodesAndAliasesCommit(
+    Map<int, Offset> previousPositions,
+    Map<int, Offset> nextPositions,
+    Map<String, Offset> aliasUpdates,
+  ) async {
+    if (_host.isDisposed) return;
+    final current = _host.renderNotifier.value;
+    if (_host.canvasId <= 0 ||
+        current.document.isWorldLocked ||
+        current.session.isReadOnly) {
+      _host.renderNotifier.value = current.copyWith(
+        transient: current.transient.copyWith(
+          nodePositionOverrides: const {},
+          aliasPositionOverrides: const {},
+        ),
+      );
+      return;
+    }
+
+    final moveCmd = MoveNodesCommand(
+      worldId: _host.worldId,
+      canvasId: _host.canvasId,
+      previousPositions: previousPositions,
+      nextPositions: nextPositions,
+    );
+    final mergedAliases = <String, Offset>{
+      ...current.session.aliasPositions,
+      ...aliasUpdates,
+    };
+    final aliasCmd = UpdateAliasPositionsCommand(
+      worldId: _host.worldId,
+      canvasId: _host.canvasId,
+      previousAliasPositions: current.session.aliasPositions,
+      nextAliasPositions: mergedAliases,
+      readCurrentFilter: () => _host.renderNotifier.value.session.filter,
+      label: moveCmd.label,
+    );
+
+    final composite = CompositeGraphCommand(
+      worldId: _host.worldId,
+      canvasId: _host.canvasId,
+      commands: [moveCmd, aliasCmd],
+      label: moveCmd.label,
+    );
+    if (composite.isNoOp) {
+      _host.clearNodePositionOverrides();
+      return;
+    }
+    await _host.dispatchCommand(composite);
+  }
+
   Future<void> handleMoveAliasesCommit(Map<String, Offset> updates) async {
     if (_host.isDisposed || updates.isEmpty) return;
     final current = _host.renderNotifier.value;

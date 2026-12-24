@@ -55,12 +55,15 @@ class StoryScriptMarkdownBuilder {
       buffer.writeln('| :--- | :---: | :--- | :---: | :---: |');
       for (final stat in castStats) {
         final c = stat.character;
-        final gender = c.gender.isNotEmpty ? c.gender : '-';
-        final firstApp = stat.firstAppearance != null
-            ? '${stat.firstAppearance!.chapter.title} (场景: ${stat.firstAppearance!.scene.title})'
-            : '-';
+        final name = _escapeTableCell(c.name);
+        final gender = _escapeTableCell(c.gender.isNotEmpty ? c.gender : '-');
+        final firstApp = _escapeTableCell(
+          stat.firstAppearance != null
+              ? '${stat.firstAppearance!.chapter.title} (场景: ${stat.firstAppearance!.scene.title})'
+              : '-',
+        );
         buffer.writeln(
-          '| **${c.name}** | $gender | $firstApp | ${stat.sceneCount} | ${stat.povCount} |',
+          '| **$name** | $gender | $firstApp | ${stat.sceneCount} | ${stat.povCount} |',
         );
       }
       buffer.writeln();
@@ -167,11 +170,13 @@ class StoryScriptMarkdownBuilder {
     overviewBuf.writeln();
     overviewBuf.writeln('**类型**：${work.type}  ');
     overviewBuf.writeln('**状态**：${work.status}  ');
-    final totalWords = chapters.fold<int>(0, (sum, c) => sum + c.wordCount);
-    overviewBuf.writeln('**规模**：${chapters.length} 章节 · $totalWords 字  ');
+    if (options.includeWordCountStats) {
+      final totalWords = chapters.fold<int>(0, (sum, c) => sum + c.wordCount);
+      overviewBuf.writeln('**规模**：${chapters.length} 章节 · $totalWords 字  ');
+    }
     overviewBuf.writeln();
 
-    if (work.summary.isNotEmpty) {
+    if (options.includeSynopsis && work.summary.isNotEmpty) {
       overviewBuf.writeln('## 故事梗概');
       overviewBuf.writeln();
       overviewBuf.writeln(work.summary);
@@ -185,12 +190,15 @@ class StoryScriptMarkdownBuilder {
       overviewBuf.writeln('| :--- | :---: | :--- | :---: | :---: |');
       for (final stat in castStats) {
         final c = stat.character;
-        final gender = c.gender.isNotEmpty ? c.gender : '-';
-        final firstApp = stat.firstAppearance != null
-            ? '${stat.firstAppearance!.chapter.title} (场景: ${stat.firstAppearance!.scene.title})'
-            : '-';
+        final name = _escapeTableCell(c.name);
+        final gender = _escapeTableCell(c.gender.isNotEmpty ? c.gender : '-');
+        final firstApp = _escapeTableCell(
+          stat.firstAppearance != null
+              ? '${stat.firstAppearance!.chapter.title} (场景: ${stat.firstAppearance!.scene.title})'
+              : '-',
+        );
         overviewBuf.writeln(
-          '| **${c.name}** | $gender | $firstApp | ${stat.sceneCount} | ${stat.povCount} |',
+          '| **$name** | $gender | $firstApp | ${stat.sceneCount} | ${stat.povCount} |',
         );
       }
     }
@@ -278,7 +286,18 @@ class StoryScriptMarkdownBuilder {
 
     final zipData = ZipEncoder().encode(archive);
     final file = File(outputPath);
+    if (!file.parent.existsSync()) {
+      file.parent.createSync(recursive: true);
+    }
     await file.writeAsBytes(zipData);
+  }
+
+  static String _escapeTableCell(String value) {
+    return value
+        .replaceAll('\r\n', ' ')
+        .replaceAll('\r', ' ')
+        .replaceAll('\n', ' ')
+        .replaceAll('|', r'\|');
   }
 
   static String _sanitizeFileName(String name) {

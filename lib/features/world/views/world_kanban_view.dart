@@ -7,6 +7,7 @@ import '../../../core/services/world_lock_guard.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
 import '../../../providers/group_provider.dart';
+import '../../../providers/world_provider.dart';
 
 enum KanbanGroupBy {
   status, // 按创作状态
@@ -60,6 +61,9 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isLocked =
+        ref.watch(worldByIdProvider(widget.worldId)).valueOrNull?.isLocked ??
+        false;
 
     return Column(
       children: [
@@ -127,15 +131,15 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
         // 泳道卡片横向滚动区域
         Expanded(
           child: _groupBy == KanbanGroupBy.status
-              ? _buildStatusKanban(context)
-              : _buildGroupKanban(context),
+              ? _buildStatusKanban(context, isLocked)
+              : _buildGroupKanban(context, isLocked),
         ),
       ],
     );
   }
 
   /// 按创作状态分列
-  Widget _buildStatusKanban(BuildContext context) {
+  Widget _buildStatusKanban(BuildContext context, bool isLocked) {
     return ListView.separated(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.all(16),
@@ -148,6 +152,8 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
             .toList();
 
         return _KanbanColumn(
+          worldId: widget.worldId,
+          isLocked: isLocked,
           title: status.label,
           icon: status.icon,
           color: status.color,
@@ -173,7 +179,7 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
   }
 
   /// 按阵营/分组分列
-  Widget _buildGroupKanban(BuildContext context) {
+  Widget _buildGroupKanban(BuildContext context, bool isLocked) {
     final columns = <_GroupColumnData>[];
 
     for (final g in widget.groups) {
@@ -192,6 +198,7 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
         final col = columns[index];
         return _GroupKanbanColumnWrapper(
           worldId: widget.worldId,
+          isLocked: isLocked,
           col: col,
           allGroups: widget.groups,
           allCharacters: widget.characters,
@@ -211,6 +218,7 @@ class _GroupColumnData {
 
 class _GroupKanbanColumnWrapper extends ConsumerWidget {
   final int worldId;
+  final bool isLocked;
   final _GroupColumnData col;
   final List<Group> allGroups;
   final List<Character> allCharacters;
@@ -218,6 +226,7 @@ class _GroupKanbanColumnWrapper extends ConsumerWidget {
 
   const _GroupKanbanColumnWrapper({
     required this.worldId,
+    required this.isLocked,
     required this.col,
     required this.allGroups,
     required this.allCharacters,
@@ -232,6 +241,8 @@ class _GroupKanbanColumnWrapper extends ConsumerWidget {
       final chars = charsAsync.valueOrNull ?? [];
 
       return _KanbanColumn(
+        worldId: worldId,
+        isLocked: isLocked,
         title: col.title,
         icon: Icons.shield_outlined,
         color: theme.colorScheme.primary,
@@ -265,6 +276,8 @@ class _GroupKanbanColumnWrapper extends ConsumerWidget {
       final unassignedChars = unassignedAsync.valueOrNull ?? [];
 
       return _KanbanColumn(
+        worldId: worldId,
+        isLocked: isLocked,
         title: col.title,
         icon: Icons.help_outline_rounded,
         color: theme.colorScheme.onSurfaceVariant,
@@ -292,6 +305,8 @@ class _GroupKanbanColumnWrapper extends ConsumerWidget {
 
 /// 单个看板列 (Column)
 class _KanbanColumn extends StatefulWidget {
+  final int worldId;
+  final bool isLocked;
   final String title;
   final IconData icon;
   final Color color;
@@ -304,6 +319,8 @@ class _KanbanColumn extends StatefulWidget {
   final bool showGroupMenu;
 
   const _KanbanColumn({
+    required this.worldId,
+    required this.isLocked,
     required this.title,
     required this.icon,
     required this.color,
@@ -396,14 +413,26 @@ class _KanbanColumnState extends State<_KanbanColumn> {
           Expanded(
             child: DragTarget<Character>(
               onWillAcceptWithDetails: (details) {
-                setState(() => _isDragOver = true);
+                if (widget.isLocked || details.data.worldId != widget.worldId) {
+                  return false;
+                }
+                if (!_isDragOver) {
+                  setState(() => _isDragOver = true);
+                }
                 return true;
               },
               onLeave: (_) {
-                setState(() => _isDragOver = false);
+                if (_isDragOver) {
+                  setState(() => _isDragOver = false);
+                }
               },
               onAcceptWithDetails: (details) async {
-                setState(() => _isDragOver = false);
+                if (_isDragOver) {
+                  setState(() => _isDragOver = false);
+                }
+                if (widget.isLocked || details.data.worldId != widget.worldId) {
+                  return;
+                }
                 await widget.onAcceptCharacter(details.data);
               },
               builder: (context, candidateData, rejectedData) {

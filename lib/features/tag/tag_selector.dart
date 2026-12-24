@@ -1,13 +1,52 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/services/world_lock_guard.dart';
 import '../../providers/tag_provider.dart';
 import '../../data/database/app_database.dart';
+
+/// Safely parses a 3-, 6-, or 8-char hex color string (with or without `#`),
+/// returning [fallback] instead of throwing on corrupt input.
+Color parseTagColor(String hex, {Color fallback = const Color(0xFF6366F1)}) {
+  try {
+    var cleaned = hex.trim();
+    if (cleaned.startsWith('#')) {
+      cleaned = cleaned.substring(1);
+    }
+    if (!RegExp(
+      r'^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$|^[0-9a-fA-F]{8}$',
+    ).hasMatch(cleaned)) {
+      return fallback;
+    }
+    if (cleaned.length == 3) {
+      cleaned =
+          'FF${cleaned[0]}${cleaned[0]}${cleaned[1]}${cleaned[1]}${cleaned[2]}${cleaned[2]}';
+    } else if (cleaned.length == 6) {
+      cleaned = 'FF$cleaned';
+    }
+    return Color(int.parse(cleaned, radix: 16));
+  } catch (_) {
+    return fallback;
+  }
+}
 
 class TagSelector extends ConsumerWidget {
   final int characterId;
 
   const TagSelector({super.key, required this.characterId});
+
+  void _showErrorSnackBar(BuildContext context, Object error, String prefix) {
+    if (!context.mounted) return;
+    final msg = error is WorldLockedException
+        ? error.toString()
+        : '$prefix: $error';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: Theme.of(context).colorScheme.error,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -47,17 +86,23 @@ class TagSelector extends ConsumerWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: tags.map((tag) {
-                    final color = _parseColor(tag.color);
+                    final color = parseTagColor(tag.color);
                     return Chip(
                       label: Text(tag.name),
                       backgroundColor: color.withValues(alpha: 0.2),
                       labelStyle: TextStyle(color: color),
                       deleteIcon: const Icon(Icons.close, size: 18),
                       onDeleted: () async {
-                        await ref
-                            .read(tagActionsProvider)
-                            .removeFromCharacter(characterId, tag.id);
-                        ref.invalidate(characterTagsProvider(characterId));
+                        try {
+                          await ref
+                              .read(tagActionsProvider)
+                              .removeFromCharacter(characterId, tag.id);
+                          ref.invalidate(characterTagsProvider(characterId));
+                        } catch (e) {
+                          if (context.mounted) {
+                            _showErrorSnackBar(context, e, '移除标签失败');
+                          }
+                        }
                       },
                     );
                   }).toList(),
@@ -109,7 +154,7 @@ class TagSelector extends ConsumerWidget {
                       itemBuilder: (context, index) {
                         final tag = allTags[index];
                         final isSelected = currentTagIds.contains(tag.id);
-                        final color = _parseColor(tag.color);
+                        final color = parseTagColor(tag.color);
 
                         return ListTile(
                           leading: CircleAvatar(
@@ -121,18 +166,24 @@ class TagSelector extends ConsumerWidget {
                               ? const Icon(Icons.check, color: Colors.green)
                               : null,
                           onTap: () async {
-                            if (isSelected) {
-                              await parentRef
-                                  .read(tagActionsProvider)
-                                  .removeFromCharacter(characterId, tag.id);
-                            } else {
-                              await parentRef
-                                  .read(tagActionsProvider)
-                                  .addToCharacter(characterId, tag.id);
+                            try {
+                              if (isSelected) {
+                                await parentRef
+                                    .read(tagActionsProvider)
+                                    .removeFromCharacter(characterId, tag.id);
+                              } else {
+                                await parentRef
+                                    .read(tagActionsProvider)
+                                    .addToCharacter(characterId, tag.id);
+                              }
+                              consumerRef.invalidate(
+                                characterTagsProvider(characterId),
+                              );
+                            } catch (e) {
+                              if (context.mounted) {
+                                _showErrorSnackBar(context, e, '更新角色标签失败');
+                              }
                             }
-                            consumerRef.invalidate(
-                              characterTagsProvider(characterId),
-                            );
                           },
                         );
                       },
@@ -172,6 +223,14 @@ class TagSelector extends ConsumerWidget {
             children: [
               TextField(
                 controller: nameController,
+                maxLength: 30,
+                buildCounter:
+                    (
+                      _, {
+                      required currentLength,
+                      required isFocused,
+                      maxLength,
+                    }) => null,
                 decoration: const InputDecoration(
                   labelText: '标签名称',
                   hintText: '例如：主角团、反派',
@@ -193,7 +252,7 @@ class TagSelector extends ConsumerWidget {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: _parseColor(color),
+                        color: parseTagColor(color),
                         shape: BoxShape.circle,
                         border: selectedColor == color
                             ? Border.all(color: Colors.black, width: 3)
@@ -213,11 +272,27 @@ class TagSelector extends ConsumerWidget {
             ElevatedButton(
               onPressed: () async {
                 final name = nameController.text.trim();
-                if (name.isNotEmpty) {
+                if (name.isEmpty) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('请输入标签名称')));
+                  return;
+                }
+                if (name.length > 30) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('标签名称长度不能超过 30 个字符')),
+                  );
+                  return;
+                }
+                try {
                   await ref
                       .read(tagActionsProvider)
                       .create(name, selectedColor);
                   if (context.mounted) Navigator.pop(context);
+                } catch (e) {
+                  if (context.mounted) {
+                    _showErrorSnackBar(context, e, '创建标签失败');
+                  }
                 }
               },
               child: const Text('创建'),
@@ -226,14 +301,6 @@ class TagSelector extends ConsumerWidget {
         ),
       ),
     ).then((_) => nameController.dispose());
-  }
-
-  Color _parseColor(String hex) {
-    hex = hex.replaceAll('#', '');
-    if (hex.length == 6) {
-      hex = 'FF$hex';
-    }
-    return Color(int.parse(hex, radix: 16));
   }
 }
 

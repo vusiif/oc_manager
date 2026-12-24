@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../domain/editor_state.dart' show EditorNodeViewMode;
+import '../domain/pedigree_gender_rules.dart' show PedigreeGender;
 import 'scene_geometry.dart';
 
 /// Ordered hit categories from highest to lowest priority:
@@ -33,6 +35,7 @@ class HitTestCandidate {
   final List<int> relationIds;
   final double distanceWorld;
   final int stableOrderKey;
+  final bool isLabelHit;
 
   const HitTestCandidate({
     required this.kind,
@@ -45,7 +48,11 @@ class HitTestCandidate {
     this.relationIds = const [],
     required this.distanceWorld,
     required this.stableOrderKey,
+    this.isLabelHit = false,
   });
+
+  int get effectivePriority =>
+      isLabelHit ? HitTargetKind.edgeLabel.priority : kind.priority;
 }
 
 /// Exact geometry-backed hit tester operating on [SceneGeometry].
@@ -59,10 +66,15 @@ class SceneHitTester {
     Set<int> portVisibleNodeIds = const {},
     double pathTolerancePx = 8.0,
     double portRadiusPx = 10.0,
+    EditorNodeViewMode? nodeViewMode,
+    Map<int, PedigreeGender>? nodePedigreeGenders,
   }) {
     final safeScale = (scale.isFinite && scale > 0) ? scale : 1.0;
     final portTol = portRadiusPx / safeScale;
     final pathTol = pathTolerancePx / safeScale;
+    final effectiveViewMode = nodeViewMode ?? geometry.nodeViewMode;
+    final effectiveGenders =
+        nodePedigreeGenders ?? geometry.nodePedigreeGenders;
     final candidates = <HitTestCandidate>[];
 
     // 1. Visible node connection ports (reverse z-order; primary nodes only)
@@ -93,7 +105,13 @@ class SceneHitTester {
     // 2. Node card bodies (reverse draw order = top-most first)
     for (int i = geometry.orderedNodes.length - 1; i >= 0; i--) {
       final node = geometry.orderedNodes[i];
-      if (node.bounds.contains(worldPos)) {
+      if (containsNodeShape(
+        geometry,
+        node,
+        worldPos,
+        nodeViewMode: effectiveViewMode,
+        nodePedigreeGenders: effectiveGenders,
+      )) {
         candidates.add(
           HitTestCandidate(
             kind: HitTargetKind.node,
@@ -150,6 +168,7 @@ class SceneHitTester {
             relationIds: group.memberRelationIds,
             distanceWorld: (worldPos - group.labelCenter).distance,
             stableOrderKey: group.memberRelationIds.first,
+            isLabelHit: true,
           ),
         );
       }
@@ -202,7 +221,7 @@ class SceneHitTester {
     }
 
     candidates.sort((a, b) {
-      final pCmp = a.kind.priority.compareTo(b.kind.priority);
+      final pCmp = a.effectivePriority.compareTo(b.effectivePriority);
       if (pCmp != 0) return pCmp;
       final dCmp = a.distanceWorld.compareTo(b.distanceWorld);
       if (dCmp != 0) return dCmp;
@@ -210,6 +229,36 @@ class SceneHitTester {
     });
 
     return candidates;
+  }
+
+  /// Shape-aware hit check for a single node card: uses exact ellipse/circle
+  /// distance for female nodes and L1 diamond distance for neutral/other nodes
+  /// in [EditorNodeViewMode.pedigree].
+  static bool containsNodeShape(
+    SceneGeometry geometry,
+    NodeGeometry node,
+    Offset worldPos, {
+    EditorNodeViewMode? nodeViewMode,
+    Map<int, PedigreeGender>? nodePedigreeGenders,
+  }) {
+    if (!node.bounds.contains(worldPos)) return false;
+    final viewMode = nodeViewMode ?? geometry.nodeViewMode;
+    if (viewMode != EditorNodeViewMode.pedigree) return true;
+
+    final genders = nodePedigreeGenders ?? geometry.nodePedigreeGenders;
+    final gender = genders[node.characterId];
+    if (gender == null || gender == PedigreeGender.male) return true;
+
+    final rx = node.bounds.width / 2.0;
+    final ry = node.bounds.height / 2.0;
+    if (rx <= 0 || ry <= 0) return false;
+
+    final nx = (worldPos.dx - node.center.dx).abs() / rx;
+    final ny = (worldPos.dy - node.center.dy).abs() / ry;
+    if (gender == PedigreeGender.female) {
+      return nx * nx + ny * ny <= 1.0;
+    }
+    return nx + ny <= 1.0;
   }
 
   /// Deduplicates edge/family hit candidates by logical selection target while
@@ -226,9 +275,13 @@ class SceneHitTester {
           c.kind != HitTargetKind.familyTrunk) {
         continue;
       }
-      final targetKey = c.kind == HitTargetKind.familyTrunk
-          ? 'family:${c.familyGroupKey}'
-          : 'rels:${c.relationIds.join(",")}';
+      final String targetKey;
+      if (c.relationIds.isNotEmpty) {
+        final sortedIds = List<int>.of(c.relationIds)..sort();
+        targetKey = 'rels:${sortedIds.join(",")}';
+      } else {
+        targetKey = 'family:${c.familyGroupKey}';
+      }
       if (seenTargets.add(targetKey)) {
         result.add(c);
       }

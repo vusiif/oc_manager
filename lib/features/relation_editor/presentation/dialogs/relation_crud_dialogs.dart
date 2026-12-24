@@ -37,252 +37,295 @@ Future<RelationEditDialogResult?> showEditRelationDialog({
   bool isFamilyMode = false,
   String fromGender = '',
   String toGender = '',
-}) async {
-  final isSelfLoop = edge.fromCharacterId == edge.toCharacterId;
-  final initialPresets = isFamilyMode
-      ? PedigreeGenderRules.allowedPedigreeRelationTypes(
-          fromGender: fromGender,
-          toGender: toGender,
-          isSelfLoop: isSelfLoop,
-        )
-      : defaultRelationTypes;
-  final isPreset = initialPresets.contains(edge.relationType);
-  String selectedType = isPreset ? edge.relationType : initialPresets.first;
-  bool isCustomType = !isPreset;
-  bool isBidirectional = edge.isBidirectional;
-  bool reversed = false;
-  final customController = TextEditingController(
-    text: isPreset ? '' : edge.relationType,
-  );
-  final noteController = TextEditingController(text: edge.note ?? '');
-
-  final result = await showDialog<RelationEditDialogResult>(
+}) {
+  return showDialog<RelationEditDialogResult>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) {
-        final currentFromGender = reversed ? toGender : fromGender;
-        final currentToGender = reversed ? fromGender : toGender;
-        final currentFromName = reversed ? toName : fromName;
-        final currentToName = reversed ? fromName : toName;
+    builder: (_) => _EditRelationDialog(
+      edge: edge,
+      fromName: fromName,
+      toName: toName,
+      isFamilyMode: isFamilyMode,
+      fromGender: fromGender,
+      toGender: toGender,
+    ),
+  );
+}
 
-        final allowedPresets = isFamilyMode
-            ? PedigreeGenderRules.allowedPedigreeRelationTypes(
-                fromGender: currentFromGender,
-                toGender: currentToGender,
-                isSelfLoop: isSelfLoop,
-              )
-            : defaultRelationTypes;
+class _EditRelationDialog extends StatefulWidget {
+  final GraphEdgeData edge;
+  final String fromName;
+  final String toName;
+  final bool isFamilyMode;
+  final String fromGender;
+  final String toGender;
 
-        // Preserve user intent instead of silently mutating selectedType to
-        // allowedPresets.first (e.g. '亲子') when endpoints/genders do not match.
-        final isPresetIncompatible =
-            isFamilyMode &&
-            !isCustomType &&
-            !allowedPresets.contains(selectedType);
-        final displayPresets = <String>[
-          ...allowedPresets,
-          if (isPresetIncompatible) selectedType,
-        ];
+  const _EditRelationDialog({
+    required this.edge,
+    required this.fromName,
+    required this.toName,
+    required this.isFamilyMode,
+    required this.fromGender,
+    required this.toGender,
+  });
 
-        final effectiveType = isCustomType
-            ? customController.text.trim()
-            : selectedType;
-        final isFamilyType = familyRelationTypes.contains(effectiveType);
+  @override
+  State<_EditRelationDialog> createState() => _EditRelationDialogState();
+}
 
-        final isDirectionGenderMismatch =
-            isFamilyMode &&
-            !isSelfLoop &&
-            !isBidirectional &&
-            effectiveType.isNotEmpty &&
-            PedigreeGenderRules.shouldSwapEndpointsForParentChild(
-              fromGender: currentFromGender,
-              toGender: currentToGender,
-              relationType: effectiveType,
-            );
+class _EditRelationDialogState extends State<_EditRelationDialog> {
+  late final bool _isSelfLoop;
+  late String _selectedType;
+  late bool _isCustomType;
+  late bool _isBidirectional;
+  bool _reversed = false;
+  late final TextEditingController _customController;
+  late final TextEditingController _noteController;
 
-        final hasGenderMismatch =
-            isPresetIncompatible || isDirectionGenderMismatch;
-        final blocksSaveForGenderMismatch =
-            isPresetIncompatible ||
-            (!isCustomType && isDirectionGenderMismatch);
+  @override
+  void initState() {
+    super.initState();
+    _isSelfLoop = widget.edge.fromCharacterId == widget.edge.toCharacterId;
+    final initialPresets = widget.isFamilyMode
+        ? PedigreeGenderRules.allowedPedigreeRelationTypes(
+            fromGender: widget.fromGender,
+            toGender: widget.toGender,
+            isSelfLoop: _isSelfLoop,
+          )
+        : defaultRelationTypes;
+    final isPreset = initialPresets.contains(widget.edge.relationType);
+    _selectedType = isPreset ? widget.edge.relationType : initialPresets.first;
+    _isCustomType = !isPreset;
+    _isBidirectional = widget.edge.isBidirectional;
+    _customController = TextEditingController(
+      text: isPreset ? '' : widget.edge.relationType,
+    );
+    _noteController = TextEditingController(text: widget.edge.note ?? '');
+  }
 
-        final suggestedParentChildType = isFamilyMode
-            ? PedigreeGenderRules.inferParentChildType(
-                parentGender: currentFromGender,
-                childGender: currentToGender,
-              )
-            : null;
+  @override
+  void dispose() {
+    _customController.dispose();
+    _noteController.dispose();
+    super.dispose();
+  }
 
-        return AlertDialog(
-          title: const Text('编辑关系'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+  @override
+  Widget build(BuildContext context) {
+    final currentFromGender = _reversed ? widget.toGender : widget.fromGender;
+    final currentToGender = _reversed ? widget.fromGender : widget.toGender;
+    final currentFromName = _reversed ? widget.toName : widget.fromName;
+    final currentToName = _reversed ? widget.fromName : widget.toName;
+
+    final allowedPresets = widget.isFamilyMode
+        ? PedigreeGenderRules.allowedPedigreeRelationTypes(
+            fromGender: currentFromGender,
+            toGender: currentToGender,
+            isSelfLoop: _isSelfLoop,
+          )
+        : defaultRelationTypes;
+
+    // Preserve user intent instead of silently mutating selectedType to
+    // allowedPresets.first (e.g. '亲子') when endpoints/genders do not match.
+    final isPresetIncompatible =
+        widget.isFamilyMode &&
+        !_isCustomType &&
+        !allowedPresets.contains(_selectedType);
+    final displayPresets = <String>[
+      ...allowedPresets,
+      if (isPresetIncompatible) _selectedType,
+    ];
+
+    final effectiveType = _isCustomType
+        ? _customController.text.trim()
+        : _selectedType;
+    final isFamilyType = familyRelationTypes.contains(effectiveType);
+
+    final isDirectionGenderMismatch =
+        widget.isFamilyMode &&
+        !_isSelfLoop &&
+        !_isBidirectional &&
+        effectiveType.isNotEmpty &&
+        PedigreeGenderRules.shouldSwapEndpointsForParentChild(
+          fromGender: currentFromGender,
+          toGender: currentToGender,
+          relationType: effectiveType,
+        );
+
+    final hasGenderMismatch = isPresetIncompatible || isDirectionGenderMismatch;
+    final blocksSaveForGenderMismatch =
+        isPresetIncompatible || (!_isCustomType && isDirectionGenderMismatch);
+
+    final suggestedParentChildType = widget.isFamilyMode
+        ? PedigreeGenderRules.inferParentChildType(
+            parentGender: currentFromGender,
+            childGender: currentToGender,
+          )
+        : null;
+
+    return AlertDialog(
+      title: const Text('编辑关系'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            RelationDirectionHeader(
+              fromName: currentFromName,
+              toName: currentToName,
+              isSelfLoop: _isSelfLoop,
+              isFamilyType: isFamilyType,
+              isBidirectional: _isBidirectional,
+              onReverse: () => setState(() => _reversed = !_reversed),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text('关系类型', style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
               children: [
-                RelationDirectionHeader(
-                  fromName: currentFromName,
-                  toName: currentToName,
-                  isSelfLoop: isSelfLoop,
-                  isFamilyType: isFamilyType,
-                  isBidirectional: isBidirectional,
-                  onReverse: () => setState(() => reversed = !reversed),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Text('关系类型', style: Theme.of(ctx).textTheme.bodySmall),
-                const SizedBox(height: AppSpacing.xs),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final t in displayPresets)
-                      ChoiceChip(
-                        avatar: isPresetIncompatible && t == selectedType
-                            ? const Icon(
-                                Icons.warning_amber_rounded,
-                                size: 14,
-                                color: AppColors.warning,
-                              )
-                            : null,
-                        label: Text(t, style: const TextStyle(fontSize: 12)),
-                        selected: !isCustomType && selectedType == t,
-                        onSelected: (_) => setState(() {
-                          selectedType = t;
-                          isCustomType = false;
-                          if (isFamilyMode && allowedPresets.contains(t)) {
-                            if (spouseRelationTypes.contains(t) ||
-                                genderbendRelationTypes.contains(t)) {
-                              isBidirectional = true;
-                            } else if (familyRelationTypes.contains(t)) {
-                              isBidirectional = false;
-                              if (!isSelfLoop &&
-                                  PedigreeGenderRules.shouldSwapEndpointsForParentChild(
-                                    fromGender: currentFromGender,
-                                    toGender: currentToGender,
-                                    relationType: t,
-                                  )) {
-                                reversed = !reversed;
-                              }
-                            }
+                for (final t in displayPresets)
+                  ChoiceChip(
+                    avatar: isPresetIncompatible && t == _selectedType
+                        ? const Icon(
+                            Icons.warning_amber_rounded,
+                            size: 14,
+                            color: AppColors.warning,
+                          )
+                        : null,
+                    label: Text(t, style: const TextStyle(fontSize: 12)),
+                    selected: !_isCustomType && _selectedType == t,
+                    onSelected: (_) => setState(() {
+                      _selectedType = t;
+                      _isCustomType = false;
+                      if (widget.isFamilyMode && allowedPresets.contains(t)) {
+                        if (spouseRelationTypes.contains(t) ||
+                            genderbendRelationTypes.contains(t)) {
+                          _isBidirectional = true;
+                        } else if (familyRelationTypes.contains(t)) {
+                          _isBidirectional = false;
+                          if (!_isSelfLoop &&
+                              PedigreeGenderRules.shouldSwapEndpointsForParentChild(
+                                fromGender: currentFromGender,
+                                toGender: currentToGender,
+                                relationType: t,
+                              )) {
+                            _reversed = !_reversed;
                           }
-                        }),
-                      ),
-                    ChoiceChip(
-                      label: const Text('自定义', style: TextStyle(fontSize: 12)),
-                      selected: isCustomType,
-                      onSelected: (_) => setState(() => isCustomType = true),
-                    ),
-                  ],
-                ),
-                if (hasGenderMismatch) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  _RelationGenderMismatchBanner(
-                    selectedLabel: effectiveType,
-                    fromName: currentFromName,
-                    toName: currentToName,
-                    isPresetIncompatible: isPresetIncompatible,
-                    isCustomType: isCustomType,
-                    suggestedType:
-                        suggestedParentChildType != null &&
-                            suggestedParentChildType != effectiveType &&
-                            allowedPresets.contains(suggestedParentChildType)
-                        ? suggestedParentChildType
-                        : null,
-                    showNeutralFallback:
-                        suggestedParentChildType != '亲子' &&
-                        effectiveType != '亲子' &&
-                        allowedPresets.contains('亲子'),
-                    onApplyPreset: (nextType) => setState(() {
-                      selectedType = nextType;
-                      isCustomType = false;
-                      isBidirectional = false;
+                        }
+                      }
                     }),
-                    onConvertToCustom: !isCustomType
-                        ? () => setState(() {
-                            isCustomType = true;
-                            customController.text = selectedType;
-                          })
-                        : null,
                   ),
-                ],
-                if (isCustomType) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  TextField(
-                    controller: customController,
-                    maxLength: 50,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(labelText: '自定义关系名称'),
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.sm),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('双向关系'),
-                  value: isBidirectional,
-                  onChanged: (v) => setState(() => isBidirectional = v),
-                ),
-                if (isFamilyType) const FamilyBidirectionalHint(),
-                TextField(
-                  controller: noteController,
-                  maxLength: 200,
-                  decoration: const InputDecoration(labelText: '备注（可选）'),
+                ChoiceChip(
+                  label: const Text('自定义', style: TextStyle(fontSize: 12)),
+                  selected: _isCustomType,
+                  onSelected: (_) => setState(() => _isCustomType = true),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-              onPressed: () async {
-                final confirmed = await showDeleteRelationsConfirmDialog(
-                  context: ctx,
-                  count: 1,
-                  isFamilyGroup: false,
-                );
-                if (confirmed && ctx.mounted) {
-                  Navigator.pop(ctx, const RelationEditDeleted());
-                }
-              },
-              child: const Text('删除'),
+            if (hasGenderMismatch) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _RelationGenderMismatchBanner(
+                selectedLabel: effectiveType,
+                fromName: currentFromName,
+                toName: currentToName,
+                isPresetIncompatible: isPresetIncompatible,
+                isCustomType: _isCustomType,
+                suggestedType:
+                    suggestedParentChildType != null &&
+                        suggestedParentChildType != effectiveType &&
+                        allowedPresets.contains(suggestedParentChildType)
+                    ? suggestedParentChildType
+                    : null,
+                showNeutralFallback:
+                    suggestedParentChildType != '亲子' &&
+                    effectiveType != '亲子' &&
+                    allowedPresets.contains('亲子'),
+                onApplyPreset: (nextType) => setState(() {
+                  _selectedType = nextType;
+                  _isCustomType = false;
+                  _isBidirectional = false;
+                }),
+                onConvertToCustom: !_isCustomType
+                    ? () => setState(() {
+                        _isCustomType = true;
+                        _customController.text = _selectedType;
+                      })
+                    : null,
+              ),
+            ],
+            if (_isCustomType) ...[
+              const SizedBox(height: AppSpacing.sm),
+              TextField(
+                controller: _customController,
+                maxLength: 50,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(labelText: '自定义关系名称'),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('双向关系'),
+              value: _isBidirectional,
+              onChanged: (v) => setState(() => _isBidirectional = v),
             ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: effectiveType.isEmpty || blocksSaveForGenderMismatch
-                  ? null
-                  : () {
-                      final note = noteController.text.trim();
-                      Navigator.pop(
-                        ctx,
-                        RelationEditUpdated(
-                          edge.copyWith(
-                            fromCharacterId: reversed
-                                ? edge.toCharacterId
-                                : edge.fromCharacterId,
-                            toCharacterId: reversed
-                                ? edge.fromCharacterId
-                                : edge.toCharacterId,
-                            relationType: effectiveType,
-                            isBidirectional: isBidirectional,
-                            note: note.isEmpty ? null : note,
-                            clearNote: note.isEmpty,
-                          ),
-                        ),
-                      );
-                    },
-              child: const Text('保存'),
+            if (isFamilyType) const FamilyBidirectionalHint(),
+            TextField(
+              controller: _noteController,
+              maxLength: 200,
+              decoration: const InputDecoration(labelText: '备注（可选）'),
             ),
           ],
-        );
-      },
-    ),
-  );
-
-  customController.dispose();
-  noteController.dispose();
-  return result;
+        ),
+      ),
+      actions: [
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+          onPressed: () async {
+            final confirmed = await showDeleteRelationsConfirmDialog(
+              context: context,
+              count: 1,
+              isFamilyGroup: false,
+            );
+            if (confirmed && context.mounted) {
+              Navigator.pop(context, const RelationEditDeleted());
+            }
+          },
+          child: const Text('删除'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: effectiveType.isEmpty || blocksSaveForGenderMismatch
+              ? null
+              : () {
+                  final note = _noteController.text.trim();
+                  Navigator.pop(
+                    context,
+                    RelationEditUpdated(
+                      widget.edge.copyWith(
+                        fromCharacterId: _reversed
+                            ? widget.edge.toCharacterId
+                            : widget.edge.fromCharacterId,
+                        toCharacterId: _reversed
+                            ? widget.edge.fromCharacterId
+                            : widget.edge.toCharacterId,
+                        relationType: effectiveType,
+                        isBidirectional: _isBidirectional,
+                        note: note.isEmpty ? null : note,
+                        clearNote: note.isEmpty,
+                      ),
+                    ),
+                  );
+                },
+          child: const Text('保存'),
+        ),
+      ],
+    );
+  }
 }
 
 class _RelationGenderMismatchBanner extends StatelessWidget {

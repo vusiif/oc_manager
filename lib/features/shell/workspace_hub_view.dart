@@ -39,8 +39,17 @@ class WorkspaceHubView extends ConsumerWidget {
             onPrimaryAction: () => _showCreateWorldDialog(context),
             secondaryActionLabel: '体验示例世界观',
             onSecondaryAction: () async {
-              final id = await SampleWorldService.createAndRefresh(ref);
-              onSelectWorld(id);
+              try {
+                final id = await SampleWorldService.createAndRefresh(ref);
+                if (!context.mounted) return;
+                onSelectWorld(id);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text('导入示例世界观失败：$e')));
+                }
+              }
             },
           );
         }
@@ -111,7 +120,11 @@ class WorkspaceHubView extends ConsumerWidget {
                           crossAxisCount: crossAxisCount,
                           crossAxisSpacing: AppSpacing.md,
                           mainAxisSpacing: AppSpacing.md,
-                          mainAxisExtent: 132,
+                          mainAxisExtent:
+                              132.0 *
+                              MediaQuery.textScalerOf(
+                                context,
+                              ).scale(1.0).clamp(1.0, 2.0),
                         ),
                         itemCount: worlds.length,
                         itemBuilder: (context, index) {

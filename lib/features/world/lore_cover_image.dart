@@ -36,13 +36,16 @@ class _LoreCoverImageState extends State<LoreCoverImage> {
   void didUpdateWidget(LoreCoverImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imagePath != widget.imagePath) {
+      _file = null;
+      _loading = true;
       _loadFile();
     }
   }
 
   Future<void> _loadFile() async {
-    if (widget.imagePath == null || widget.imagePath!.trim().isEmpty) {
-      if (mounted) {
+    final requestedPath = widget.imagePath;
+    if (requestedPath == null || requestedPath.trim().isEmpty) {
+      if (mounted && widget.imagePath == requestedPath) {
         setState(() {
           _file = null;
           _loading = false;
@@ -52,14 +55,14 @@ class _LoreCoverImageState extends State<LoreCoverImage> {
     }
 
     final file = await ImageStorageService.instance.resolveImageFile(
-      widget.imagePath,
+      requestedPath,
     );
-    if (mounted) {
-      setState(() {
-        _file = file;
-        _loading = false;
-      });
-    }
+    final exists = file != null && await file.exists();
+    if (!mounted || widget.imagePath != requestedPath) return;
+    setState(() {
+      _file = exists ? file : null;
+      _loading = false;
+    });
   }
 
   @override
@@ -67,7 +70,7 @@ class _LoreCoverImageState extends State<LoreCoverImage> {
     if (_loading) {
       return const SizedBox();
     }
-    if (_file != null && _file!.existsSync()) {
+    if (_file != null) {
       return Image.file(
         _file!,
         fit: widget.fit,

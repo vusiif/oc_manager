@@ -210,9 +210,18 @@ class DriftGraphRepository implements GraphRepository {
               .skip(1)
               .listen(emitChange, onError: controller.addError),
         );
+        // Viewport-only writes (pan/zoom persistence) must not look like an
+        // external change, so compare a viewport-insensitive projection.
         subscriptions.add(
           _db.canvasDao
               .watchCanvasesByWorld(worldId)
+              .map(
+                (canvases) => [
+                  for (final c in canvases)
+                    '${c.id}|${c.worldId}|${c.name}|${c.canvasType}|'
+                        '${c.description}|${c.isDefault}|${c.filterConfig}',
+                ],
+              )
               .distinct(listEquals)
               .skip(1)
               .listen(emitChange, onError: controller.addError),
@@ -445,10 +454,6 @@ class DriftGraphRepository implements GraphRepository {
     }
 
     await WorldLockGuard.assertUnlocked(_db, worldId);
-    await _assertCharactersBelongToWorld(
-      worldId: worldId,
-      characterIds: [relation.fromCharacterId, relation.toCharacterId],
-    );
 
     final existing = await (_db.select(
       _db.relations,
@@ -456,6 +461,16 @@ class DriftGraphRepository implements GraphRepository {
     if (existing == null) {
       throw StateError('Relation ${relation.relationId} not found.');
     }
+
+    await _assertCharactersBelongToWorld(
+      worldId: worldId,
+      characterIds: [
+        existing.fromCharacterId,
+        existing.toCharacterId,
+        relation.fromCharacterId,
+        relation.toCharacterId,
+      ],
+    );
 
     final trimmedNote = relation.note?.trim();
     final effectiveNote = (trimmedNote == null || trimmedNote.isEmpty)
@@ -484,9 +499,16 @@ class DriftGraphRepository implements GraphRepository {
     if (uniqueIds.isEmpty) return;
 
     await WorldLockGuard.assertUnlocked(_db, worldId);
-    final rows = await (_db.select(
-      _db.relations,
-    )..where((r) => r.id.isIn(uniqueIds))).get();
+    final rows = <Relation>[];
+    for (var i = 0; i < uniqueIds.length; i += 450) {
+      final chunk = uniqueIds.sublist(
+        i,
+        i + 450 > uniqueIds.length ? uniqueIds.length : i + 450,
+      );
+      rows.addAll(
+        await (_db.select(_db.relations)..where((r) => r.id.isIn(chunk))).get(),
+      );
+    }
     final charIds = <int>{};
     for (final row in rows) {
       charIds.add(row.fromCharacterId);

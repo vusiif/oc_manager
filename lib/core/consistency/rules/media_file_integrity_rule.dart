@@ -80,10 +80,11 @@ class MediaFileIntegrityRule extends ConsistencyRule {
       }
     }
 
-    // 3. 检查百科封面（仅在全量模式）
+    // 3. 检查百科封面与故事作品封面（仅在全量模式）
     if (!context.isSingleCharacterMode) {
       for (final lore in context.lores) {
-        if (lore.coverImagePath != null && lore.coverImagePath!.isNotEmpty) {
+        if (lore.coverImagePath != null &&
+            lore.coverImagePath!.trim().isNotEmpty) {
           final file = await storage.resolveImageFile(lore.coverImagePath);
           if (file == null || !file.existsSync()) {
             issues.add(
@@ -99,6 +100,30 @@ class MediaFileIntegrityRule extends ConsistencyRule {
                 targetType: 'lore',
                 targetId: lore.id,
                 targetName: lore.name,
+              ),
+            );
+          }
+        }
+      }
+
+      for (final work in context.works) {
+        if (work.coverImagePath != null &&
+            work.coverImagePath!.trim().isNotEmpty) {
+          final file = await storage.resolveImageFile(work.coverImagePath);
+          if (file == null || !file.existsSync()) {
+            issues.add(
+              ConsistencyIssue(
+                id: 'media_work_cover_missing_${work.id}',
+                ruleId: ruleId,
+                category: category,
+                severity: IssueSeverity.error,
+                title: '故事作品封面丢失',
+                description: '故事作品《${work.title}》关联的封面图片在沙盒磁盘上已不存在。',
+                suggestion: '重新上传该作品的封面图，或在作品设置中移除失效封面引用。',
+                evidence: '缺失封面路径: ${work.coverImagePath}',
+                targetType: 'story',
+                targetId: work.id,
+                targetName: work.title,
               ),
             );
           }

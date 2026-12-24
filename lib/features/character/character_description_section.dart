@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/history/models/character_snapshot.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../core/util/wiki_link_parser.dart';
 import '../../providers/character_provider.dart';
@@ -62,20 +64,35 @@ class _CharacterDescriptionSectionState
   Future<void> _saveDescription() async {
     final newText = _controller.text;
     if (newText != widget.character.description) {
-      if (widget.character.description.trim().isNotEmpty) {
+      final previousDescription = widget.character.description;
+      try {
         await ref
-            .read(revisionActionsProvider)
-            .recordRevision(
-              worldId: widget.worldId,
-              entityType: 'character',
-              entityId: widget.character.id,
-              content: widget.character.description,
-            );
+            .read(characterActionsProvider)
+            .update(widget.character.copyWith(description: newText));
+        if (previousDescription.trim().isNotEmpty) {
+          await ref
+              .read(revisionActionsProvider)
+              .recordRevision(
+                worldId: widget.worldId,
+                entityType: 'character',
+                entityId: widget.character.id,
+                content: previousDescription,
+              );
+        }
+        if (!mounted) return;
+        ref.invalidate(characterByIdProvider(widget.character.id));
+      } catch (e) {
+        if (mounted) {
+          final msg = e is WorldLockedException ? e.toString() : '保存描述失败: $e';
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(msg),
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+          );
+        }
+        return;
       }
-      await ref
-          .read(characterActionsProvider)
-          .update(widget.character.copyWith(description: newText));
-      ref.invalidate(characterByIdProvider(widget.character.id));
     }
     if (mounted) {
       setState(() => _isEditing = false);
@@ -159,11 +176,14 @@ class _CharacterDescriptionSectionState
                   color: theme.colorScheme.primary,
                 ),
                 const SizedBox(width: 8),
-                const Text(
-                  '详细设定与小传',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                const Expanded(
+                  child: Text(
+                    '详细设定与小传',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
-                const Spacer(),
                 if (_isEditing) ...[
                   TextButton.icon(
                     onPressed: () => _showInsertLinkDialog(allChars),
@@ -171,15 +191,17 @@ class _CharacterDescriptionSectionState
                     label: const Text('插入双向链接'),
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 4),
                   FilledButton.icon(
                     onPressed: _saveDescription,
                     icon: const Icon(Icons.check_rounded, size: 16),
                     label: const Text('完成'),
                     style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                     ),
                   ),
                 ] else ...[
@@ -196,13 +218,35 @@ class _CharacterDescriptionSectionState
                         currentContent: widget.character.description,
                         character: widget.character,
                         onRestore: (rev) async {
-                          await ref
-                              .read(revisionActionsProvider)
-                              .restoreCharacterDescription(
-                                revisionId: rev.id,
-                                character: widget.character,
+                          try {
+                            await ref
+                                .read(revisionActionsProvider)
+                                .restoreCharacterDescription(
+                                  revisionId: rev.id,
+                                  character: widget.character,
+                                );
+                            if (!mounted) return;
+                            final parsed = CharacterSnapshot.parse(
+                              rev.content,
+                              defaultName: widget.character.name,
+                              defaultTimestamp: rev.createdAt,
+                            );
+                            _controller.text = parsed.description;
+                          } catch (e) {
+                            if (context.mounted) {
+                              final msg = e is WorldLockedException
+                                  ? e.toString()
+                                  : '恢复历史版本失败: $e';
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(msg),
+                                  backgroundColor: Theme.of(
+                                    context,
+                                  ).colorScheme.error,
+                                ),
                               );
-                          _controller.text = rev.content;
+                            }
+                          }
                         },
                       );
                     },

@@ -17,6 +17,7 @@ class GroupDialog extends ConsumerStatefulWidget {
 class _GroupDialogState extends ConsumerState<GroupDialog> {
   late final TextEditingController _nameController;
   bool _isEdit = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -54,43 +55,64 @@ class _GroupDialogState extends ConsumerState<GroupDialog> {
           child: const Text('取消'),
         ),
         ElevatedButton(
-          onPressed: () => _save(context),
+          onPressed: _isSaving ? null : () => _save(context),
           child: Text(_isEdit ? '保存' : '创建'),
         ),
       ],
     );
   }
 
-  void _save(BuildContext context) {
+  Future<void> _save(BuildContext context) async {
     final name = _nameController.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty || _isSaving) return;
 
-    if (_isEdit) {
-      ref.read(groupActionsProvider).update(widget.group!.copyWith(name: name));
-    } else {
-      ref
-          .read(groupActionsProvider)
-          .create(worldId: widget.worldId, name: name);
+    setState(() => _isSaving = true);
+    try {
+      if (_isEdit) {
+        await ref
+            .read(groupActionsProvider)
+            .update(widget.group!.copyWith(name: name));
+      } else {
+        await ref
+            .read(groupActionsProvider)
+            .create(worldId: widget.worldId, name: name);
+      }
+      if (context.mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _isSaving = false);
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
+      }
     }
-    Navigator.pop(context);
   }
 
   void _delete(BuildContext context) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('删除分组'),
         content: Text('确定要删除"${widget.group!.name}"吗？\n分组下的人物不会被删除。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogCtx),
             child: const Text('取消'),
           ),
           TextButton(
-            onPressed: () {
-              ref.read(groupActionsProvider).delete(widget.group!.id);
-              Navigator.pop(context); // 关闭确认对话框
-              Navigator.pop(context); // 关闭编辑对话框
+            onPressed: () async {
+              try {
+                await ref.read(groupActionsProvider).delete(widget.group!.id);
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx); // 关闭确认对话框
+                if (context.mounted) Navigator.pop(context); // 关闭编辑对话框
+              } catch (e) {
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text('$e')));
+                }
+              }
             },
             child: const Text('删除', style: TextStyle(color: Colors.red)),
           ),

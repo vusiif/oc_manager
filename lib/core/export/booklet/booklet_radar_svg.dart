@@ -55,7 +55,7 @@ String generateRadarSvg(List<CharacterStat> stats) {
   final dataPoints = <String>[];
   for (int i = 0; i < count; i++) {
     final s = stats[i];
-    final ratio = s.maxValue > 0 ? (s.value / s.maxValue).clamp(0.0, 1.0) : 0.0;
+    final ratio = _safeStatRatio(s);
     final r = radius * ratio;
     final angle = -math.pi / 2 + i * angleStep;
     final x = cx + r * math.cos(angle);
@@ -70,7 +70,7 @@ String generateRadarSvg(List<CharacterStat> stats) {
   // Data vertex dots
   for (int i = 0; i < count; i++) {
     final s = stats[i];
-    final ratio = s.maxValue > 0 ? (s.value / s.maxValue).clamp(0.0, 1.0) : 0.0;
+    final ratio = _safeStatRatio(s);
     final r = radius * ratio;
     final angle = -math.pi / 2 + i * angleStep;
     final x = cx + r * math.cos(angle);
@@ -82,6 +82,15 @@ String generateRadarSvg(List<CharacterStat> stats) {
 
   sb.writeln('</svg>');
   return sb.toString();
+}
+
+double _safeStatRatio(CharacterStat stat) {
+  if (!stat.value.isFinite || !stat.maxValue.isFinite || stat.maxValue <= 0) {
+    return 0.0;
+  }
+  final raw = stat.value / stat.maxValue;
+  if (!raw.isFinite) return 0.0;
+  return raw.clamp(0.0, 1.0);
 }
 
 String _escapeXml(String text) {

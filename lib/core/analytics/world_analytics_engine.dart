@@ -72,7 +72,15 @@ class WorldAnalyticsEngine {
     required Map<int, List<int>> characterGroupMap, // characterId -> groupIds
   }) {
     final totalChars = characters.length;
-    final totalRels = relations.length;
+    final validCharIds = {for (final c in characters) c.id};
+    final validRelations = relations
+        .where(
+          (r) =>
+              validCharIds.contains(r.fromCharacterId) &&
+              validCharIds.contains(r.toCharacterId),
+        )
+        .toList();
+    final totalRels = validRelations.length;
 
     if (totalChars == 0) {
       return const WorldAnalyticsData(
@@ -165,7 +173,7 @@ class WorldAnalyticsEngine {
     int unassignedCount = 0;
 
     for (final c in characters) {
-      final gIds = characterGroupMap[c.id] ?? const [];
+      final gIds = (characterGroupMap[c.id] ?? const []).toSet();
       if (gIds.isEmpty) {
         unassignedCount++;
       } else {
@@ -227,19 +235,27 @@ class WorldAnalyticsEngine {
       neighborsMap[c.id] = <int>{};
     }
 
-    for (final r in relations) {
-      outDegreeMap[r.fromCharacterId] =
-          (outDegreeMap[r.fromCharacterId] ?? 0) + 1;
-      inDegreeMap[r.toCharacterId] = (inDegreeMap[r.toCharacterId] ?? 0) + 1;
+    final undirectedEdges = <(int, int)>{};
 
-      neighborsMap[r.fromCharacterId]?.add(r.toCharacterId);
+    for (final r in validRelations) {
+      final fromId = r.fromCharacterId;
+      final toId = r.toCharacterId;
+
+      outDegreeMap[fromId] = (outDegreeMap[fromId] ?? 0) + 1;
+      inDegreeMap[toId] = (inDegreeMap[toId] ?? 0) + 1;
+
       if (r.isBidirectional) {
-        neighborsMap[r.toCharacterId]?.add(r.fromCharacterId);
-        // 双向也计入对等度
-        inDegreeMap[r.fromCharacterId] =
-            (inDegreeMap[r.fromCharacterId] ?? 0) + 1;
-        outDegreeMap[r.toCharacterId] =
-            (outDegreeMap[r.toCharacterId] ?? 0) + 1;
+        inDegreeMap[fromId] = (inDegreeMap[fromId] ?? 0) + 1;
+        outDegreeMap[toId] = (outDegreeMap[toId] ?? 0) + 1;
+      }
+
+      if (fromId != toId) {
+        // 无向连通邻居度：无论单向还是双向，均记录两端互通
+        neighborsMap[fromId]?.add(toId);
+        neighborsMap[toId]?.add(fromId);
+
+        final pair = fromId < toId ? (fromId, toId) : (toId, fromId);
+        undirectedEdges.add(pair);
       }
     }
 
@@ -265,23 +281,28 @@ class WorldAnalyticsEngine {
       );
     }
 
-    // 归一化评分并降序排序
-    final normalizedRanking = centralities.map((item) {
-      final score = maxDegree > 0 ? (item.totalDegree / maxDegree) : 0.0;
-      return CharacterCentrality(
-        character: item.character,
-        inDegree: item.inDegree,
-        outDegree: item.outDegree,
-        totalDegree: item.totalDegree,
-        centralityScore: score,
-      );
-    }).toList()..sort((a, b) => b.totalDegree.compareTo(a.totalDegree));
+    // 归一化评分并按连接度降序排序（相同度数按角色 ID 升序稳定排序）
+    final normalizedRanking =
+        centralities.map((item) {
+          final score = maxDegree > 0 ? (item.totalDegree / maxDegree) : 0.0;
+          return CharacterCentrality(
+            character: item.character,
+            inDegree: item.inDegree,
+            outDegree: item.outDegree,
+            totalDegree: item.totalDegree,
+            centralityScore: score,
+          );
+        }).toList()..sort((a, b) {
+          final cmp = b.totalDegree.compareTo(a.totalDegree);
+          if (cmp != 0) return cmp;
+          return a.character.id.compareTo(b.character.id);
+        });
 
-    // 计算网络密度：D = 2E / (N * (N - 1)) （针对 N >= 2 的无向化网络参考值）
+    // 计算简单无向网络密度：D = E_unique / (N * (N - 1) / 2)（排除自环与重复边）
     double density = 0.0;
     if (totalChars >= 2) {
       final maxPossibleEdges = totalChars * (totalChars - 1) / 2.0;
-      density = (totalRels / maxPossibleEdges).clamp(0.0, 1.0);
+      density = (undirectedEdges.length / maxPossibleEdges).clamp(0.0, 1.0);
     }
 
     final avgRels = totalChars > 0 ? (totalRels * 2.0 / totalChars) : 0.0;

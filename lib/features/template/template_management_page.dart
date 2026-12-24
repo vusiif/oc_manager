@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/design/components/confirmation_dialog.dart';
 import '../../core/design/components/empty_state.dart';
 import '../../core/design/design_tokens.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../providers/template_provider.dart';
 import '../../data/database/app_database.dart';
 import 'template_dialog.dart';
@@ -219,9 +220,22 @@ class _TemplateTile extends ConsumerWidget {
       confirmLabel: '删除',
       isDestructive: true,
     );
-    if (!confirmed) return;
-    await ref.read(templateActionsProvider).delete(template.id);
-    ref.invalidate(globalTemplatesProvider);
+    if (!confirmed || !context.mounted) return;
+    try {
+      await ref.read(templateActionsProvider).delete(template.id);
+      if (!context.mounted) return;
+      ref.invalidate(globalTemplatesProvider);
+    } catch (e) {
+      if (context.mounted) {
+        final msg = e is WorldLockedException ? e.toString() : '删除模板失败: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _deleteField(
@@ -236,8 +250,21 @@ class _TemplateTile extends ConsumerWidget {
       confirmLabel: '删除',
       isDestructive: true,
     );
-    if (!confirmed) return;
-    await ref.read(templateActionsProvider).removeField(fieldId);
-    ref.invalidate(templateFieldsProvider(template.id));
+    if (!confirmed || !context.mounted) return;
+    try {
+      await ref.read(templateActionsProvider).removeField(fieldId);
+      if (!context.mounted) return;
+      ref.invalidate(templateFieldsProvider(template.id));
+    } catch (e) {
+      if (context.mounted) {
+        final msg = e is WorldLockedException ? e.toString() : '删除字段失败: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    }
   }
 }

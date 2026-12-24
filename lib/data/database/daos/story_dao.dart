@@ -125,6 +125,17 @@ class StoryDao extends DatabaseAccessor<AppDatabase> with _$StoryDaoMixin {
   Future<int> updateWorkPartial(int id, StoryWorksCompanion entry) =>
       (update(storyWorks)..where((t) => t.id.equals(id))).write(entry);
 
+  static const int _inChunkSize = 450;
+
+  Iterable<List<T>> _chunkList<T>(List<T> items) sync* {
+    for (var i = 0; i < items.length; i += _inChunkSize) {
+      yield items.sublist(
+        i,
+        i + _inChunkSize > items.length ? items.length : i + _inChunkSize,
+      );
+    }
+  }
+
   Future<void> deleteWork(int id) {
     return transaction(() async {
       // 级联删除该作品下的所有场景与章节
@@ -133,10 +144,8 @@ class StoryDao extends DatabaseAccessor<AppDatabase> with _$StoryDaoMixin {
       )..where((t) => t.workId.equals(id))).get();
       final chapterIds = chapters.map((c) => c.id).toList();
 
-      if (chapterIds.isNotEmpty) {
-        await (delete(
-          storyScenes,
-        )..where((t) => t.chapterId.isIn(chapterIds))).go();
+      for (final chunk in _chunkList(chapterIds)) {
+        await (delete(storyScenes)..where((t) => t.chapterId.isIn(chunk))).go();
       }
       await (delete(storyChapters)..where((t) => t.workId.equals(id))).go();
       await (delete(storyWorks)..where((t) => t.id.equals(id))).go();
@@ -168,15 +177,28 @@ class StoryDao extends DatabaseAccessor<AppDatabase> with _$StoryDaoMixin {
         .get();
   }
 
-  Future<List<StoryChapter>> getChaptersByWorks(List<int> workIds) {
-    if (workIds.isEmpty) return Future.value([]);
-    return (select(storyChapters)
-          ..where((t) => t.workId.isIn(workIds))
-          ..orderBy([
-            (t) => OrderingTerm.asc(t.sortOrder),
-            (t) => OrderingTerm.asc(t.id),
-          ]))
-        .get();
+  Future<List<StoryChapter>> getChaptersByWorks(List<int> workIds) async {
+    final uniqueIds = workIds.toSet().toList();
+    if (uniqueIds.isEmpty) return [];
+    final results = <StoryChapter>[];
+    for (final chunk in _chunkList(uniqueIds)) {
+      results.addAll(
+        await (select(storyChapters)
+              ..where((t) => t.workId.isIn(chunk))
+              ..orderBy([
+                (t) => OrderingTerm.asc(t.sortOrder),
+                (t) => OrderingTerm.asc(t.id),
+              ]))
+            .get(),
+      );
+    }
+    if (uniqueIds.length > _inChunkSize) {
+      results.sort((a, b) {
+        final cmp = a.sortOrder.compareTo(b.sortOrder);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+    }
+    return results;
   }
 
   Stream<List<StoryChapter>> watchChaptersByWork(int workId) {
@@ -219,15 +241,28 @@ class StoryDao extends DatabaseAccessor<AppDatabase> with _$StoryDaoMixin {
         .get();
   }
 
-  Future<List<StoryScene>> getScenesByChapters(List<int> chapterIds) {
-    if (chapterIds.isEmpty) return Future.value([]);
-    return (select(storyScenes)
-          ..where((t) => t.chapterId.isIn(chapterIds))
-          ..orderBy([
-            (t) => OrderingTerm.asc(t.sortOrder),
-            (t) => OrderingTerm.asc(t.id),
-          ]))
-        .get();
+  Future<List<StoryScene>> getScenesByChapters(List<int> chapterIds) async {
+    final uniqueIds = chapterIds.toSet().toList();
+    if (uniqueIds.isEmpty) return [];
+    final results = <StoryScene>[];
+    for (final chunk in _chunkList(uniqueIds)) {
+      results.addAll(
+        await (select(storyScenes)
+              ..where((t) => t.chapterId.isIn(chunk))
+              ..orderBy([
+                (t) => OrderingTerm.asc(t.sortOrder),
+                (t) => OrderingTerm.asc(t.id),
+              ]))
+            .get(),
+      );
+    }
+    if (uniqueIds.length > _inChunkSize) {
+      results.sort((a, b) {
+        final cmp = a.sortOrder.compareTo(b.sortOrder);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+    }
+    return results;
   }
 
   Stream<List<StoryScene>> watchScenesByChapter(int chapterId) {
@@ -271,11 +306,14 @@ class StoryDao extends DatabaseAccessor<AppDatabase> with _$StoryDaoMixin {
         : <Character>[];
     final charMap = {for (final c in characters) c.id: c};
 
-    final locations = locationIds.isNotEmpty
-        ? await (db.select(
-            db.loreEntities,
-          )..where((t) => t.id.isIn(locationIds.toList()))).get()
-        : <LoreEntity>[];
+    final locations = <LoreEntity>[];
+    for (final chunk in _chunkList(locationIds.toList())) {
+      locations.addAll(
+        await (db.select(
+          db.loreEntities,
+        )..where((t) => t.id.isIn(chunk))).get(),
+      );
+    }
     final locMap = {for (final l in locations) l.id: l};
 
     return rawScenes.map((s) {
@@ -311,14 +349,21 @@ class StoryDao extends DatabaseAccessor<AppDatabase> with _$StoryDaoMixin {
       return (chapterCount: 0, sceneCount: 0, totalWords: 0);
     }
     final chapterIds = chapters.map((c) => c.id).toList();
-    final scenes = await (select(
-      storyScenes,
-    )..where((t) => t.chapterId.isIn(chapterIds))).get();
+    var sceneCount = 0;
+    final countExp = storyScenes.id.count();
+    for (final chunk in _chunkList(chapterIds)) {
+      final row =
+          await (selectOnly(storyScenes)
+                ..addColumns([countExp])
+                ..where(storyScenes.chapterId.isIn(chunk)))
+              .getSingle();
+      sceneCount += row.read(countExp) ?? 0;
+    }
     final totalWords = chapters.fold<int>(0, (sum, c) => sum + c.wordCount);
 
     return (
       chapterCount: chapters.length,
-      sceneCount: scenes.length,
+      sceneCount: sceneCount,
       totalWords: totalWords,
     );
   }
@@ -383,9 +428,7 @@ class StoryDao extends DatabaseAccessor<AppDatabase> with _$StoryDaoMixin {
     final workIds = works.map((w) => w.id).toList();
 
     // 3. 查询所有章节，确保严格遵循：所属作品顺序 -> 章节序号 -> 章节ID
-    final chapters = await (select(
-      storyChapters,
-    )..where((t) => t.workId.isIn(workIds))).get();
+    final chapters = await getChaptersByWorks(workIds);
     if (chapters.isEmpty) {
       return CharacterAppearanceSummary(
         characterId: characterId,
@@ -413,9 +456,7 @@ class StoryDao extends DatabaseAccessor<AppDatabase> with _$StoryDaoMixin {
     final chapterIds = chapters.map((c) => c.id).toList();
 
     // 4. 查询所有场景，按章节时序与分镜序号升序
-    final scenes = await (select(
-      storyScenes,
-    )..where((t) => t.chapterId.isIn(chapterIds))).get();
+    final scenes = await getScenesByChapters(chapterIds);
 
     // 确保场景严格按照：所属章节顺序 -> 场景分镜序号 -> 场景自增 ID 排序
     scenes.sort((a, b) {
@@ -479,9 +520,7 @@ class StoryDao extends DatabaseAccessor<AppDatabase> with _$StoryDaoMixin {
     };
     final chapterIds = chapters.map((c) => c.id).toList();
 
-    final scenes = await (select(
-      storyScenes,
-    )..where((t) => t.chapterId.isIn(chapterIds))).get();
+    final scenes = await getScenesByChapters(chapterIds);
     if (scenes.isEmpty) return const [];
 
     scenes.sort((a, b) {

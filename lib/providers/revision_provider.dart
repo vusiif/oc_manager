@@ -11,6 +11,7 @@ import '../core/history/models/event_snapshot.dart';
 import 'database_provider.dart';
 import 'character_provider.dart';
 import 'lore_provider.dart';
+import 'tag_provider.dart';
 import 'timeline_provider.dart';
 
 final revisionsProvider =
@@ -139,6 +140,24 @@ class RevisionActions {
     return success;
   }
 
+  void _assertRevisionTarget(
+    EntityRevision targetRev, {
+    required String expectedEntityType,
+    required int expectedEntityId,
+    required int expectedWorldId,
+  }) {
+    if (targetRev.entityType != expectedEntityType ||
+        targetRev.entityId != expectedEntityId ||
+        targetRev.worldId != expectedWorldId) {
+      throw ArgumentError(
+        'Revision #${targetRev.id} '
+        '(${targetRev.entityType}:${targetRev.entityId}@w${targetRev.worldId}) '
+        'does not match target '
+        '($expectedEntityType:$expectedEntityId@w$expectedWorldId).',
+      );
+    }
+  }
+
   /// 选择性安全恢复人物设定 (HISTORY-003)
   Future<bool> restoreCharacterSelective({
     required int revisionId,
@@ -150,9 +169,13 @@ class RevisionActions {
     final dao = _ref.read(revisionDaoProvider);
     final targetRev = await dao.getRevisionById(revisionId);
     if (targetRev == null) return false;
-    if (targetRev.worldId != currentCharacter.worldId) {
-      await WorldLockGuard.assertUnlocked(db, targetRev.worldId);
-    }
+
+    _assertRevisionTarget(
+      targetRev,
+      expectedEntityType: 'character',
+      expectedEntityId: currentCharacter.id,
+      expectedWorldId: currentCharacter.worldId,
+    );
 
     final targetSnapshot = CharacterSnapshot.parse(
       targetRev.content,
@@ -160,43 +183,63 @@ class RevisionActions {
       defaultTimestamp: targetRev.createdAt,
     );
 
-    // 1. 回滚前强制自动为当前完整状态创建安全备份快照
-    await recordCharacterSnapshot(
-      character: currentCharacter,
-      title: '回滚前自动归档',
-      source: 'restore_backup',
-      note: '在恢复至快照 “${targetRev.title}” 前自动保存',
-    );
-
-    // 2. 根据选项分步选择性还原
-    var updatedChar = currentCharacter;
-
-    // 2.1 还原基本信息 (姓名、性别、立绘等)
-    if (options.restoreBasicInfo) {
-      updatedChar = updatedChar.copyWith(
-        name: targetSnapshot.name.isNotEmpty
-            ? targetSnapshot.name
-            : updatedChar.name,
-        gender: targetSnapshot.gender ?? updatedChar.gender,
-        avatarPath: drift.Value(targetSnapshot.avatarPath),
+    await db.transaction(() async {
+      // 1. 回滚前强制自动为当前完整状态创建安全备份快照
+      final backupSnapshot = await buildCurrentCharacterSnapshot(
+        currentCharacter,
+        source: 'restore_backup',
+        note: '在恢复至快照 “${targetRev.title}” 前自动保存',
       );
-    }
-
-    // 2.2 还原人设小传长文本
-    if (options.restoreDescription) {
-      updatedChar = updatedChar.copyWith(
-        description: targetSnapshot.description,
+      await db.revisionDao.recordRevision(
+        worldId: currentCharacter.worldId,
+        entityType: 'character',
+        entityId: currentCharacter.id,
+        content: backupSnapshot.toJsonString(),
+        title: '回滚前自动归档',
       );
-    }
 
-    // 写入人物表更新
-    if (options.restoreBasicInfo || options.restoreDescription) {
-      await _ref.read(characterActionsProvider).update(updatedChar);
-    }
+      // 2. 根据选项分步选择性还原
+      var updatedChar = currentCharacter;
 
-    // 2.3 还原自定义字段
-    if (options.restoreCustomFields && targetSnapshot.schemaVersion > 0) {
-      await db.transaction(() async {
+      // 2.1 还原基本信息 (姓名、性别、立绘等)
+      if (options.restoreBasicInfo) {
+        updatedChar = updatedChar.copyWith(
+          name: targetSnapshot.name.isNotEmpty
+              ? targetSnapshot.name
+              : updatedChar.name,
+          gender: targetSnapshot.gender ?? updatedChar.gender,
+          avatarPath: drift.Value(targetSnapshot.avatarPath),
+        );
+      }
+
+      // 2.2 还原人设小传长文本
+      if (options.restoreDescription) {
+        updatedChar = updatedChar.copyWith(
+          description: targetSnapshot.description,
+        );
+      }
+
+      // 写入人物表更新
+      if (options.restoreBasicInfo || options.restoreDescription) {
+        await db.characterDao.updateCharacter(
+          CharactersCompanion(
+            id: drift.Value(updatedChar.id),
+            worldId: drift.Value(updatedChar.worldId),
+            name: drift.Value(updatedChar.name),
+            avatarPath: drift.Value(updatedChar.avatarPath),
+            gender: drift.Value(updatedChar.gender),
+            description: drift.Value(updatedChar.description),
+            status: drift.Value(updatedChar.status),
+            isFavorite: drift.Value(updatedChar.isFavorite),
+            isPinned: drift.Value(updatedChar.isPinned),
+            createdAt: drift.Value(updatedChar.createdAt),
+            updatedAt: drift.Value(DateTime.now()),
+          ),
+        );
+      }
+
+      // 2.3 还原自定义字段
+      if (options.restoreCustomFields && targetSnapshot.schemaVersion > 0) {
         await db.characterDao.deleteAllCharacterFields(currentCharacter.id);
         for (final entry in targetSnapshot.customFields.entries) {
           await db.characterDao.createCharacterField(
@@ -208,12 +251,10 @@ class RevisionActions {
             ),
           );
         }
-      });
-    }
+      }
 
-    // 2.4 还原标签体系
-    if (options.restoreTags && targetSnapshot.schemaVersion > 0) {
-      await db.transaction(() async {
+      // 2.4 还原标签体系
+      if (options.restoreTags && targetSnapshot.schemaVersion > 0) {
         final currentTags = await db.tagDao.getTagsByCharacter(
           currentCharacter.id,
         );
@@ -225,20 +266,28 @@ class RevisionActions {
         final tagMap = {for (final t in allTags) t.name: t.id};
 
         for (final tagName in targetSnapshot.tags) {
-          if (tagName.trim().isEmpty) continue;
-          int? tagId = tagMap[tagName];
-          tagId ??= await db.tagDao.createTag(
-            TagsCompanion.insert(name: tagName, color: '#3B82F6'),
-          );
+          final cleanTag = tagName.trim();
+          if (cleanTag.isEmpty) continue;
+          int? tagId = tagMap[cleanTag];
+          if (tagId == null) {
+            tagId = await db.tagDao.createTag(
+              TagsCompanion.insert(name: cleanTag, color: '#3B82F6'),
+            );
+            tagMap[cleanTag] = tagId;
+          }
           await db.tagDao.addTagToCharacter(currentCharacter.id, tagId);
         }
-      });
-    }
+      }
+    });
 
     // 3. 刷新相关 Providers
     _ref.invalidate(characterByIdProvider(currentCharacter.id));
     _ref.invalidate(charactersByWorldProvider(currentCharacter.worldId));
     _ref.invalidate(characterFieldsProvider(currentCharacter.id));
+    _ref.invalidate(characterTagsProvider(currentCharacter.id));
+    if (options.restoreTags) {
+      _ref.invalidate(tagsProvider);
+    }
     _ref.invalidate(
       revisionsProvider((
         entityType: 'character',
@@ -254,29 +303,55 @@ class RevisionActions {
     required int revisionId,
     required Character character,
   }) async {
-    await WorldLockGuard.assertUnlocked(
-      _ref.read(databaseProvider),
-      character.worldId,
-    );
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, character.worldId);
     final dao = _ref.read(revisionDaoProvider);
     final targetRev = await dao.getRevisionById(revisionId);
     if (targetRev == null) return false;
 
-    // 1. 先备份当前现有版本
-    if (character.description.trim().isNotEmpty) {
-      await recordRevision(
-        worldId: character.worldId,
-        entityType: 'character',
-        entityId: character.id,
-        content: character.description,
-        title: '回滚前自动归档',
-      );
-    }
+    _assertRevisionTarget(
+      targetRev,
+      expectedEntityType: 'character',
+      expectedEntityId: character.id,
+      expectedWorldId: character.worldId,
+    );
 
-    // 2. 写入恢复目标版本
-    await _ref
-        .read(characterActionsProvider)
-        .update(character.copyWith(description: targetRev.content));
+    final parsedTarget = CharacterSnapshot.parse(
+      targetRev.content,
+      defaultName: character.name,
+      defaultTimestamp: targetRev.createdAt,
+    );
+
+    await db.transaction(() async {
+      // 1. 先备份当前现有版本
+      if (character.description.trim().isNotEmpty) {
+        await db.revisionDao.recordRevision(
+          worldId: character.worldId,
+          entityType: 'character',
+          entityId: character.id,
+          content: character.description,
+          title: '回滚前自动归档',
+        );
+      }
+
+      // 2. 写入恢复目标版本（对 v1 结构化快照提取纯 description，避免写入原始 JSON）
+      await db.characterDao.updateCharacter(
+        CharactersCompanion(
+          id: drift.Value(character.id),
+          worldId: drift.Value(character.worldId),
+          name: drift.Value(character.name),
+          avatarPath: drift.Value(character.avatarPath),
+          gender: drift.Value(character.gender),
+          description: drift.Value(parsedTarget.description),
+          status: drift.Value(character.status),
+          isFavorite: drift.Value(character.isFavorite),
+          isPinned: drift.Value(character.isPinned),
+          createdAt: drift.Value(character.createdAt),
+          updatedAt: drift.Value(DateTime.now()),
+        ),
+      );
+    });
+
     _ref.invalidate(characterByIdProvider(character.id));
     _ref.invalidate(charactersByWorldProvider(character.worldId));
     _ref.invalidate(
@@ -336,13 +411,18 @@ class RevisionActions {
     required LoreEntity currentLore,
     required LoreSelectiveRestoreOptions options,
   }) async {
-    await WorldLockGuard.assertUnlocked(
-      _ref.read(databaseProvider),
-      currentLore.worldId,
-    );
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, currentLore.worldId);
     final dao = _ref.read(revisionDaoProvider);
     final targetRev = await dao.getRevisionById(revisionId);
     if (targetRev == null) return false;
+
+    _assertRevisionTarget(
+      targetRev,
+      expectedEntityType: 'lore',
+      expectedEntityId: currentLore.id,
+      expectedWorldId: currentLore.worldId,
+    );
 
     final targetSnapshot = LoreSnapshot.parse(
       targetRev.content,
@@ -351,15 +431,7 @@ class RevisionActions {
       defaultTimestamp: targetRev.createdAt,
     );
 
-    // 1. 回滚前强制自动为当前完整状态创建安全备份快照
-    await recordLoreSnapshot(
-      lore: currentLore,
-      title: '回滚前自动归档',
-      source: 'restore_backup',
-      note: '在恢复至快照 “${targetRev.title}” 前自动保存',
-    );
-
-    // 2. 根据选项分步选择性还原
+    // 根据选项计算还原字段
     String restoredName = currentLore.name;
     String restoredType = currentLore.entityType;
     String? restoredCover = currentLore.coverImagePath;
@@ -394,23 +466,65 @@ class RevisionActions {
       restoredTags = jsonEncode(targetSnapshot.tags);
     }
 
-    // 写入数据库更新
-    await _ref
-        .read(loreActionsProvider)
-        .updateEntity(
-          id: currentLore.id,
-          worldId: currentLore.worldId,
-          parentId: restoredParentId,
-          entityType: restoredType,
-          name: restoredName,
-          summary: restoredSummary,
-          content: restoredContent,
-          coverImagePath: restoredCover,
-          tags: restoredTags,
-          customFields: restoredCustomFields,
-        );
+    final trimmedName = restoredName.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError('Entity name cannot be empty.');
+    }
+
+    await db.transaction(() async {
+      // 1. 回滚前强制自动为当前完整状态创建安全备份快照
+      final backupSnapshot = buildCurrentLoreSnapshot(
+        currentLore,
+        source: 'restore_backup',
+        note: '在恢复至快照 “${targetRev.title}” 前自动保存',
+      );
+      await db.revisionDao.recordRevision(
+        worldId: currentLore.worldId,
+        entityType: 'lore',
+        entityId: currentLore.id,
+        content: backupSnapshot.toJsonString(),
+        title: '回滚前自动归档',
+      );
+
+      // 2. 写入数据库更新
+      await db.loreDao.updateEntity(
+        LoreEntitiesCompanion(
+          id: drift.Value(currentLore.id),
+          worldId: drift.Value(currentLore.worldId),
+          parentId: drift.Value(restoredParentId),
+          entityType: drift.Value(restoredType),
+          name: drift.Value(trimmedName),
+          summary: drift.Value(restoredSummary.trim()),
+          content: drift.Value(restoredContent.trim()),
+          coverImagePath: drift.Value(restoredCover),
+          tags: drift.Value(restoredTags.trim()),
+          customFields: drift.Value(restoredCustomFields),
+          updatedAt: drift.Value(DateTime.now()),
+        ),
+      );
+    });
 
     _ref.invalidate(loreEntitiesByWorldProvider(currentLore.worldId));
+    _ref.invalidate(
+      loreEntitiesByTypeProvider((
+        worldId: currentLore.worldId,
+        entityType: null,
+      )),
+    );
+    _ref.invalidate(
+      loreEntitiesByTypeProvider((
+        worldId: currentLore.worldId,
+        entityType: currentLore.entityType,
+      )),
+    );
+    if (restoredType != currentLore.entityType) {
+      _ref.invalidate(
+        loreEntitiesByTypeProvider((
+          worldId: currentLore.worldId,
+          entityType: restoredType,
+        )),
+      );
+    }
     _ref.invalidate(
       revisionsProvider((entityType: 'lore', entityId: currentLore.id)),
     );
@@ -479,13 +593,18 @@ class RevisionActions {
     required int revisionId,
     required TimelineEvent currentEvent,
   }) async {
-    await WorldLockGuard.assertUnlocked(
-      _ref.read(databaseProvider),
-      currentEvent.worldId,
-    );
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, currentEvent.worldId);
     final dao = _ref.read(revisionDaoProvider);
     final targetRev = await dao.getRevisionById(revisionId);
     if (targetRev == null) return false;
+
+    _assertRevisionTarget(
+      targetRev,
+      expectedEntityType: 'event',
+      expectedEntityId: currentEvent.id,
+      expectedWorldId: currentEvent.worldId,
+    );
 
     final targetSnapshot = EventSnapshot.parse(
       targetRev.content,
@@ -493,38 +612,56 @@ class RevisionActions {
       defaultTimestamp: targetRev.createdAt,
     );
 
-    // 1. 回滚前备份
-    await recordEventSnapshot(
-      event: currentEvent,
-      title: '回滚前自动归档',
-      source: 'restore_backup',
-      note: '在恢复至快照 “${targetRev.title}” 前自动保存',
-    );
+    final restoredYear = targetSnapshot.year.isNotEmpty
+        ? targetSnapshot.year
+        : currentEvent.year;
+    final restoredTitle = targetSnapshot.title.isNotEmpty
+        ? targetSnapshot.title
+        : currentEvent.title;
+    final restoredCharacterId = targetSnapshot.schemaVersion > 0
+        ? targetSnapshot.characterId
+        : currentEvent.characterId;
 
-    // 2. 写入还原
-    await _ref
-        .read(timelineActionsProvider)
-        .updateEvent(
-          id: currentEvent.id,
-          worldId: currentEvent.worldId,
-          characterId: currentEvent.characterId,
-          year: targetSnapshot.year.isNotEmpty
-              ? targetSnapshot.year
-              : currentEvent.year,
-          sortOrder: currentEvent.sortOrder,
-          title: targetSnapshot.title.isNotEmpty
-              ? targetSnapshot.title
-              : currentEvent.title,
-          description: targetSnapshot.description,
-          category: targetSnapshot.category,
-          importance: targetSnapshot.importance,
-        );
+    await db.transaction(() async {
+      // 1. 回滚前备份
+      final backupSnapshot = buildCurrentEventSnapshot(
+        currentEvent,
+        source: 'restore_backup',
+        note: '在恢复至快照 “${targetRev.title}” 前自动保存',
+      );
+      await db.revisionDao.recordRevision(
+        worldId: currentEvent.worldId,
+        entityType: 'event',
+        entityId: currentEvent.id,
+        content: backupSnapshot.toJsonString(),
+        title: '回滚前自动归档',
+      );
+
+      // 2. 写入还原
+      await db.timelineDao.updateEvent(
+        TimelineEventsCompanion(
+          id: drift.Value(currentEvent.id),
+          worldId: drift.Value(currentEvent.worldId),
+          characterId: drift.Value(restoredCharacterId),
+          year: drift.Value(restoredYear.trim()),
+          sortOrder: drift.Value(currentEvent.sortOrder),
+          title: drift.Value(restoredTitle.trim()),
+          description: drift.Value(targetSnapshot.description.trim()),
+          category: drift.Value(targetSnapshot.category),
+          importance: drift.Value(targetSnapshot.importance.clamp(1, 3)),
+        ),
+      );
+    });
 
     _ref.invalidate(worldTimelineEventsProvider(currentEvent.worldId));
     if (currentEvent.characterId != null) {
       _ref.invalidate(
         characterTimelineEventsProvider(currentEvent.characterId!),
       );
+    }
+    if (restoredCharacterId != null &&
+        restoredCharacterId != currentEvent.characterId) {
+      _ref.invalidate(characterTimelineEventsProvider(restoredCharacterId));
     }
     _ref.invalidate(
       revisionsProvider((entityType: 'event', entityId: currentEvent.id)),

@@ -58,3 +58,6 @@ app.*.map.json
 *.db
 *.sqlite*
 .env*
+
+# Local AI tool settings
+.claude/settings.local.json

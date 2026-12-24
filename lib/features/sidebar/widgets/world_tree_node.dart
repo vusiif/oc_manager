@@ -52,10 +52,22 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
     );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = AppColors.accent(isDark);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 2.0);
+    final rowHeight = _characterRowHeight * textScale;
+    final headerHeight = 34.0 * textScale;
 
     final slivers = <Widget>[
       SliverToBoxAdapter(
-        child: _buildWorldHeader(context, isDark, accent, groupsAsync),
+        child: _buildWorldHeader(
+          context,
+          isDark,
+          accent,
+          groupsAsync,
+          charactersAsync,
+          headerHeight,
+        ),
       ),
     ];
 
@@ -71,6 +83,7 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
                     key: ValueKey('group_${group.id}'),
                     group: group,
                     worldId: widget.world.id,
+                    isWorldLocked: widget.world.isLocked,
                     allCharacters: characters,
                     isSelected:
                         widget.selectedGroupId == group.id &&
@@ -115,12 +128,13 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
               if (ungrouped.isNotEmpty) {
                 slivers.add(
                   SliverFixedExtentList.builder(
-                    itemExtent: _characterRowHeight,
+                    itemExtent: rowHeight,
                     itemCount: ungrouped.length,
                     itemBuilder: (context, index) => _buildUngroupedRow(
                       character: ungrouped[index],
                       isDark: isDark,
                       accent: accent,
+                      rowHeight: rowHeight,
                     ),
                   ),
                 );
@@ -147,9 +161,16 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
     bool isDark,
     Color accent,
     AsyncValue<List<Group>> groupsAsync,
+    AsyncValue<List<Character>> charactersAsync,
+    double headerHeight,
   ) {
     return DragTarget<int>(
       onWillAcceptWithDetails: (details) {
+        final worldChars = charactersAsync.valueOrNull ?? const <Character>[];
+        final canAccept =
+            !widget.world.isLocked &&
+            worldChars.any((c) => c.id == details.data);
+        if (!canAccept) return false;
         if (!_isDragOver) {
           setState(() => _isDragOver = true);
         }
@@ -160,25 +181,38 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
           setState(() => _isDragOver = false);
         }
       },
-      onAcceptWithDetails: (details) {
+      onAcceptWithDetails: (details) async {
         if (_isDragOver) {
           setState(() => _isDragOver = false);
         }
-        // 从所有分组中移除该人物
-        groupsAsync.whenData((groups) {
+        final worldChars = charactersAsync.valueOrNull ?? const <Character>[];
+        if (widget.world.isLocked ||
+            !worldChars.any((c) => c.id == details.data)) {
+          return;
+        }
+        final groups = groupsAsync.valueOrNull;
+        if (groups == null || groups.isEmpty) return;
+        try {
+          // 从所有分组中移除该人物
           for (final group in groups) {
-            ref
+            await ref
                 .read(groupActionsProvider)
                 .removeCharacterFromGroup(details.data, group.id);
           }
-        });
+        } catch (e) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text('$e')));
+          }
+        }
       },
       builder: (context, candidateData, rejectedData) {
         return InkWell(
           borderRadius: AppRadius.radiusSm,
           onTap: widget.onWorldTap,
           child: Container(
-            height: 34,
+            height: headerHeight,
             padding: const EdgeInsets.symmetric(horizontal: 6),
             decoration: BoxDecoration(
               borderRadius: AppRadius.radiusSm,
@@ -263,6 +297,7 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
     required Character character,
     required bool isDark,
     required Color accent,
+    required double rowHeight,
   }) {
     final isCharSelected = widget.selectedCharacterId == character.id;
     return Draggable<int>(
@@ -292,7 +327,7 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
         borderRadius: AppRadius.radiusSm,
         onTap: () => widget.onCharacterSelected(character.id, null),
         child: Container(
-          height: _characterRowHeight,
+          height: rowHeight,
           padding: const EdgeInsets.only(left: 24, right: 6),
           decoration: BoxDecoration(
             borderRadius: AppRadius.radiusSm,
@@ -311,6 +346,7 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
                 ),
                 child: Text(
                   character.name.isNotEmpty ? character.name[0] : '?',
+                  textScaler: TextScaler.noScaling,
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,

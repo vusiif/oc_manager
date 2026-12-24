@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/lore_provider.dart';
 import '../world/lore_entity_detail_dialog.dart';
@@ -17,7 +18,6 @@ class CharacterLoreSection extends ConsumerWidget {
 
   void _showLinkLoreDialog(
     BuildContext context,
-    WidgetRef ref,
     List<LoreEntity> allLores,
     Set<int> alreadyLinkedLoreIds,
   ) {
@@ -32,168 +32,12 @@ class CharacterLoreSection extends ConsumerWidget {
       return;
     }
 
-    int selectedLoreId = available.first.id;
-    final roleController = TextEditingController(text: '成员');
-
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final selectedLore = available.firstWhere(
-            (l) => l.id == selectedLoreId,
-          );
-
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            title: Row(
-              children: [
-                Icon(
-                  Icons.shield_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                  size: 22,
-                ),
-                const SizedBox(width: 8),
-                const Text('关联百科设定 (势力 / 地点 / 装备 / 种族 / 能力)'),
-              ],
-            ),
-            content: SizedBox(
-              width: 420,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    DropdownButtonFormField<int>(
-                      initialValue: selectedLoreId,
-                      decoration: const InputDecoration(
-                        labelText: '选择百科实体 / 组织 / 装备 / 种族 / 能力 *',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: available.map((l) {
-                        final typeConfig = LoreEntityType.fromKey(l.entityType);
-                        return DropdownMenuItem<int>(
-                          value: l.id,
-                          child: Row(
-                            children: [
-                              Icon(
-                                typeConfig.icon,
-                                size: 16,
-                                color: typeConfig.color,
-                              ),
-                              const SizedBox(width: 6),
-                              Text('${l.name} (${typeConfig.label})'),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          setDialogState(() {
-                            selectedLoreId = val;
-                            final newLore = available.firstWhere(
-                              (l) => l.id == val,
-                            );
-                            if (newLore.entityType == 'faction' &&
-                                (roleController.text == '常驻' ||
-                                    roleController.text == '持有者' ||
-                                    roleController.text == '纯血统' ||
-                                    roleController.text == '精通修习')) {
-                              roleController.text = '成员';
-                            } else if (newLore.entityType == 'location' &&
-                                (roleController.text == '成员' ||
-                                    roleController.text == '持有者' ||
-                                    roleController.text == '纯血统' ||
-                                    roleController.text == '精通修习')) {
-                              roleController.text = '常驻';
-                            } else if (newLore.entityType == 'item' &&
-                                (roleController.text == '成员' ||
-                                    roleController.text == '常驻' ||
-                                    roleController.text == '纯血统' ||
-                                    roleController.text == '精通修习')) {
-                              roleController.text = '持有者';
-                            } else if (newLore.entityType == 'race' &&
-                                (roleController.text == '成员' ||
-                                    roleController.text == '常驻' ||
-                                    roleController.text == '持有者' ||
-                                    roleController.text == '精通修习')) {
-                              roleController.text = '纯血统';
-                            } else if (newLore.entityType == 'ability' &&
-                                (roleController.text == '成员' ||
-                                    roleController.text == '常驻' ||
-                                    roleController.text == '持有者' ||
-                                    roleController.text == '纯血统')) {
-                              roleController.text = '精通修习';
-                            }
-                          });
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    TextFormField(
-                      controller: roleController,
-                      decoration: InputDecoration(
-                        labelText: selectedLore.entityType == 'faction'
-                            ? '组织身份 / 职务'
-                            : selectedLore.entityType == 'item'
-                            ? '佩戴角色 / 身份'
-                            : selectedLore.entityType == 'race'
-                            ? '种族血脉 / 身份'
-                            : selectedLore.entityType == 'ability'
-                            ? '能力掌握 / 境界'
-                            : '地理关联 / 身份',
-                        hintText: selectedLore.entityType == 'faction'
-                            ? '如：领袖、副会长、军团长、成员'
-                            : selectedLore.entityType == 'item'
-                            ? '如：持有者、锻造工匠、守护使者'
-                            : selectedLore.entityType == 'race'
-                            ? '如：纯血统、混血后裔、始祖、王室血脉'
-                            : selectedLore.entityType == 'ability'
-                            ? '如：创造宗师、大成境界、精通修习、血脉传承'
-                            : '如：出生地、常驻、领主、隐士',
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogCtx),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final role = roleController.text.trim().isEmpty
-                      ? (selectedLore.entityType == 'faction'
-                            ? '成员'
-                            : selectedLore.entityType == 'item'
-                            ? '持有者'
-                            : selectedLore.entityType == 'race'
-                            ? '纯血统'
-                            : selectedLore.entityType == 'ability'
-                            ? '精通修习'
-                            : '常驻')
-                      : roleController.text.trim();
-                  await ref
-                      .read(loreActionsProvider)
-                      .linkCharacter(
-                        worldId: worldId,
-                        loreId: selectedLoreId,
-                        characterId: characterId,
-                        role: role,
-                      );
-                  if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                },
-                child: const Text('关联'),
-              ),
-            ],
-          );
-        },
+      builder: (_) => _LinkLoreDialog(
+        worldId: worldId,
+        characterId: characterId,
+        available: available,
       ),
     );
   }
@@ -215,32 +59,28 @@ class CharacterLoreSection extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.account_balance_outlined,
-                      size: 18,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '所属势力与地点归属 / 随身装备 / 种族与能力 (${affiliations.length})',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
+                Icon(
+                  Icons.account_balance_outlined,
+                  size: 18,
+                  color: theme.colorScheme.primary,
                 ),
-                TextButton.icon(
-                  onPressed: () => _showLinkLoreDialog(
-                    context,
-                    ref,
-                    allLores,
-                    alreadyLinkedIds,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '所属势力与地点归属 / 随身装备 / 种族与能力 (${affiliations.length})',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
+                ),
+                const SizedBox(width: 4),
+                TextButton.icon(
+                  onPressed: () =>
+                      _showLinkLoreDialog(context, allLores, alreadyLinkedIds),
                   icon: const Icon(Icons.add, size: 16),
                   label: const Text('关联'),
                   style: TextButton.styleFrom(
@@ -281,7 +121,13 @@ class CharacterLoreSection extends ConsumerWidget {
                     label: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(lore.name),
+                        Flexible(
+                          child: Text(
+                            lore.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         const SizedBox(width: 4),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -307,12 +153,28 @@ class CharacterLoreSection extends ConsumerWidget {
                       LoreEntityDetailDialog.show(context, entity: lore);
                     },
                     onDeleted: () async {
-                      await ref
-                          .read(loreActionsProvider)
-                          .unlinkCharacter(
-                            loreId: lore.id,
-                            characterId: characterId,
+                      try {
+                        await ref
+                            .read(loreActionsProvider)
+                            .unlinkCharacter(
+                              loreId: lore.id,
+                              characterId: characterId,
+                            );
+                      } catch (e) {
+                        if (context.mounted) {
+                          final msg = e is WorldLockedException
+                              ? e.toString()
+                              : '解除百科关联失败: $e';
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(msg),
+                              backgroundColor: Theme.of(
+                                context,
+                              ).colorScheme.error,
+                            ),
                           );
+                        }
+                      }
                     },
                     deleteIconColor: theme.colorScheme.outline,
                   );
@@ -321,6 +183,217 @@ class CharacterLoreSection extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _LinkLoreDialog extends ConsumerStatefulWidget {
+  final int worldId;
+  final int characterId;
+  final List<LoreEntity> available;
+
+  const _LinkLoreDialog({
+    required this.worldId,
+    required this.characterId,
+    required this.available,
+  });
+
+  @override
+  ConsumerState<_LinkLoreDialog> createState() => _LinkLoreDialogState();
+}
+
+class _LinkLoreDialogState extends ConsumerState<_LinkLoreDialog> {
+  static const _defaultRoles = {'成员', '常驻', '持有者', '纯血统', '精通修习'};
+
+  late int _selectedLoreId;
+  late final TextEditingController _roleController;
+  bool _saving = false;
+
+  static String _defaultRoleFor(String entityType) {
+    switch (entityType) {
+      case 'faction':
+        return '成员';
+      case 'item':
+        return '持有者';
+      case 'race':
+        return '纯血统';
+      case 'ability':
+        return '精通修习';
+      default:
+        return '常驻';
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final first = widget.available.first;
+    _selectedLoreId = first.id;
+    _roleController = TextEditingController(
+      text: _defaultRoleFor(first.entityType),
+    );
+  }
+
+  @override
+  void dispose() {
+    _roleController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit(LoreEntity selectedLore) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    final role = _roleController.text.trim().isEmpty
+        ? _defaultRoleFor(selectedLore.entityType)
+        : _roleController.text.trim();
+    try {
+      await ref
+          .read(loreActionsProvider)
+          .linkCharacter(
+            worldId: widget.worldId,
+            loreId: _selectedLoreId,
+            characterId: widget.characterId,
+            role: role,
+          );
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        final msg = e is WorldLockedException ? e.toString() : '关联百科设定失败: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedLore = widget.available.firstWhere(
+      (l) => l.id == _selectedLoreId,
+    );
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Row(
+        children: [
+          Icon(
+            Icons.shield_outlined,
+            color: Theme.of(context).colorScheme.primary,
+            size: 22,
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              '关联百科设定 (势力 / 地点 / 装备 / 种族 / 能力)',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DropdownButtonFormField<int>(
+                initialValue: _selectedLoreId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: '选择百科实体 / 组织 / 装备 / 种族 / 能力 *',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: widget.available.map((l) {
+                  final typeConfig = LoreEntityType.fromKey(l.entityType);
+                  return DropdownMenuItem<int>(
+                    value: l.id,
+                    child: Row(
+                      children: [
+                        Icon(
+                          typeConfig.icon,
+                          size: 16,
+                          color: typeConfig.color,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '${l.name} (${typeConfig.label})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+                onChanged: _saving
+                    ? null
+                    : (val) {
+                        if (val != null) {
+                          setState(() {
+                            _selectedLoreId = val;
+                            final newLore = widget.available.firstWhere(
+                              (l) => l.id == val,
+                            );
+                            if (_defaultRoles.contains(
+                              _roleController.text.trim(),
+                            )) {
+                              _roleController.text = _defaultRoleFor(
+                                newLore.entityType,
+                              );
+                            }
+                          });
+                        }
+                      },
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _roleController,
+                enabled: !_saving,
+                decoration: InputDecoration(
+                  labelText: selectedLore.entityType == 'faction'
+                      ? '组织身份 / 职务'
+                      : selectedLore.entityType == 'item'
+                      ? '佩戴角色 / 身份'
+                      : selectedLore.entityType == 'race'
+                      ? '种族血脉 / 身份'
+                      : selectedLore.entityType == 'ability'
+                      ? '能力掌握 / 境界'
+                      : '地理关联 / 身份',
+                  hintText: selectedLore.entityType == 'faction'
+                      ? '如：领袖、副会长、军团长、成员'
+                      : selectedLore.entityType == 'item'
+                      ? '如：持有者、锻造工匠、守护使者'
+                      : selectedLore.entityType == 'race'
+                      ? '如：纯血统、混血后裔、始祖、王室血脉'
+                      : selectedLore.entityType == 'ability'
+                      ? '如：创造宗师、大成境界、精通修习、血脉传承'
+                      : '如：出生地、常驻、领主、隐士',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : () => _submit(selectedLore),
+          child: const Text('关联'),
+        ),
+      ],
     );
   }
 }

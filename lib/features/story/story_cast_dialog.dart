@@ -38,7 +38,6 @@ class StoryCastDialog extends ConsumerStatefulWidget {
 
 class _StoryCastDialogState extends ConsumerState<StoryCastDialog> {
   String _searchQuery = '';
-  final Set<int> _expandedCharacterIds = {};
 
   @override
   Widget build(BuildContext context) {
@@ -151,15 +150,11 @@ class _StoryCastDialogState extends ConsumerState<StoryCastDialog> {
                     itemCount: filteredStats.length,
                     itemBuilder: (context, index) {
                       final member = filteredStats[index];
-                      final isExpanded = _expandedCharacterIds.contains(
-                        member.character.id,
-                      );
 
                       return _buildMemberCard(
                         context,
                         member: member,
                         rank: index + 1,
-                        isExpanded: isExpanded,
                       );
                     },
                   );
@@ -191,7 +186,6 @@ class _StoryCastDialogState extends ConsumerState<StoryCastDialog> {
     BuildContext context, {
     required WorkCastMemberStats member,
     required int rank,
-    required bool isExpanded,
   }) {
     final theme = Theme.of(context);
     final c = member.character;

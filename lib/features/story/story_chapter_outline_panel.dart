@@ -52,7 +52,12 @@ class StoryChapterOutlinePanel extends ConsumerWidget {
                 label: const Text('添加章节'),
                 onPressed: () async {
                   final chapters = chaptersAsync.valueOrNull ?? [];
-                  final nextOrder = chapters.length;
+                  final nextOrder = chapters.isEmpty
+                      ? 0
+                      : chapters
+                                .map((c) => c.sortOrder)
+                                .reduce((a, b) => a > b ? a : b) +
+                            1;
                   final newId = await StoryChapterDialog.show(
                     context,
                     workId: workId,
@@ -113,9 +118,10 @@ class StoryChapterOutlinePanel extends ConsumerWidget {
                 );
               }
 
-              // Auto-select first chapter if none selected or invalid
-              if (selectedChapterId == null ||
-                  !chapters.any((c) => c.id == selectedChapterId)) {
+              // Auto-select first chapter only on wide split-pane layout
+              if (isWide &&
+                  (selectedChapterId == null ||
+                      !chapters.any((c) => c.id == selectedChapterId))) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (chapters.isNotEmpty) {
                     onSelectChapter(chapters.first.id);

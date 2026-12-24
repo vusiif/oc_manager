@@ -29,6 +29,9 @@ class StoryScriptHtmlBuilder {
     );
 
     final file = File(outputPath);
+    if (!file.parent.existsSync()) {
+      file.parent.createSync(recursive: true);
+    }
     await file.writeAsString(html, encoding: utf8);
   }
 

@@ -4,7 +4,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:image_picker/image_picker.dart';
 
 import '../../providers/character_provider.dart';
+import '../../providers/world_provider.dart';
 import '../../data/database/app_database.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../core/storage/image_storage_service.dart';
 import '../../core/constants/character_status.dart';
 import '../../core/design/components/confirmation_dialog.dart';
@@ -53,14 +55,19 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
         await ref
             .read(characterActionsProvider)
             .update(character.copyWith(avatarPath: Value(relPath)));
+        if (!mounted) return;
         ref.invalidate(characterByIdProvider(widget.characterId));
         ref.invalidate(charactersByWorldProvider(widget.worldId));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('更换立绘失败: $e')));
+        final msg = e is WorldLockedException ? e.toString() : '更换立绘失败: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
       }
     }
   }
@@ -69,6 +76,8 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
   Widget build(BuildContext context) {
     final characterAsync = ref.watch(characterByIdProvider(widget.characterId));
     final fieldsAsync = ref.watch(characterFieldsProvider(widget.characterId));
+    final worldAsync = ref.watch(worldByIdProvider(widget.worldId));
+    final isLocked = worldAsync.valueOrNull?.isLocked ?? false;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final accent = AppColors.accent(isDark);
@@ -137,6 +146,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                     character: character,
                   ),
                 ).then((_) {
+                  if (!mounted) return;
                   ref.invalidate(characterByIdProvider(widget.characterId));
                   ref.invalidate(charactersByWorldProvider(widget.worldId));
                 });
@@ -221,6 +231,42 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (isLocked) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.secondaryContainer
+                              .withValues(alpha: 0.6),
+                          borderRadius: AppRadius.radiusMd,
+                          border: Border.all(
+                            color: theme.colorScheme.outlineVariant,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.lock_outline_rounded,
+                              size: 16,
+                              color: theme.colorScheme.onSecondaryContainer,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '当前世界观已锁定，角色档案处于只读保护状态。',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: theme.colorScheme.onSecondaryContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     // === 基本信息 + 自定义字段（Studio Dossier Card）===
                     Builder(
                       builder: (context) {
@@ -407,6 +453,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                                                 Icons.add_rounded,
                                                 size: 19,
                                               ),
+                                              tooltip: '添加字段',
                                               onPressed: () =>
                                                   _showAddFieldDialog(
                                                     context,
@@ -555,9 +602,13 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('删除人物失败: $e')));
+        final msg = e is WorldLockedException ? e.toString() : '删除人物失败: $e';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
       }
     }
   }
@@ -654,9 +705,15 @@ class _AddCharacterFieldDialogState
               if (context.mounted) Navigator.pop(context);
             } catch (e) {
               if (context.mounted) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text('添加字段失败: $e')));
+                final msg = e is WorldLockedException
+                    ? e.toString()
+                    : '添加字段失败: $e';
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(msg),
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                );
               }
             }
           },

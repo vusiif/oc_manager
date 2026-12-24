@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/design/components/confirmation_dialog.dart';
 import '../../core/design/components/empty_state.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/story_provider.dart';
 import '../../providers/world_provider.dart';
@@ -31,6 +32,8 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
     final worksAsync = ref.watch(worksByWorldProvider(widget.worldId));
 
     final world = worldAsync.valueOrNull;
+    final isLocked = world?.isLocked ?? false;
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
@@ -60,110 +63,145 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
           const SizedBox(width: 8),
         ],
       ),
-      body: worksAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, stack) => Center(child: Text('加载故事作品失败: $err')),
-        data: (works) {
-          if (works.isEmpty) {
-            return EmptyStateView(
-              icon: Icons.auto_stories_outlined,
-              title: '暂无故事作品',
-              description: '一个世界观可包含多部小说、漫画分镜、剧本或跑团企划。\n点击下方按钮开启你的第一部故事创作！',
-              primaryActionLabel: '新建故事作品',
-              onPrimaryAction: () async {
-                final newId = await StoryWorkDialog.show(
-                  context,
-                  worldId: widget.worldId,
-                );
-                if (newId != null && mounted) {
-                  setState(() => _selectedWorkId = newId);
-                }
-              },
-            );
-          }
-
-          // Ensure valid selected work
-          final currentWork = works.any((w) => w.id == _selectedWorkId)
-              ? works.firstWhere((w) => w.id == _selectedWorkId)
-              : works.first;
-          final activeWorkId = currentWork.id;
-
-          return Column(
-            children: [
-              // 1. Top Work Switcher & Info Bar
-              _buildWorkHeader(context, works, currentWork),
-              const Divider(height: 1),
-
-              // 2. Main Workbench Content
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final isWide = constraints.maxWidth >= 768;
-                    if (isWide) {
-                      return Row(
-                        children: [
-                          // Left Outline Panel
-                          SizedBox(
-                            width: 340,
-                            child: StoryChapterOutlinePanel(
-                              worldId: widget.worldId,
-                              workId: activeWorkId,
-                              isWide: true,
-                              selectedChapterId: _selectedChapterId,
-                              onSelectChapter: (id) {
-                                setState(() => _selectedChapterId = id);
-                              },
-                            ),
-                          ),
-                          const VerticalDivider(width: 1),
-
-                          // Right Scene Flow Panel
-                          Expanded(
-                            child: StorySceneFlowPanel(
-                              worldId: widget.worldId,
-                              workId: activeWorkId,
-                              chapterId: _selectedChapterId,
-                              isWide: true,
-                              onBackToOutline: () {
-                                setState(() => _narrowShowScenes = false);
-                              },
-                            ),
-                          ),
-                        ],
-                      );
-                    } else {
-                      // Narrow / Mobile screen navigation
-                      if (_narrowShowScenes && _selectedChapterId != null) {
-                        return StorySceneFlowPanel(
-                          worldId: widget.worldId,
-                          workId: activeWorkId,
-                          chapterId: _selectedChapterId,
-                          isWide: false,
-                          onBackToOutline: () {
-                            setState(() => _narrowShowScenes = false);
-                          },
-                        );
-                      } else {
-                        return StoryChapterOutlinePanel(
-                          worldId: widget.worldId,
-                          workId: activeWorkId,
-                          isWide: false,
-                          selectedChapterId: _selectedChapterId,
-                          onSelectChapter: (id) {
-                            setState(() {
-                              _selectedChapterId = id;
-                              if (id != null) _narrowShowScenes = true;
-                            });
-                          },
-                        );
-                      }
-                    }
-                  },
-                ),
+      body: Column(
+        children: [
+          if (isLocked)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              color: theme.colorScheme.secondaryContainer.withValues(
+                alpha: 0.6,
               ),
-            ],
-          );
-        },
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 16,
+                    color: theme.colorScheme.onSecondaryContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '当前世界观已锁定，故事线与场景分镜处于只读保护状态。',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: theme.colorScheme.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: worksAsync.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (err, stack) => Center(child: Text('加载故事作品失败: $err')),
+              data: (works) {
+                if (works.isEmpty) {
+                  return EmptyStateView(
+                    icon: Icons.auto_stories_outlined,
+                    title: '暂无故事作品',
+                    description:
+                        '一个世界观可包含多部小说、漫画分镜、剧本或跑团企划。\n点击下方按钮开启你的第一部故事创作！',
+                    primaryActionLabel: '新建故事作品',
+                    onPrimaryAction: () async {
+                      final newId = await StoryWorkDialog.show(
+                        context,
+                        worldId: widget.worldId,
+                      );
+                      if (newId != null && mounted) {
+                        setState(() => _selectedWorkId = newId);
+                      }
+                    },
+                  );
+                }
+
+                // Ensure valid selected work
+                final currentWork = works.any((w) => w.id == _selectedWorkId)
+                    ? works.firstWhere((w) => w.id == _selectedWorkId)
+                    : works.first;
+                final activeWorkId = currentWork.id;
+
+                return Column(
+                  children: [
+                    // 1. Top Work Switcher & Info Bar
+                    _buildWorkHeader(context, works, currentWork),
+                    const Divider(height: 1),
+
+                    // 2. Main Workbench Content
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final isWide = constraints.maxWidth >= 768;
+                          if (isWide) {
+                            return Row(
+                              children: [
+                                // Left Outline Panel
+                                SizedBox(
+                                  width: 340,
+                                  child: StoryChapterOutlinePanel(
+                                    worldId: widget.worldId,
+                                    workId: activeWorkId,
+                                    isWide: true,
+                                    selectedChapterId: _selectedChapterId,
+                                    onSelectChapter: (id) {
+                                      setState(() => _selectedChapterId = id);
+                                    },
+                                  ),
+                                ),
+                                const VerticalDivider(width: 1),
+
+                                // Right Scene Flow Panel
+                                Expanded(
+                                  child: StorySceneFlowPanel(
+                                    worldId: widget.worldId,
+                                    workId: activeWorkId,
+                                    chapterId: _selectedChapterId,
+                                    isWide: true,
+                                    onBackToOutline: () {
+                                      setState(() => _narrowShowScenes = false);
+                                    },
+                                  ),
+                                ),
+                              ],
+                            );
+                          } else {
+                            // Narrow / Mobile screen navigation
+                            if (_narrowShowScenes &&
+                                _selectedChapterId != null) {
+                              return StorySceneFlowPanel(
+                                worldId: widget.worldId,
+                                workId: activeWorkId,
+                                chapterId: _selectedChapterId,
+                                isWide: false,
+                                onBackToOutline: () {
+                                  setState(() => _narrowShowScenes = false);
+                                },
+                              );
+                            } else {
+                              return StoryChapterOutlinePanel(
+                                worldId: widget.worldId,
+                                workId: activeWorkId,
+                                isWide: false,
+                                selectedChapterId: _selectedChapterId,
+                                onSelectChapter: (id) {
+                                  setState(() {
+                                    _selectedChapterId = id;
+                                    if (id != null) _narrowShowScenes = true;
+                                  });
+                                },
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -329,13 +367,28 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                   isDestructive: true,
                 );
                 if (confirmed && mounted) {
-                  await ref
-                      .read(storyActionsProvider)
-                      .deleteWork(currentWork.id, widget.worldId);
-                  setState(() {
-                    _selectedWorkId = null;
-                    _selectedChapterId = null;
-                  });
+                  try {
+                    await ref
+                        .read(storyActionsProvider)
+                        .deleteWork(currentWork.id, widget.worldId);
+                    if (!mounted) return;
+                    setState(() {
+                      _selectedWorkId = null;
+                      _selectedChapterId = null;
+                    });
+                  } catch (e) {
+                    if (context.mounted) {
+                      final msg = e is WorldLockedException
+                          ? e.toString()
+                          : '删除作品失败: $e';
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(msg),
+                          backgroundColor: Theme.of(context).colorScheme.error,
+                        ),
+                      );
+                    }
+                  }
                 }
               },
             ),

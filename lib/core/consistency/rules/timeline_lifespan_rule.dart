@@ -21,6 +21,44 @@ class TimelineLifespanRule extends ConsistencyRule {
   @override
   IssueSeverity get defaultSeverity => IssueSeverity.error;
 
+  /// 精确复合长生/非凡人设定关键词，避免单字 '神'/'魔'/'龙'/'时间' 误伤凡人描述
+  static const List<String> _immortalKeywords = [
+    '神明',
+    '神族',
+    '神祇',
+    '神灵',
+    '半神',
+    '天神',
+    '古神',
+    '仙人',
+    '修仙',
+    '仙族',
+    '神仙',
+    '魔族',
+    '魔神',
+    '恶魔',
+    '魔王',
+    '龙族',
+    '巨龙',
+    '古龙',
+    '精灵',
+    '长生',
+    '不朽',
+    '不死',
+    '永恒',
+    '永生',
+    '吸血鬼',
+    '机械',
+    '仿生',
+    '人工智能',
+    '转世',
+    '重生',
+    '穿越者',
+    '时空旅者',
+  ];
+
+  static final RegExp _aiTokenRegex = RegExp(r'\bai\b');
+
   @override
   Future<List<ConsistencyIssue>> evaluate(ConsistencyContext context) async {
     final issues = <ConsistencyIssue>[];
@@ -36,24 +74,18 @@ class TimelineLifespanRule extends ConsistencyRule {
           .toList();
       if (charEvents.isEmpty) continue;
 
-      int? birthYear;
-      int? deathYear;
+      ParsedYearResult? birthParsed;
+      ParsedYearResult? deathParsed;
       TimelineEvent? deathEvent;
-      int? maxEventYear;
-      int? minEventYear;
+      final parsedEvents = <(TimelineEvent, ParsedYearResult)>[];
 
       for (final ev in charEvents) {
         final parsed = TimelineDateParser.parseYear(ev.year);
         // 数据不足、日期模糊时不武断判断 (CONSIST-002)
         if (!parsed.hasExactYear) continue;
+        parsedEvents.add((ev, parsed));
 
         final evYear = parsed.year!;
-        minEventYear = minEventYear == null
-            ? evYear
-            : (evYear < minEventYear ? evYear : minEventYear);
-        maxEventYear = maxEventYear == null
-            ? evYear
-            : (evYear > maxEventYear ? evYear : maxEventYear);
 
         final isBirth =
             ev.category == 'birth' ||
@@ -68,17 +100,28 @@ class TimelineLifespanRule extends ConsistencyRule {
             ev.title.contains('陨落') ||
             ev.title.contains('死亡');
 
-        if (isBirth && (birthYear == null || evYear < birthYear)) {
-          birthYear = evYear;
+        if (isBirth &&
+            (birthParsed == null ||
+                (parsed.isComparableWith(birthParsed) &&
+                    evYear < birthParsed.year!))) {
+          birthParsed = parsed;
         }
-        if (isDeath && (deathYear == null || evYear > deathYear)) {
-          deathYear = evYear;
+        if (isDeath &&
+            (deathParsed == null ||
+                (parsed.isComparableWith(deathParsed) &&
+                    evYear > deathParsed.year!))) {
+          deathParsed = parsed;
           deathEvent = ev;
         }
       }
 
-      // 检查 1：出生年份晚于逝世年份 (严重矛盾 Error)
-      if (birthYear != null && deathYear != null && birthYear > deathYear) {
+      // 检查 1：出生年份晚于逝世年份 (严重矛盾 Error，仅限同纪元可比年份)
+      if (birthParsed != null &&
+          deathParsed != null &&
+          birthParsed.isComparableWith(deathParsed) &&
+          birthParsed.year! > deathParsed.year!) {
+        final birthYear = birthParsed.year!;
+        final deathYear = deathParsed.year!;
         issues.add(
           ConsistencyIssue(
             id: 'timeline_lifespan_inverted_${char.id}',
@@ -97,9 +140,10 @@ class TimelineLifespanRule extends ConsistencyRule {
         );
       }
 
-      // 检查 2：普通生平事件发生于逝世之后 (逻辑警告 Warning)
-      if (deathYear != null) {
-        for (final ev in charEvents) {
+      // 检查 2：普通生平事件发生于逝世之后 (逻辑警告 Warning，仅限同纪元可比年份)
+      if (deathParsed != null) {
+        final deathYear = deathParsed.year!;
+        for (final (ev, parsed) in parsedEvents) {
           final isBirth =
               ev.category == 'birth' ||
               ev.title.contains('出生') ||
@@ -115,8 +159,8 @@ class TimelineLifespanRule extends ConsistencyRule {
               ev.title.contains('冥诞');
           if (isBirth || isDeathOrLegacy) continue;
 
-          final parsed = TimelineDateParser.parseYear(ev.year);
-          if (parsed.hasExactYear && parsed.year! > deathYear) {
+          if (parsed.isComparableWith(deathParsed) &&
+              parsed.year! > deathYear) {
             final evYear = parsed.year!;
             issues.add(
               ConsistencyIssue(
@@ -138,9 +182,10 @@ class TimelineLifespanRule extends ConsistencyRule {
         }
       }
 
-      // 检查 3：普通生平事件发生于出生之前 (逻辑警告 Warning)
-      if (birthYear != null) {
-        for (final ev in charEvents) {
+      // 检查 3：普通生平事件发生于出生之前 (逻辑警告 Warning，仅限同纪元可比年份)
+      if (birthParsed != null) {
+        final birthYear = birthParsed.year!;
+        for (final (ev, parsed) in parsedEvents) {
           final isBirth =
               ev.category == 'birth' ||
               ev.title.contains('出生') ||
@@ -154,8 +199,8 @@ class TimelineLifespanRule extends ConsistencyRule {
               ev.title.contains('开天');
           if (isBirth || isOriginOrPrequel) continue;
 
-          final parsed = TimelineDateParser.parseYear(ev.year);
-          if (parsed.hasExactYear && parsed.year! < birthYear) {
+          if (parsed.isComparableWith(birthParsed) &&
+              parsed.year! < birthYear) {
             final evYear = parsed.year!;
             issues.add(
               ConsistencyIssue(
@@ -177,7 +222,7 @@ class TimelineLifespanRule extends ConsistencyRule {
         }
       }
 
-      // 检查 4：角色状态为正常/存活，但在编年史中有确凿逝世事件 (逻辑警告 Warning)
+      // 检查 4：角色状态为正常/存活 (status == 0)，但在编年史中有确凿逝世事件 (逻辑警告 Warning)
       if (char.status == 0 && deathEvent != null) {
         issues.add(
           ConsistencyIssue(
@@ -198,29 +243,28 @@ class TimelineLifespanRule extends ConsistencyRule {
         );
       }
 
-      // 检查 5：超常生存周期/事件跨度友好提示 (设定建议 Info)
-      if (birthYear != null) {
-        final endYear = deathYear ?? maxEventYear;
+      // 检查 5：超常生存周期/事件跨度友好提示 (设定建议 Info，仅限同纪元可比年份)
+      if (birthParsed != null) {
+        int? endYear;
+        if (deathParsed != null && birthParsed.isComparableWith(deathParsed)) {
+          endYear = deathParsed.year!;
+        } else {
+          for (final (_, parsed) in parsedEvents) {
+            if (!birthParsed.isComparableWith(parsed)) continue;
+            final y = parsed.year!;
+            if (endYear == null || y > endYear) {
+              endYear = y;
+            }
+          }
+        }
         if (endYear != null) {
+          final birthYear = birthParsed.year!;
           final span = endYear - birthYear;
           if (span > 200) {
             final desc = char.description.toLowerCase();
             final hasImmortalKeywords =
-                desc.contains('神') ||
-                desc.contains('仙') ||
-                desc.contains('魔') ||
-                desc.contains('龙') ||
-                desc.contains('精灵') ||
-                desc.contains('长生') ||
-                desc.contains('不朽') ||
-                desc.contains('吸血鬼') ||
-                desc.contains('永生') ||
-                desc.contains('机械') ||
-                desc.contains('仿生') ||
-                desc.contains('ai') ||
-                desc.contains('转世') ||
-                desc.contains('重生') ||
-                desc.contains('时间');
+                _immortalKeywords.any((kw) => desc.contains(kw)) ||
+                _aiTokenRegex.hasMatch(desc);
 
             if (!hasImmortalKeywords) {
               issues.add(

@@ -19,7 +19,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: dart format --output=none --set-exit-if-changed lib test tool
       - run: flutter analyze
       - run: flutter test
 
@@ -36,7 +36,13 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - run: flutter test --reporter compact
       - run: flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oc-manager-windows-release
+          path: build/windows/x64/runner/Release/
+          retention-days: 14
 
   build_android:
     name: Build Android APK
@@ -56,3 +62,8 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oc-manager-android-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14

@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/database/app_database.dart';
 import 'character_provider.dart';
+import 'consistency_provider.dart';
 import 'database_provider.dart';
 import 'group_provider.dart';
 import 'lore_provider.dart';
 import 'relation_provider.dart';
 import 'story_provider.dart';
+import 'template_provider.dart';
 import 'timeline_provider.dart';
 import 'trash/character_trash_handler.dart';
 import 'trash/world_trash_handler.dart';
@@ -19,14 +21,19 @@ final trashListProvider = FutureProvider<List<TrashData>>((ref) {
 /// 用于触发回收站刷新
 final trashRefreshProvider = StateProvider<int>((ref) => 0);
 
-final trashActionsProvider = Provider((ref) => TrashActions(ref));
+final trashActionsProvider = Provider<TrashActions>((ref) {
+  final db = ref.watch(databaseProvider);
+  return TrashActions(ref, db);
+});
 
 class TrashActions {
   final Ref _ref;
+  final AppDatabase _db;
   late final CharacterTrashHandler _characterHandler;
   late final WorldTrashHandler _worldHandler;
 
-  TrashActions(this._ref) {
+  TrashActions(this._ref, [AppDatabase? db])
+    : _db = db ?? _ref.read(databaseProvider) {
     _characterHandler = CharacterTrashHandler(
       db: _db,
       onInvalidate: _invalidateRelated,
@@ -36,8 +43,6 @@ class TrashActions {
       onInvalidate: _invalidateRelated,
     );
   }
-
-  AppDatabase get _db => _ref.read(databaseProvider);
 
   /// 软删除人物：完整快照（包含字段、标签、分组与关系图坐标）后事务删除
   Future<void> deleteCharacter(Character character) =>
@@ -62,8 +67,17 @@ class TrashActions {
 
   /// 清空回收站
   Future<void> emptyTrash() async {
-    await _db.trashDao.cleanOldTrash(DateTime(2100));
+    await _db.trashDao.deleteAllTrash();
     _refresh();
+  }
+
+  /// 清理超过保留期限的过期回收站条目
+  Future<int> cleanExpiredTrash({DateTime? now}) async {
+    final deleted = await _db.trashDao.cleanExpiredTrash(now: now);
+    if (deleted > 0) {
+      _refresh();
+    }
+    return deleted;
   }
 
   void _invalidateRelated(int worldId) {
@@ -71,11 +85,18 @@ class TrashActions {
     _ref.invalidate(worldByIdProvider(worldId));
     _ref.invalidate(charactersByWorldProvider(worldId));
     _ref.invalidate(groupsByWorldProvider(worldId));
+    _ref.invalidate(characterGroupIdsProvider);
+    _ref.invalidate(unassignedCharactersByWorldProvider(worldId));
     _ref.invalidate(relationsByWorldProvider(worldId));
+    _ref.invalidate(canvasesByWorldProvider(worldId));
     _ref.invalidate(graphLayoutsProvider(worldId));
     _ref.invalidate(worldTimelineEventsProvider(worldId));
     _ref.invalidate(loreEntitiesByWorldProvider(worldId));
+    _ref.invalidate(loreEntitiesByTypeProvider);
     _ref.invalidate(worksByWorldProvider(worldId));
+    _ref.invalidate(workCastStatsProvider);
+    _ref.invalidate(templatesByWorldProvider(worldId));
+    _ref.invalidate(consistencyReportProvider(worldId));
     _refresh();
   }
 

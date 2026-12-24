@@ -3,6 +3,8 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../analysis/pedigree_analyzer.dart';
+import '../domain/editor_state.dart' show EditorNodeViewMode;
+import '../domain/pedigree_gender_rules.dart' show PedigreeGender;
 
 /// Cardinal connection port side on a character node card.
 enum PortSide { top, right, bottom, left }
@@ -75,6 +77,7 @@ class EdgeGeometry {
   final int laneIndex;
   final int laneCount;
   final PedigreeEdgeKind? pedigreeKind;
+  final String? displayLabel;
   final bool suppressDefaultBadge;
   final List<Offset>? orthogonalWaypoints;
 
@@ -98,6 +101,7 @@ class EdgeGeometry {
     required this.laneIndex,
     required this.laneCount,
     this.pedigreeKind,
+    this.displayLabel,
     this.suppressDefaultBadge = false,
     this.orthogonalWaypoints,
   });
@@ -175,6 +179,8 @@ class SceneGeometry {
   final List<FamilyGroupGeometry> familyGroups;
   final Rect? contentBounds;
   final int revision;
+  final EditorNodeViewMode nodeViewMode;
+  final Map<int, PedigreeGender> nodePedigreeGenders;
 
   SceneGeometry({
     required this.nodes,
@@ -187,7 +193,12 @@ class SceneGeometry {
     required this.familyGroups,
     required this.contentBounds,
     required this.revision,
+    this.nodeViewMode = EditorNodeViewMode.standard,
+    Map<int, PedigreeGender> nodePedigreeGenders = const {},
   }) : nodesByKey = Map<String, NodeGeometry>.unmodifiable(
          nodesByKey ?? {for (final n in orderedNodes) n.nodeKey: n},
+       ),
+       nodePedigreeGenders = Map<int, PedigreeGender>.unmodifiable(
+         nodePedigreeGenders,
        );
 }

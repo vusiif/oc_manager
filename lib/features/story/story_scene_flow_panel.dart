@@ -7,6 +7,7 @@ import '../../providers/character_provider.dart';
 import '../../core/design/components/empty_state.dart';
 import '../../core/design/components/confirmation_dialog.dart';
 import '../../core/design/components/oc_avatar.dart';
+import '../../core/services/world_lock_guard.dart';
 import 'story_scene_dialog.dart';
 
 class StorySceneFlowPanel extends ConsumerWidget {
@@ -128,7 +129,12 @@ class StorySceneFlowPanel extends ConsumerWidget {
                     label: const Text('添加分镜场景'),
                     onPressed: () async {
                       final details = scenesDetailsAsync.valueOrNull ?? [];
-                      final nextOrder = details.length;
+                      final nextOrder = details.isEmpty
+                          ? 0
+                          : details
+                                    .map((d) => d.scene.sortOrder)
+                                    .reduce((a, b) => a > b ? a : b) +
+                                1;
                       await StorySceneDialog.show(
                         context,
                         worldId: worldId,
@@ -345,9 +351,25 @@ class StorySceneFlowPanel extends ConsumerWidget {
                         isDestructive: true,
                       );
                       if (confirmed && context.mounted) {
-                        await ref
-                            .read(storyActionsProvider)
-                            .deleteScene(scene.id, chapterId);
+                        try {
+                          await ref
+                              .read(storyActionsProvider)
+                              .deleteScene(scene.id, chapterId);
+                        } catch (e) {
+                          if (context.mounted) {
+                            final msg = e is WorldLockedException
+                                ? e.toString()
+                                : '删除场景失败: $e';
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(msg),
+                                backgroundColor: Theme.of(
+                                  context,
+                                ).colorScheme.error,
+                              ),
+                            );
+                          }
+                        }
                       }
                     },
                   ),

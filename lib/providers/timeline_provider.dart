@@ -85,6 +85,19 @@ class TimelineActions {
 
   TimelineDao get _dao => _ref.read(timelineDaoProvider);
 
+  Future<void> _assertCharacterInWorld(int worldId, int? characterId) async {
+    if (characterId == null) return;
+    final db = _ref.read(databaseProvider);
+    final character = await (db.select(
+      db.characters,
+    )..where((c) => c.id.equals(characterId))).getSingleOrNull();
+    if (character == null || character.worldId != worldId) {
+      throw ArgumentError(
+        'Character $characterId must exist and belong to world $worldId.',
+      );
+    }
+  }
+
   /// 创建新事件
   Future<int> createEvent({
     required int worldId,
@@ -97,6 +110,7 @@ class TimelineActions {
     int importance = 1,
   }) async {
     await WorldLockGuard.assertUnlocked(_ref.read(databaseProvider), worldId);
+    await _assertCharacterInWorld(worldId, characterId);
     return _dao.createEvent(
       TimelineEventsCompanion(
         worldId: Value(worldId),
@@ -129,6 +143,7 @@ class TimelineActions {
     if (existing != null && existing.worldId != worldId) {
       await WorldLockGuard.assertUnlocked(db, existing.worldId);
     }
+    await _assertCharacterInWorld(worldId, characterId);
     await _dao.updateEvent(
       TimelineEventsCompanion(
         id: Value(id),
@@ -140,6 +155,9 @@ class TimelineActions {
         description: Value(description.trim()),
         category: Value(category),
         importance: Value(importance.clamp(1, 3)),
+        createdAt: existing != null
+            ? Value(existing.createdAt)
+            : const Value.absent(),
       ),
     );
   }

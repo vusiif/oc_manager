@@ -583,6 +583,10 @@ class RelationQuickActionCoordinator {
 
   Future<void> setCurrentCanvasAsDefault() async {
     final controller = readController();
+    if (controller.document.isWorldLocked) {
+      showFeedback('世界观已开启只读锁定，请先解锁后再设置默认画布');
+      return;
+    }
     final ok = await controller.setCurrentCanvasAsDefault();
     if (isMounted() && ok) {
       showFeedback('已将「${controller.document.canvasName}」设为默认画布');
@@ -591,6 +595,10 @@ class RelationQuickActionCoordinator {
 
   Future<void> confirmAndDeleteCanvas(int canvasId) async {
     final controller = readController();
+    if (controller.document.isWorldLocked) {
+      showFeedback('世界观已开启只读锁定，请先解锁后再删除画布');
+      return;
+    }
     final canvases = controller.canvasesNotifier.value;
     if (canvases.length <= 1) {
       showFeedback('不能删除唯一的画布', isError: true);

@@ -182,11 +182,15 @@ class _StoryExportDialogState extends ConsumerState<StoryExportDialog> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    '导出章节范围 (${selectedChapters.length}/${chapters.length} 章 · $selectedWords 字)',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                  Expanded(
+                    child: Text(
+                      '导出章节范围 (${selectedChapters.length}/${chapters.length} 章 · $selectedWords 字)',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                   TextButton(
@@ -298,16 +302,33 @@ class _StoryExportDialogState extends ConsumerState<StoryExportDialog> {
     final db = ref.read(databaseProvider);
     final service = StoryScriptExportService(db);
 
-    final defaultFileName = '${widget.work.title}_剧本大纲${_format.extension}';
+    final safeTitle = widget.work.title
+        .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+        .trim();
+    final defaultFileName =
+        '${safeTitle.isEmpty ? 'story' : safeTitle}_剧本大纲${_format.extension}';
 
-    final savePath = await FilePicker.platform.saveFile(
-      dialogTitle: '选择保存位置',
-      fileName: defaultFileName,
-      type: FileType.custom,
-      allowedExtensions: [_format.extension.replaceAll('.', '')],
-    );
+    String? savePath;
+    try {
+      savePath = await FilePicker.platform.saveFile(
+        dialogTitle: '选择保存位置',
+        fileName: defaultFileName,
+        type: FileType.custom,
+        allowedExtensions: [_format.extension.replaceAll('.', '')],
+      );
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text('选择保存位置失败: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+      return;
+    }
 
-    if (savePath == null) return;
+    if (savePath == null || !mounted) return;
 
     var actualPath = savePath;
     if (!actualPath.toLowerCase().endsWith(_format.extension)) {

@@ -43,23 +43,26 @@ class _OcAvatarState extends State<OcAvatar> {
   void didUpdateWidget(OcAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.avatarPath != widget.avatarPath) {
+      _resolvedFile = null;
       _checkAvatarFile();
     }
   }
 
   Future<void> _checkAvatarFile() async {
-    if (widget.avatarPath == null || widget.avatarPath!.trim().isEmpty) {
-      if (mounted) setState(() => _resolvedFile = null);
+    final requestedPath = widget.avatarPath;
+    if (requestedPath == null || requestedPath.trim().isEmpty) {
+      if (mounted && widget.avatarPath == requestedPath) {
+        setState(() => _resolvedFile = null);
+      }
       return;
     }
     final file = await ImageStorageService.instance.resolveImageFile(
-      widget.avatarPath,
+      requestedPath,
     );
-    if (mounted) {
-      setState(() {
-        _resolvedFile = file;
-      });
-    }
+    if (!mounted || widget.avatarPath != requestedPath) return;
+    setState(() {
+      _resolvedFile = file;
+    });
   }
 
   Color _getGenderColor(String gender) {

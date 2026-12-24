@@ -55,10 +55,13 @@ class AvatarImageCache extends ChangeNotifier {
       final codec = await ui.instantiateImageCodec(
         bytes,
         targetWidth: targetDecodePx,
-        targetHeight: targetDecodePx,
       );
-      final frame = await codec.getNextFrame();
-      codec.dispose();
+      final ui.FrameInfo frame;
+      try {
+        frame = await codec.getNextFrame();
+      } finally {
+        codec.dispose();
+      }
 
       if (_isDisposed) {
         frame.image.dispose();

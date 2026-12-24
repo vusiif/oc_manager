@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:file_picker/file_picker.dart';
 
@@ -213,9 +214,12 @@ class SettingsPage extends ConsumerWidget {
       );
 
       if (result == null) return;
+      final outputPath = result.toLowerCase().endsWith('.db')
+          ? result
+          : '$result.db';
 
       final backupService = ref.read(projectBackupServiceProvider);
-      await backupService.exportDatabaseSnapshot(result);
+      await backupService.exportDatabaseSnapshot(outputPath);
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -246,9 +250,14 @@ class SettingsPage extends ConsumerWidget {
       );
 
       if (result == null) return;
+      final lowerResult = result.toLowerCase();
+      final outputPath =
+          (lowerResult.endsWith('.zip') || lowerResult.endsWith('.ocproject'))
+          ? result
+          : '$result.zip';
 
       final backupService = ref.read(projectBackupServiceProvider);
-      await backupService.exportFullProjectBundle(result);
+      await backupService.exportFullProjectBundle(outputPath);
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -355,30 +364,9 @@ class SettingsPage extends ConsumerWidget {
     ProjectBackupService backupService,
     String backupPath,
   ) async {
+    RestoreResult? restoreResult;
     try {
-      final restoreResult = await backupService.restoreBackup(
-        backupPath: backupPath,
-      );
-
-      if (context.mounted) {
-        showDialog(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => AlertDialog(
-            title: const Text('恢复成功'),
-            content: Text(
-              '数据已安全恢复！共恢复 ${restoreResult.restoredWorlds} 个世界观、${restoreResult.restoredCharacters} 位角色'
-              '${restoreResult.type == BackupType.fullProject ? '、${restoreResult.restoredMediaFiles} 张本地立绘' : ''}。\n\n数据库连接已自动重新加载。',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('确定'),
-              ),
-            ],
-          ),
-        );
-      }
+      restoreResult = await backupService.restoreBackup(backupPath: backupPath);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(
@@ -387,6 +375,30 @@ class SettingsPage extends ConsumerWidget {
       }
     } finally {
       ref.invalidate(databaseProvider);
+    }
+
+    if (restoreResult != null && context.mounted) {
+      final result = restoreResult;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('恢复成功'),
+          content: Text(
+            '数据已安全恢复！共恢复 ${result.restoredWorlds} 个世界观、${result.restoredCharacters} 位角色'
+            '${result.type == BackupType.fullProject ? '、${result.restoredMediaFiles} 张本地立绘' : ''}。\n\n数据库连接已自动重新加载。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      );
+      if (context.mounted) {
+        context.go('/');
+      }
     }
   }
 

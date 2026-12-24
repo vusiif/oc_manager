@@ -1,19 +1,187 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../analysis/pedigree_alias_planner.dart';
 import '../analysis/pedigree_analyzer.dart';
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
+import '../domain/pedigree_gender_rules.dart';
 import 'alias_node_placer.dart';
 import 'family_pedigree_router.dart';
 import 'normal_edge_router.dart';
 import 'scene_geometry.dart';
 import 'spatial_grid.dart';
 
+/// Position-independent topology key for caching [PedigreeAnalysisResult].
+class _PedigreeTopologyKey {
+  final GraphWorkspaceMode workspaceMode;
+  final List<int> nodeIds;
+  final List<GraphEdgeData> placedEdges;
+  final int _hashCode;
+
+  _PedigreeTopologyKey._({
+    required this.workspaceMode,
+    required this.nodeIds,
+    required this.placedEdges,
+    required int hashCode,
+  }) : _hashCode = hashCode;
+
+  factory _PedigreeTopologyKey.from({
+    required GraphWorkspaceMode workspaceMode,
+    required Iterable<int> primaryIds,
+    required List<GraphEdgeData> placedEdges,
+  }) {
+    final sortedIds = primaryIds.toList(growable: false)..sort();
+    return _PedigreeTopologyKey._(
+      workspaceMode: workspaceMode,
+      nodeIds: sortedIds,
+      placedEdges: placedEdges,
+      hashCode: Object.hash(
+        workspaceMode,
+        Object.hashAll(sortedIds),
+        Object.hashAll(placedEdges),
+      ),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is _PedigreeTopologyKey &&
+        other.workspaceMode == workspaceMode &&
+        listEquals(other.nodeIds, nodeIds) &&
+        listEquals(other.placedEdges, placedEdges);
+  }
+
+  @override
+  int get hashCode => _hashCode;
+}
+
+/// Topology + alias-toggle key for caching [PedigreeAliasPlan].
+class _PedigreeAliasPlanKey {
+  final _PedigreeTopologyKey topology;
+  final List<int> forcedAliasIds;
+  final int _hashCode;
+
+  _PedigreeAliasPlanKey._({
+    required this.topology,
+    required this.forcedAliasIds,
+    required int hashCode,
+  }) : _hashCode = hashCode;
+
+  factory _PedigreeAliasPlanKey.from({
+    required _PedigreeTopologyKey topology,
+    required Set<int> forcedAliasCharacterIds,
+  }) {
+    final sortedForced = forcedAliasCharacterIds.toList(growable: false)
+      ..sort();
+    return _PedigreeAliasPlanKey._(
+      topology: topology,
+      forcedAliasIds: sortedForced,
+      hashCode: Object.hash(topology, Object.hashAll(sortedForced)),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is _PedigreeAliasPlanKey &&
+        other.topology == topology &&
+        listEquals(other.forcedAliasIds, forcedAliasIds);
+  }
+
+  @override
+  int get hashCode => _hashCode;
+}
+
 /// Pure logic builder computing deterministic [SceneGeometry] from a [GraphDocument]
 /// and optional transient node position overrides.
 class SceneGeometryBuilder {
+  static const int _maxTopologyCacheEntries = 8;
+  static final Map<_PedigreeTopologyKey, PedigreeAnalysisResult>
+  _analysisCache = {};
+  static final Map<_PedigreeAliasPlanKey, PedigreeAliasPlan> _aliasPlanCache =
+      {};
+
   const SceneGeometryBuilder._();
+
+  static PedigreeAnalysisResult? _resolvePedigreeAnalysis({
+    required GraphWorkspaceMode workspaceMode,
+    required Iterable<int> primaryIds,
+    required List<GraphEdgeData> placedEdges,
+    PedigreeAnalysisResult? cached,
+    _PedigreeTopologyKey? topologyKey,
+  }) {
+    if (workspaceMode != GraphWorkspaceMode.family) return null;
+    if (cached != null) return cached;
+    final key =
+        topologyKey ??
+        _PedigreeTopologyKey.from(
+          workspaceMode: workspaceMode,
+          primaryIds: primaryIds,
+          placedEdges: placedEdges,
+        );
+    final hit = _analysisCache.remove(key);
+    if (hit != null) {
+      _analysisCache[key] = hit;
+      return hit;
+    }
+    final computed = PedigreeAnalyzer.analyze(
+      characterIds: primaryIds,
+      edges: placedEdges,
+    );
+    if (_analysisCache.length >= _maxTopologyCacheEntries) {
+      _analysisCache.remove(_analysisCache.keys.first);
+    }
+    _analysisCache[key] = computed;
+    return computed;
+  }
+
+  static PedigreeAliasPlan? _resolveAliasPlan({
+    required GraphWorkspaceMode workspaceMode,
+    required Iterable<int> primaryIds,
+    required List<GraphEdgeData> placedEdges,
+    required PedigreeAnalysisResult? analysis,
+    required bool enablePedigreeAliases,
+    required Set<int> forcedAliasCharacterIds,
+    PedigreeAliasPlan? cached,
+    _PedigreeTopologyKey? topologyKey,
+  }) {
+    if (workspaceMode != GraphWorkspaceMode.family ||
+        !enablePedigreeAliases ||
+        analysis == null) {
+      return null;
+    }
+    if (cached != null) return cached;
+    final topo =
+        topologyKey ??
+        _PedigreeTopologyKey.from(
+          workspaceMode: workspaceMode,
+          primaryIds: primaryIds,
+          placedEdges: placedEdges,
+        );
+    final key = _PedigreeAliasPlanKey.from(
+      topology: topo,
+      forcedAliasCharacterIds: forcedAliasCharacterIds,
+    );
+    final hit = _aliasPlanCache.remove(key);
+    if (hit != null) {
+      _aliasPlanCache[key] = hit;
+      return hit;
+    }
+    final computed = PedigreeAliasPlanner.plan(
+      characterIds: primaryIds,
+      edges: placedEdges,
+      analysis: analysis,
+      forcedAliasCharacterIds: forcedAliasCharacterIds,
+    );
+    if (_aliasPlanCache.length >= _maxTopologyCacheEntries) {
+      _aliasPlanCache.remove(_aliasPlanCache.keys.first);
+    }
+    _aliasPlanCache[key] = computed;
+    return computed;
+  }
 
   static SceneGeometry build({
     required GraphDocument document,
@@ -23,6 +191,8 @@ class SceneGeometryBuilder {
     bool enablePedigreeAliases = false,
     Set<int> forcedAliasCharacterIds = const {},
     Map<String, Offset> aliasPositions = const {},
+    PedigreeAnalysisResult? cachedPedigreeAnalysis,
+    PedigreeAliasPlan? cachedAliasPlan,
   }) {
     final sortedNodes = document.nodes.values.toList()
       ..sort((a, b) {
@@ -33,23 +203,31 @@ class SceneGeometryBuilder {
       });
 
     final primaryIds = {for (final n in sortedNodes) n.characterId};
-    final pedigreeAnalysis = document.workspaceMode == GraphWorkspaceMode.family
-        ? PedigreeAnalyzer.analyze(
-            characterIds: primaryIds,
-            edges: document.placedEdges,
+    final placedEdges = document.placedEdges;
+    final topologyKey = document.workspaceMode == GraphWorkspaceMode.family
+        ? _PedigreeTopologyKey.from(
+            workspaceMode: document.workspaceMode,
+            primaryIds: primaryIds,
+            placedEdges: placedEdges,
           )
         : null;
-    final aliasPlan =
-        (document.workspaceMode == GraphWorkspaceMode.family &&
-            enablePedigreeAliases &&
-            pedigreeAnalysis != null)
-        ? PedigreeAliasPlanner.plan(
-            characterIds: primaryIds,
-            edges: document.placedEdges,
-            analysis: pedigreeAnalysis,
-            forcedAliasCharacterIds: forcedAliasCharacterIds,
-          )
-        : null;
+    final pedigreeAnalysis = _resolvePedigreeAnalysis(
+      workspaceMode: document.workspaceMode,
+      primaryIds: primaryIds,
+      placedEdges: placedEdges,
+      cached: cachedPedigreeAnalysis,
+      topologyKey: topologyKey,
+    );
+    final aliasPlan = _resolveAliasPlan(
+      workspaceMode: document.workspaceMode,
+      primaryIds: primaryIds,
+      placedEdges: placedEdges,
+      analysis: pedigreeAnalysis,
+      enablePedigreeAliases: enablePedigreeAliases,
+      forcedAliasCharacterIds: forcedAliasCharacterIds,
+      cached: cachedAliasPlan,
+      topologyKey: topologyKey,
+    );
 
     final nodeGeometries = <int, NodeGeometry>{};
     final nodesByKey = <String, NodeGeometry>{};
@@ -210,6 +388,11 @@ class SceneGeometryBuilder {
       familyGroups: List<FamilyGroupGeometry>.unmodifiable(familyGroups),
       contentBounds: contentBounds,
       revision: document.revision,
+      nodeViewMode: nodeViewMode,
+      nodePedigreeGenders: {
+        for (final n in sortedNodes)
+          n.characterId: PedigreeGenderRules.classify(n.gender),
+      },
     );
   }
 
@@ -225,6 +408,8 @@ class SceneGeometryBuilder {
     bool enablePedigreeAliases = false,
     Set<int> forcedAliasCharacterIds = const {},
     Map<String, Offset> aliasPositions = const {},
+    PedigreeAnalysisResult? cachedPedigreeAnalysis,
+    PedigreeAliasPlan? cachedAliasPlan,
   }) {
     if (positionOverrides.isEmpty) return base;
 
@@ -251,6 +436,8 @@ class SceneGeometryBuilder {
         enablePedigreeAliases: enablePedigreeAliases,
         forcedAliasCharacterIds: forcedAliasCharacterIds,
         aliasPositions: aliasPositions,
+        cachedPedigreeAnalysis: cachedPedigreeAnalysis,
+        cachedAliasPlan: cachedAliasPlan,
       );
     }
 
@@ -348,16 +535,16 @@ class SceneGeometryBuilder {
     final extraNormalEdges = <EdgeGeometry>[];
 
     if (affectedGroupKeys.isNotEmpty || affectedPairKeys.isNotEmpty) {
-      final pedigreeAnalysis =
-          document.workspaceMode == GraphWorkspaceMode.family
-          ? PedigreeAnalyzer.analyze(
-              characterIds: updatedNodes.keys,
-              edges: document.placedEdges,
-            )
-          : null;
+      final placedEdges = document.placedEdges;
+      final pedigreeAnalysis = _resolvePedigreeAnalysis(
+        workspaceMode: document.workspaceMode,
+        primaryIds: updatedNodes.keys,
+        placedEdges: placedEdges,
+        cached: cachedPedigreeAnalysis,
+      );
       final spousePairs = document.workspaceMode == GraphWorkspaceMode.family
           ? FamilyPedigreeRouter.collectSpouseKeyPairs(
-              document.placedEdges,
+              placedEdges,
               updatedNodesByKey,
             )
           : const <NodeKeyPair>{};
@@ -494,6 +681,8 @@ class SceneGeometryBuilder {
       familyGroups: List<FamilyGroupGeometry>.unmodifiable(updatedFamilyGroups),
       contentBounds: contentBounds,
       revision: document.revision,
+      nodeViewMode: nodeViewMode,
+      nodePedigreeGenders: base.nodePedigreeGenders,
     );
   }
 

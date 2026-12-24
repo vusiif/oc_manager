@@ -33,15 +33,11 @@ final charactersByGroupProvider = FutureProvider.family<List<Character>, int>((
 // 获取世界观下未加入任何分组的人物列表
 final unassignedCharactersByWorldProvider =
     FutureProvider.family<List<Character>, int>((ref, worldId) async {
-      final db = ref.read(databaseProvider);
-      final allWorldChars = await (db.select(
-        db.characters,
-      )..where((c) => c.worldId.equals(worldId))).get();
-      final allCharGroups = await db.select(db.characterGroups).get();
-      final assignedCharIds = allCharGroups.map((cg) => cg.characterId).toSet();
-      return allWorldChars
-          .where((c) => !assignedCharIds.contains(c.id))
-          .toList();
+      final ungroupedIds = await ref
+          .read(groupDaoProvider)
+          .getUngroupedCharacterIds(worldId);
+      if (ungroupedIds.isEmpty) return [];
+      return ref.read(characterDaoProvider).getCharactersByIds(ungroupedIds);
     });
 
 // 获取人物所属的分组 ID 列表
@@ -105,11 +101,20 @@ class GroupActions {
   }
 
   Future<bool> update(Group group) async {
-    await WorldLockGuard.assertUnlocked(
-      _ref.read(databaseProvider),
-      group.worldId,
-    );
-    await _assertGroupUnlocked(group.id);
+    final db = _ref.read(databaseProvider);
+    final existing = await (db.select(
+      db.groups,
+    )..where((g) => g.id.equals(group.id))).getSingleOrNull();
+    if (existing != null) {
+      await WorldLockGuard.assertUnlocked(db, existing.worldId);
+      if (existing.worldId != group.worldId) {
+        await WorldLockGuard.assertUnlocked(db, group.worldId);
+        throw ArgumentError(
+          'Cannot move group ${group.id} across worlds (${existing.worldId} -> ${group.worldId}).',
+        );
+      }
+    }
+    await WorldLockGuard.assertUnlocked(db, group.worldId);
     return _ref.read(groupDaoProvider).updateGroup(group);
   }
 

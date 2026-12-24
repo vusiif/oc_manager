@@ -94,7 +94,8 @@ class FamilyPedigreeRouter {
     final ungroupedByChild = <int, List<GraphEdgeData>>{};
 
     for (final edge in document.placedEdges) {
-      if (!edge.isGenderbendEdge &&
+      if (!edge.isSpouseEdge &&
+          !edge.isGenderbendEdge &&
           edge.isParentChildEdge &&
           edge.fromCharacterId != edge.toCharacterId) {
         if (analysis != null &&

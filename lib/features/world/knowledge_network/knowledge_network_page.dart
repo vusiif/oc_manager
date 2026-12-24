@@ -42,6 +42,8 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
 
   String? _selectedNodeId;
   bool _hasInitialLayout = false;
+  bool _layoutScheduled = false;
+  int _positionsVersion = 0;
   double _currentScale = 1.0;
   Rect? _visibleWorldRect;
   Size _currentViewport = const Size(1200, 800);
@@ -115,8 +117,43 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
     setState(() {
       _currentLayoutMode = mode;
       _positions = Map<String, Offset>.from(newPositions);
+      _positionsVersion++;
       _hasInitialLayout = true;
     });
+  }
+
+  void _assignMissingNodePositions(
+    List<NetworkNode> missingNodes,
+    List<NetworkEdge> visibleEdges,
+  ) {
+    if (missingNodes.isEmpty) return;
+    final computed = KnowledgeNetworkLayoutEngine.computeLayout(
+      mode: _currentLayoutMode,
+      nodes: missingNodes,
+      edges: visibleEdges,
+      center: canvasCenter,
+    );
+
+    setState(() {
+      for (final entry in computed.entries) {
+        _positions.putIfAbsent(entry.key, () => entry.value);
+      }
+      _positionsVersion++;
+    });
+  }
+
+  Size _computeCanvasSize() {
+    double width = canvasWidth;
+    double height = canvasHeight;
+    const double padding = 240.0;
+    for (final pos in _positions.values) {
+      if (!pos.dx.isFinite || !pos.dy.isFinite) continue;
+      final reqW = pos.dx + padding;
+      final reqH = pos.dy + padding;
+      if (reqW > width) width = reqW;
+      if (reqH > height) height = reqH;
+    }
+    return Size(width, height);
   }
 
   @override
@@ -190,18 +227,38 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
               final visibleEdges = filtered.visibleEdges;
               final neighborNodeIds = filtered.neighborNodeIds;
 
-              // 初次加载排版
-              if (!_hasInitialLayout || _positions.isEmpty) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted && (!_hasInitialLayout || _positions.isEmpty)) {
-                    _applyLayout(
-                      visibleNodes.values.toList(),
-                      visibleEdges,
-                      _currentLayoutMode,
-                    );
-                  }
-                });
+              // 初次加载排版（仅当尚未完成首次排版且全图非空时触发，避免过滤为空时无限 setState）
+              if (!_hasInitialLayout && graphData.nodes.isNotEmpty) {
+                if (!_layoutScheduled) {
+                  _layoutScheduled = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    _layoutScheduled = false;
+                    if (mounted && !_hasInitialLayout) {
+                      _applyLayout(
+                        graphData.nodes.values.toList(),
+                        graphData.edges,
+                        _currentLayoutMode,
+                      );
+                    }
+                  });
+                }
+              } else if (_hasInitialLayout && visibleNodes.isNotEmpty) {
+                final missingNodes = [
+                  for (final node in visibleNodes.values)
+                    if (!_positions.containsKey(node.id)) node,
+                ];
+                if (missingNodes.isNotEmpty && !_layoutScheduled) {
+                  _layoutScheduled = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    _layoutScheduled = false;
+                    if (mounted) {
+                      _assignMissingNodePositions(missingNodes, visibleEdges);
+                    }
+                  });
+                }
               }
+
+              final effectiveCanvasSize = _computeCanvasSize();
 
               return LayoutBuilder(
                 builder: (context, constraints) {
@@ -228,8 +285,8 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
                     boundaryMargin: const EdgeInsets.all(2400),
                     constrained: false,
                     child: SizedBox(
-                      width: canvasWidth,
-                      height: canvasHeight,
+                      width: effectiveCanvasSize.width,
+                      height: effectiveCanvasSize.height,
                       child: Stack(
                         clipBehavior: Clip.none,
                         children: [
@@ -256,6 +313,7 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
                                 painter: KnowledgeNetworkPainter(
                                   edges: visibleEdges,
                                   positions: _positions,
+                                  positionsVersion: _positionsVersion,
                                   nodes: visibleNodes,
                                   focusedNodeId: _filterState.focusedNodeId,
                                   neighborNodeIds: neighborNodeIds,
@@ -313,11 +371,11 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
                                   });
                                 },
                                 onPanUpdate: (scaledDelta) {
+                                  final current = _positions[node.id];
+                                  if (current == null) return;
                                   setState(() {
-                                    _positions[node.id] =
-                                        (_positions[node.id] ??
-                                            _positions[node.id]!) +
-                                        scaledDelta;
+                                    _positions[node.id] = current + scaledDelta;
+                                    _positionsVersion++;
                                   });
                                 },
                               ),
@@ -417,23 +475,33 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
     if (node.type == NetworkNodeType.character && node.entity is Character) {
       context.push('/world/${widget.worldId}/character/${node.rawId}');
     } else if (node.entity is LoreEntity) {
-      LoreEntityDetailDialog.show(
-        context,
-        entity: node.entity as LoreEntity,
-        onCharacterTap: (c) {
-          context.push('/world/${widget.worldId}/character/${c.id}');
-        },
-        onLoreEntityTap: (le) {
-          setState(() {
-            _selectedNodeId = 'l_${le.id}';
-          });
-        },
-      );
+      _showLoreDetail(node.entity as LoreEntity);
     } else {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('已选中【${node.label}】')));
     }
+  }
+
+  void _showLoreDetail(LoreEntity entity) {
+    LoreEntityDetailDialog.show(
+      context,
+      entity: entity,
+      onCharacterTap: (c) {
+        context.push('/world/${widget.worldId}/character/${c.id}');
+      },
+      onLoreEntityTap: (le) {
+        final rootNav = Navigator.of(context, rootNavigator: true);
+        if (rootNav.canPop()) {
+          rootNav.pop();
+        }
+        if (!mounted) return;
+        setState(() {
+          _selectedNodeId = 'l_${le.id}';
+        });
+        _showLoreDetail(le);
+      },
+    );
   }
 
   /// 过滤器配置弹窗

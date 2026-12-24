@@ -178,20 +178,38 @@ class _OcPackageExportDialogState extends ConsumerState<OcPackageExportDialog> {
     );
   }
 
+  String _sanitizeFileName(String raw) {
+    final cleaned = raw
+        .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
+        .replaceAll(RegExp(r'\s+'), '_')
+        .replaceAll(RegExp(r'^\.+|\.+$'), '');
+    return cleaned.isEmpty ? 'oc_package' : cleaned;
+  }
+
   Future<void> _handleExport() async {
     final title = _titleController.text.trim();
     if (title.isEmpty) return;
 
-    final defaultFileName = '${title.replaceAll(' ', '_')}.ocpkg';
+    final defaultFileName = '${_sanitizeFileName(title)}.ocpkg';
 
-    final savePath = await FilePicker.platform.saveFile(
-      dialogTitle: '保存 .ocpkg 数据包',
-      fileName: defaultFileName,
-      type: FileType.custom,
-      allowedExtensions: ['ocpkg', 'zip'],
-    );
+    String? savePath;
+    try {
+      savePath = await FilePicker.platform.saveFile(
+        dialogTitle: '保存 .ocpkg 数据包',
+        fileName: defaultFileName,
+        type: FileType.custom,
+        allowedExtensions: ['ocpkg', 'zip'],
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('打开保存对话框失败：$e')));
+      }
+      return;
+    }
 
-    if (savePath == null) return;
+    if (savePath == null || !mounted) return;
 
     setState(() => _isExporting = true);
 

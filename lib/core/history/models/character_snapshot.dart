@@ -59,33 +59,66 @@ class CharacterSnapshot {
     final clean = rawContent.trim();
     if (clean.startsWith('{') && clean.contains('"_snapshot_type"')) {
       try {
-        final Map<String, dynamic> map = jsonDecode(clean);
-        return CharacterSnapshot(
-          schemaVersion: map['schemaVersion'] as int? ?? 1,
-          source: map['source'] as String? ?? 'auto',
-          isMilestone: map['isMilestone'] as bool? ?? false,
-          note: map['note'] as String?,
-          name: map['name'] as String? ?? defaultName,
-          gender: map['gender'] as String?,
-          age: map['age'] as String?,
-          avatarPath: map['avatarPath'] as String?,
-          description: map['description'] as String? ?? '',
-          customFields:
-              (map['customFields'] as Map<String, dynamic>?)?.map(
-                (k, v) => MapEntry(k, v.toString()),
-              ) ??
-              const {},
-          tags:
-              (map['tags'] as List<dynamic>?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              const [],
-          timestamp: map['timestamp'] != null
-              ? DateTime.tryParse(map['timestamp']) ??
-                    defaultTimestamp ??
-                    DateTime.now()
-              : defaultTimestamp ?? DateTime.now(),
-        );
+        final decoded = jsonDecode(clean);
+        if (decoded is Map<String, dynamic>) {
+          final rawSchemaVersion = decoded['schemaVersion'];
+          final schemaVersion = rawSchemaVersion is int
+              ? rawSchemaVersion
+              : (rawSchemaVersion is num
+                    ? rawSchemaVersion.toInt()
+                    : (rawSchemaVersion is String
+                          ? int.tryParse(rawSchemaVersion) ?? 1
+                          : 1));
+          final rawSource = decoded['source'];
+          final rawIsMilestone = decoded['isMilestone'];
+          final rawNote = decoded['note'];
+          final rawName = decoded['name'];
+          final rawGender = decoded['gender'];
+          final rawAge = decoded['age'];
+          final rawAvatarPath = decoded['avatarPath'];
+          final rawDescription = decoded['description'];
+          final rawCustomFields = decoded['customFields'];
+          final rawTags = decoded['tags'];
+          final rawTimestamp = decoded['timestamp'];
+
+          final customFields = <String, String>{};
+          if (rawCustomFields is Map) {
+            for (final entry in rawCustomFields.entries) {
+              if (entry.key != null) {
+                customFields[entry.key.toString()] =
+                    entry.value?.toString() ?? '';
+              }
+            }
+          }
+
+          final tags = <String>[];
+          if (rawTags is List) {
+            for (final item in rawTags) {
+              if (item != null) {
+                tags.add(item.toString());
+              }
+            }
+          }
+
+          return CharacterSnapshot(
+            schemaVersion: schemaVersion,
+            source: rawSource is String ? rawSource : 'auto',
+            isMilestone: rawIsMilestone is bool ? rawIsMilestone : false,
+            note: rawNote is String ? rawNote : null,
+            name: rawName is String ? rawName : defaultName,
+            gender: rawGender is String ? rawGender : null,
+            age: rawAge is String ? rawAge : null,
+            avatarPath: rawAvatarPath is String ? rawAvatarPath : null,
+            description: rawDescription is String ? rawDescription : '',
+            customFields: customFields,
+            tags: tags,
+            timestamp: rawTimestamp is String
+                ? (DateTime.tryParse(rawTimestamp) ??
+                      defaultTimestamp ??
+                      DateTime.now())
+                : (defaultTimestamp ?? DateTime.now()),
+          );
+        }
       } catch (_) {
         // Fallback to legacy plain text
       }

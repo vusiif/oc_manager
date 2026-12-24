@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import 'gallery_lightbox_dialog.dart';
@@ -60,6 +61,7 @@ class _CharacterGallerySectionState
           await ref
               .read(characterActionsProvider)
               .setPrimaryGalleryImage(widget.characterId, gallery.id);
+          if (!mounted) return;
           ref.invalidate(characterByIdProvider(widget.characterId));
           ref.invalidate(charactersByWorldProvider(widget.worldId));
         },
@@ -88,9 +90,13 @@ class _CharacterGallerySectionState
                   color: theme.colorScheme.primary,
                 ),
                 const SizedBox(width: 8),
-                const Text(
-                  '立绘画廊与差分',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                const Flexible(
+                  child: Text(
+                    '立绘画廊与差分',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 galleriesAsync.when(
@@ -181,18 +187,35 @@ class _CharacterGallerySectionState
                             height: itemHeight,
                             onOpenLightbox: () => _openLightbox(galleries, i),
                             onSetPrimary: () async {
-                              await ref
-                                  .read(characterActionsProvider)
-                                  .setPrimaryGalleryImage(
-                                    widget.characterId,
-                                    galleries[i].id,
+                              try {
+                                await ref
+                                    .read(characterActionsProvider)
+                                    .setPrimaryGalleryImage(
+                                      widget.characterId,
+                                      galleries[i].id,
+                                    );
+                                if (!mounted) return;
+                                ref.invalidate(
+                                  characterByIdProvider(widget.characterId),
+                                );
+                                ref.invalidate(
+                                  charactersByWorldProvider(widget.worldId),
+                                );
+                              } catch (e) {
+                                if (context.mounted) {
+                                  final msg = e is WorldLockedException
+                                      ? e.toString()
+                                      : '设为主封面失败: $e';
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(msg),
+                                      backgroundColor: Theme.of(
+                                        context,
+                                      ).colorScheme.error,
+                                    ),
                                   );
-                              ref.invalidate(
-                                characterByIdProvider(widget.characterId),
-                              );
-                              ref.invalidate(
-                                charactersByWorldProvider(widget.worldId),
-                              );
+                                }
+                              }
                             },
                             onEditCaption: () => showEditCaptionDialog(
                               context,

@@ -24,9 +24,16 @@ import 'features/shell/shortcuts_help_dialog.dart';
 import 'features/template/template_management_page.dart';
 import 'features/world/world_dialog.dart';
 import 'providers/settings_provider.dart';
+import 'providers/trash_provider.dart';
 import 'providers/world_provider.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
+
+int? _parsePositiveInt(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  final parsed = int.tryParse(raw);
+  return (parsed != null && parsed > 0) ? parsed : null;
+}
 
 final _router = GoRouter(
   navigatorKey: rootNavigatorKey,
@@ -35,11 +42,14 @@ final _router = GoRouter(
     GoRoute(path: '/', builder: (context, state) => const MainShell()),
     GoRoute(
       path: '/world/:worldId/graph',
+      redirect: (context, state) =>
+          _parsePositiveInt(state.pathParameters['worldId']) == null
+          ? '/'
+          : null,
       builder: (context, state) {
-        final worldId =
-            int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
-        final canvasId = int.tryParse(
-          state.uri.queryParameters['canvasId'] ?? '',
+        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
+        final canvasId = _parsePositiveInt(
+          state.uri.queryParameters['canvasId'],
         );
         return RelationEditorPage(worldId: worldId, canvasId: canvasId);
       },
@@ -47,21 +57,27 @@ final _router = GoRouter(
     GoRoute(
       path: '/world/:worldId/graph-v2',
       redirect: (context, state) {
-        final worldId = state.pathParameters['worldId'] ?? '0';
-        final canvasId = state.uri.queryParameters['canvasId'];
-        if (canvasId != null && canvasId.isNotEmpty) {
-          return '/world/$worldId/graph?canvasId=$canvasId';
-        }
-        return '/world/$worldId/graph';
+        final worldId = _parsePositiveInt(state.pathParameters['worldId']);
+        if (worldId == null) return '/';
+        final canvasId = _parsePositiveInt(
+          state.uri.queryParameters['canvasId'],
+        );
+        return Uri(
+          path: '/world/$worldId/graph',
+          queryParameters: canvasId != null ? {'canvasId': '$canvasId'} : null,
+        ).toString();
       },
     ),
     GoRoute(
       path: '/world/:worldId/family-tree',
+      redirect: (context, state) =>
+          _parsePositiveInt(state.pathParameters['worldId']) == null
+          ? '/'
+          : null,
       builder: (context, state) {
-        final worldId =
-            int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
-        final canvasId = int.tryParse(
-          state.uri.queryParameters['canvasId'] ?? '',
+        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
+        final canvasId = _parsePositiveInt(
+          state.uri.queryParameters['canvasId'],
         );
         return RelationEditorPage(
           worldId: worldId,
@@ -72,43 +88,60 @@ final _router = GoRouter(
     ),
     GoRoute(
       path: '/world/:worldId/chronicle',
+      redirect: (context, state) =>
+          _parsePositiveInt(state.pathParameters['worldId']) == null
+          ? '/'
+          : null,
       builder: (context, state) {
-        final worldId =
-            int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
+        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
         return ChroniclePage(worldId: worldId);
       },
     ),
     GoRoute(
       path: '/world/:worldId/lore',
+      redirect: (context, state) =>
+          _parsePositiveInt(state.pathParameters['worldId']) == null
+          ? '/'
+          : null,
       builder: (context, state) {
-        final worldId =
-            int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
+        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
         return LoreEncyclopediaPage(worldId: worldId);
       },
     ),
     GoRoute(
       path: '/world/:worldId/knowledge-network',
+      redirect: (context, state) =>
+          _parsePositiveInt(state.pathParameters['worldId']) == null
+          ? '/'
+          : null,
       builder: (context, state) {
-        final worldId =
-            int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
+        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
         return KnowledgeNetworkPage(worldId: worldId);
       },
     ),
     GoRoute(
       path: '/world/:worldId/story',
+      redirect: (context, state) =>
+          _parsePositiveInt(state.pathParameters['worldId']) == null
+          ? '/'
+          : null,
       builder: (context, state) {
-        final worldId =
-            int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
+        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
         return StoryWorkbenchPage(worldId: worldId);
       },
     ),
     GoRoute(
       path: '/world/:worldId/character/:characterId',
+      redirect: (context, state) =>
+          (_parsePositiveInt(state.pathParameters['worldId']) == null ||
+              _parsePositiveInt(state.pathParameters['characterId']) == null)
+          ? '/'
+          : null,
       builder: (context, state) {
-        final worldId =
-            int.tryParse(state.pathParameters['worldId'] ?? '') ?? 0;
-        final characterId =
-            int.tryParse(state.pathParameters['characterId'] ?? '') ?? 0;
+        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
+        final characterId = _parsePositiveInt(
+          state.pathParameters['characterId'],
+        )!;
         return CharacterDetailPage(worldId: worldId, characterId: characterId);
       },
     ),
@@ -130,11 +163,38 @@ final _router = GoRouter(
   ],
 );
 
-class App extends ConsumerWidget {
+class App extends ConsumerStatefulWidget {
   const App({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<App> createState() => _AppState();
+}
+
+class _AppState extends ConsumerState<App> {
+  bool _didRunStartupCleanup = false;
+  bool _isHelpDialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_didRunStartupCleanup || !mounted) return;
+      _didRunStartupCleanup = true;
+      _runStartupTrashCleanup();
+    });
+  }
+
+  Future<void> _runStartupTrashCleanup() async {
+    try {
+      if (!mounted) return;
+      await ref.read(trashActionsProvider).cleanExpiredTrash();
+    } catch (_) {
+      // Auto-cleanup must never block first frame or crash startup/tests.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeModeAsync = ref.watch(themeModeProvider);
 
     return MaterialApp.router(
@@ -145,8 +205,10 @@ class App extends ConsumerWidget {
       routerConfig: _router,
       builder: (context, child) {
         bool isEditingText() {
-          final w = FocusManager.instance.primaryFocus?.context?.widget;
-          return w is EditableText;
+          final ctx = FocusManager.instance.primaryFocus?.context;
+          if (ctx == null) return false;
+          return ctx.widget is EditableText ||
+              ctx.findAncestorWidgetOfExactType<EditableText>() != null;
         }
 
         void openCmdPalette() {
@@ -155,8 +217,13 @@ class App extends ConsumerWidget {
         }
 
         void openHelp() {
+          if (_isHelpDialogOpen) return;
           final ctx = rootNavigatorKey.currentContext;
-          if (ctx != null) showShortcutsHelpDialog(ctx);
+          if (ctx == null) return;
+          _isHelpDialogOpen = true;
+          showShortcutsHelpDialog(ctx).whenComplete(() {
+            _isHelpDialogOpen = false;
+          });
         }
 
         void openSearch() {

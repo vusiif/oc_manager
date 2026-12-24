@@ -44,18 +44,16 @@ class KnowledgeNetworkFilterDialog {
                           ),
                           TextButton(
                             onPressed: () {
+                              final all = Set<NetworkNodeType>.from(
+                                NetworkNodeType.values,
+                              );
+                              final isAll =
+                                  currentFilter.enabledNodeTypes.length ==
+                                  all.length;
                               setDialogState(() {
-                                final all = Set<NetworkNodeType>.from(
-                                  NetworkNodeType.values,
+                                currentFilter = currentFilter.copyWith(
+                                  enabledNodeTypes: isAll ? {} : all,
                                 );
-                                final isAll =
-                                    currentFilter.enabledNodeTypes.length ==
-                                    all.length;
-                                setDialogState(() {
-                                  currentFilter = currentFilter.copyWith(
-                                    enabledNodeTypes: isAll ? {} : all,
-                                  );
-                                });
                               });
                             },
                             child: Text(
@@ -81,20 +79,18 @@ class KnowledgeNetworkFilterDialog {
                               ),
                               selectedColor: t.color.withValues(alpha: 0.2),
                               onSelected: (selected) {
+                                final newSet = Set<NetworkNodeType>.from(
+                                  currentFilter.enabledNodeTypes,
+                                );
+                                if (selected) {
+                                  newSet.add(t);
+                                } else {
+                                  newSet.remove(t);
+                                }
                                 setDialogState(() {
-                                  final newSet = Set<NetworkNodeType>.from(
-                                    currentFilter.enabledNodeTypes,
+                                  currentFilter = currentFilter.copyWith(
+                                    enabledNodeTypes: newSet,
                                   );
-                                  if (selected) {
-                                    newSet.add(t);
-                                  } else {
-                                    newSet.remove(t);
-                                  }
-                                  setDialogState(() {
-                                    currentFilter = currentFilter.copyWith(
-                                      enabledNodeTypes: newSet,
-                                    );
-                                  });
                                 });
                               },
                             ),
@@ -113,18 +109,16 @@ class KnowledgeNetworkFilterDialog {
                           ),
                           TextButton(
                             onPressed: () {
+                              final all = Set<NetworkEdgeType>.from(
+                                NetworkEdgeType.values,
+                              );
+                              final isAll =
+                                  currentFilter.enabledEdgeTypes.length ==
+                                  all.length;
                               setDialogState(() {
-                                final all = Set<NetworkEdgeType>.from(
-                                  NetworkEdgeType.values,
+                                currentFilter = currentFilter.copyWith(
+                                  enabledEdgeTypes: isAll ? {} : all,
                                 );
-                                final isAll =
-                                    currentFilter.enabledEdgeTypes.length ==
-                                    all.length;
-                                setDialogState(() {
-                                  currentFilter = currentFilter.copyWith(
-                                    enabledEdgeTypes: isAll ? {} : all,
-                                  );
-                                });
                               });
                             },
                             child: Text(
@@ -149,20 +143,18 @@ class KnowledgeNetworkFilterDialog {
                               ),
                               selectedColor: et.color.withValues(alpha: 0.2),
                               onSelected: (selected) {
+                                final newSet = Set<NetworkEdgeType>.from(
+                                  currentFilter.enabledEdgeTypes,
+                                );
+                                if (selected) {
+                                  newSet.add(et);
+                                } else {
+                                  newSet.remove(et);
+                                }
                                 setDialogState(() {
-                                  final newSet = Set<NetworkEdgeType>.from(
-                                    currentFilter.enabledEdgeTypes,
+                                  currentFilter = currentFilter.copyWith(
+                                    enabledEdgeTypes: newSet,
                                   );
-                                  if (selected) {
-                                    newSet.add(et);
-                                  } else {
-                                    newSet.remove(et);
-                                  }
-                                  setDialogState(() {
-                                    currentFilter = currentFilter.copyWith(
-                                      enabledEdgeTypes: newSet,
-                                    );
-                                  });
                                 });
                               },
                             ),
@@ -175,9 +167,11 @@ class KnowledgeNetworkFilterDialog {
               actions: [
                 TextButton(
                   onPressed: () {
+                    const resetFilter = KnowledgeNetworkFilterState();
                     setDialogState(() {
-                      currentFilter = const KnowledgeNetworkFilterState();
+                      currentFilter = resetFilter;
                     });
+                    onFilterChanged(resetFilter);
                     Navigator.pop(ctx);
                   },
                   child: const Text('重置全部'),
