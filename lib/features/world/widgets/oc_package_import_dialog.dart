@@ -1,5 +1,5 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/export/models/export_bundle.dart';
@@ -80,20 +80,20 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
     });
 
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final result = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['ocpkg', 'zip'],
         dialogTitle: '选择要导入的 .ocpkg 数据包',
       );
 
-      if (result == null || result.files.single.path == null) {
+      final path = result?.path;
+      if (path == null) {
         if (mounted) {
           Navigator.of(context).pop();
         }
         return;
       }
 
-      final path = result.files.single.path!;
       final service = ref.read(ocPackageServiceProvider);
       final inspection = await service.inspectPackage(
         path,

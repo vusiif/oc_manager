@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
@@ -10,6 +10,7 @@ import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../data/database/app_database.dart';
 import '../../core/backup/project_backup_service.dart';
+import '../../core/services/export_file_saver.dart';
 import '../world/oc_package_dialogs.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -206,20 +207,14 @@ class SettingsPage extends ConsumerWidget {
           '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
       final defaultFileName = 'oc_manager_db_$dateStr.db';
 
-      final result = await FilePicker.platform.saveFile(
+      final backupService = ref.read(projectBackupServiceProvider);
+      final savePath = await saveExportFile(
         dialogTitle: '选择数据库快照保存位置',
         fileName: defaultFileName,
-        type: FileType.custom,
-        allowedExtensions: ['db'],
+        extensions: const ['db'],
+        write: backupService.exportDatabaseSnapshot,
       );
-
-      if (result == null) return;
-      final outputPath = result.toLowerCase().endsWith('.db')
-          ? result
-          : '$result.db';
-
-      final backupService = ref.read(projectBackupServiceProvider);
-      await backupService.exportDatabaseSnapshot(outputPath);
+      if (savePath == null) return;
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -242,22 +237,17 @@ class SettingsPage extends ConsumerWidget {
           '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
       final defaultFileName = 'oc_manager_project_$dateStr.zip';
 
-      final result = await FilePicker.platform.saveFile(
+      final backupService = ref.read(projectBackupServiceProvider);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('正在打包项目，完成后请选择保存位置…')));
+      final savePath = await saveExportFile(
         dialogTitle: '选择完整项目包保存位置',
         fileName: defaultFileName,
-        type: FileType.custom,
-        allowedExtensions: ['zip', 'ocproject'],
+        extensions: const ['zip', 'ocproject'],
+        write: backupService.exportFullProjectBundle,
       );
-
-      if (result == null) return;
-      final lowerResult = result.toLowerCase();
-      final outputPath =
-          (lowerResult.endsWith('.zip') || lowerResult.endsWith('.ocproject'))
-          ? result
-          : '$result.zip';
-
-      final backupService = ref.read(projectBackupServiceProvider);
-      await backupService.exportFullProjectBundle(outputPath);
+      if (savePath == null) return;
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -275,15 +265,15 @@ class SettingsPage extends ConsumerWidget {
 
   Future<void> _restoreBackupDialog(BuildContext context, WidgetRef ref) async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['db', 'zip', 'ocproject'],
         dialogTitle: '选择备份文件 (.db 或 .zip)',
       );
 
-      if (result == null || result.files.single.path == null) return;
+      final pickedPath = picked?.path;
+      if (pickedPath == null) return;
 
-      final pickedPath = result.files.single.path!;
       final backupService = ref.read(projectBackupServiceProvider);
 
       // Pre-inspection & integrity check

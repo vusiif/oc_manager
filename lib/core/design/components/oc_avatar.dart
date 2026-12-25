@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../storage/image_storage_service.dart';
 import '../design_tokens.dart';
 

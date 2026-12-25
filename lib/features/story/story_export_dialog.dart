@@ -1,10 +1,10 @@
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/design/design_tokens.dart';
 import '../../core/export/story/story_script_export_models.dart';
 import '../../core/export/story/story_script_export_service.dart';
+import '../../core/services/export_file_saver.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/story_provider.dart';
@@ -308,33 +308,6 @@ class _StoryExportDialogState extends ConsumerState<StoryExportDialog> {
     final defaultFileName =
         '${safeTitle.isEmpty ? 'story' : safeTitle}_剧本大纲${_format.extension}';
 
-    String? savePath;
-    try {
-      savePath = await FilePicker.platform.saveFile(
-        dialogTitle: '选择保存位置',
-        fileName: defaultFileName,
-        type: FileType.custom,
-        allowedExtensions: [_format.extension.replaceAll('.', '')],
-      );
-    } catch (e) {
-      if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('选择保存位置失败: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
-      return;
-    }
-
-    if (savePath == null || !mounted) return;
-
-    var actualPath = savePath;
-    if (!actualPath.toLowerCase().endsWith(_format.extension)) {
-      actualPath += _format.extension;
-    }
-
     setState(() => _isExporting = true);
 
     try {
@@ -348,17 +321,26 @@ class _StoryExportDialogState extends ConsumerState<StoryExportDialog> {
         selectedChapterIds: _selectedChapterIds,
       );
 
-      await service.exportWorkScript(
-        workId: widget.work.id,
-        options: options,
-        outputPath: actualPath,
+      final savePath = await saveExportFile(
+        dialogTitle: '选择保存位置',
+        fileName: defaultFileName,
+        extensions: [_format.extension.replaceAll('.', '')],
+        write: (path) => service.exportWorkScript(
+          workId: widget.work.id,
+          options: options,
+          outputPath: path,
+        ),
       );
+      if (savePath == null) {
+        if (mounted) setState(() => _isExporting = false);
+        return;
+      }
 
       if (mounted) {
         Navigator.pop(context);
         messenger.showSnackBar(
           SnackBar(
-            content: Text('已成功导出【${widget.work.title}】至: $actualPath'),
+            content: Text('已成功导出【${widget.work.title}】至: $savePath'),
             duration: const Duration(seconds: 4),
           ),
         );

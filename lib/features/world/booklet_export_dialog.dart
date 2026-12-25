@@ -1,9 +1,9 @@
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/export/booklet_export_service.dart';
 import '../../core/export/models/export_bundle.dart';
+import '../../core/services/export_file_saver.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/database_provider.dart';
@@ -421,25 +421,6 @@ class _BookletExportDialogState extends ConsumerState<BookletExportDialog> {
     final safeWorldName = _sanitizeFileName(widget.world.name);
     final defaultFileName = '${safeWorldName}_设定集_$nowStr.$defaultExt';
 
-    String? savePath;
-    try {
-      savePath = await FilePicker.platform.saveFile(
-        dialogTitle: '保存设定集',
-        fileName: defaultFileName,
-        type: FileType.custom,
-        allowedExtensions: [defaultExt],
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('打开保存对话框失败：$e')));
-      }
-      return;
-    }
-
-    if (savePath == null || !mounted) return;
-
     setState(() => _isExporting = true);
 
     try {
@@ -457,11 +438,20 @@ class _BookletExportDialogState extends ConsumerState<BookletExportDialog> {
         format: _format,
       );
 
-      await exportService.exportBooklet(
-        worldId: widget.world.id,
-        outputPath: savePath,
-        options: options,
+      final savePath = await saveExportFile(
+        dialogTitle: '保存设定集',
+        fileName: defaultFileName,
+        extensions: [defaultExt],
+        write: (path) => exportService.exportBooklet(
+          worldId: widget.world.id,
+          outputPath: path,
+          options: options,
+        ),
       );
+      if (savePath == null) {
+        if (mounted) setState(() => _isExporting = false);
+        return;
+      }
 
       if (mounted) {
         Navigator.of(context).pop();

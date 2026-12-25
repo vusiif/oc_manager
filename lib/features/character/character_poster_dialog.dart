@@ -2,11 +2,11 @@ export 'character_poster_card.dart';
 import 'character_poster_card.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:file_picker/file_picker.dart';
 
+import '../../core/services/export_file_saver.dart';
 import '../../core/storage/image_storage_service.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
@@ -102,24 +102,18 @@ class _CharacterPosterDialogState extends ConsumerState<CharacterPosterDialog> {
           .trim();
       final defaultFileName =
           '${safeName.isEmpty ? 'character' : safeName}_人设卡.png';
-      final savePath = await FilePicker.platform.saveFile(
+      final savePath = await saveExportFile(
         dialogTitle: '保存人设卡海报',
         fileName: defaultFileName,
-        allowedExtensions: ['png'],
-        type: FileType.custom,
+        extensions: const ['png'],
+        write: (path) => File(path).writeAsBytes(pngBytes),
       );
-
       if (savePath == null) return;
-      var finalPath = savePath;
-      if (!finalPath.toLowerCase().endsWith('.png')) {
-        finalPath += '.png';
-      }
 
-      await File(finalPath).writeAsBytes(pngBytes);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('人设海报已成功导出至: $finalPath'),
+            content: Text('人设海报已成功导出至: $savePath'),
             backgroundColor: Colors.green.shade700,
           ),
         );

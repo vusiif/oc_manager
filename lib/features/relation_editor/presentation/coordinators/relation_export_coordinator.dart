@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/services/export_file_saver.dart';
 import '../../application/relation_editor_controller.dart';
 import '../../domain/graph_document.dart';
 import '../../export/scene_exporter.dart';
@@ -67,17 +67,13 @@ class RelationExportCoordinator {
           filter: state.session.filter,
           options: options,
         );
-        final path = await FilePicker.platform.saveFile(
+        final savePath = await saveExportFile(
           dialogTitle: '选择导出矢量图保存位置',
           fileName: '${filePrefix}_$ts.svg',
-          type: FileType.custom,
-          allowedExtensions: const ['svg'],
+          extensions: const ['svg'],
+          write: (path) => File(path).writeAsString(svg),
         );
-        if (path == null) return;
-        final savePath = path.toLowerCase().endsWith('.svg')
-            ? path
-            : '$path.svg';
-        await File(savePath).writeAsString(svg);
+        if (savePath == null) return;
         if (isMounted()) {
           showFeedback('SVG 矢量图已导出至：$savePath');
         }
@@ -88,17 +84,13 @@ class RelationExportCoordinator {
           options: options,
           avatarCache: avatarCache,
         );
-        final path = await FilePicker.platform.saveFile(
+        final savePath = await saveExportFile(
           dialogTitle: '选择导出图片保存位置',
           fileName: '${filePrefix}_$ts.png',
-          type: FileType.custom,
-          allowedExtensions: const ['png'],
+          extensions: const ['png'],
+          write: (path) => File(path).writeAsBytes(result.bytes),
         );
-        if (path == null) return;
-        final savePath = path.toLowerCase().endsWith('.png')
-            ? path
-            : '$path.png';
-        await File(savePath).writeAsBytes(result.bytes);
+        if (savePath == null) return;
         if (isMounted()) {
           final scaleNote = result.wasDownscaled ? '（已按安全像素预算自动等比降采样）' : '';
           showFeedback('PNG 图片已导出至：$savePath$scaleNote');

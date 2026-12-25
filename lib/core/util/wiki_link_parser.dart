@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../data/database/app_database.dart';
 
 /// 维基式人名双向链接解析工具

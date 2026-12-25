@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Bottom footer status and keyboard shortcut hints for the command palette.
 class CommandPaletteFooter extends StatelessWidget {

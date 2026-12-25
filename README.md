@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white&style=flat-square" alt="Dart" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-4CAF50?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v17-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Tests-495%2F495%20Passed-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-500%2F500%20Passed-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(Atomic%20%26%20Isolation)-orange?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
 </p>
@@ -222,8 +222,8 @@ lib/
 ## 🚀 快速上手与本地构建
 
 ### 前置环境要求
-1. **Flutter SDK**：`^3.47.0` 或更高版本（Channel stable）；
-2. **Dart SDK**：`^3.11.5`（当前验证环境 Dart `3.13.5` / Flutter `3.47.7`）；
+1. **Flutter SDK**：`^3.50.0` 或更高版本（Channel stable）；
+2. **Dart SDK**：`^3.11.5`（当前验证环境 Dart `3.14.4` / Flutter `3.50.4`）；
 3. **Windows 桌面开发负载**：Visual Studio 2022 生成工具（包含“使用 C++ 的桌面开发”工作负载）；
 4. **Inno Setup**（如需打包 Windows 安装包）：Inno Setup 6.x+；
 5. **Android SDK**（如需构建 Android APK）：API Level 33+。
@@ -243,7 +243,7 @@ dart run build_runner build --delete-conflicting-outputs
 # 4. 运行静态代码检查（保证 0 issues）
 flutter analyze
 
-# 5. 运行完整自动化测试套件（全量 495 项全部通过）
+# 5. 运行完整自动化测试套件（全量 500 项全部通过）
 flutter test
 
 # 6. 本地 Windows 桌面端调试运行
@@ -273,7 +273,7 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 
 ---
 
-## 🧪 自动化测试验证 (495 项全绿)
+## 🧪 自动化测试验证 (500 项全绿)
 
 项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据（另附性能基准脚本 `tool/perf_benchmark.dart`）：
 

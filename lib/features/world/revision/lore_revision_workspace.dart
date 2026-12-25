@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../data/database/app_database.dart';
 import '../../../core/history/models/lore_snapshot.dart';
 import '../../../core/history/diff/lore_revision_diff.dart';

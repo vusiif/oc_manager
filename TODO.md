@@ -29,7 +29,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 
 ## P0
 
--   [x] **DOC-001：统一项目状态文档**（已对齐 README / PROGRESS / ROADMAP / TODO / STATUS / pubspec.yaml，当前 Schema v17，全量 495 项测试 100% 通过）
+-   [x] **DOC-001：统一项目状态文档**（已对齐 README / PROGRESS / ROADMAP / TODO / STATUS / pubspec.yaml，当前 Schema v17，全量 500 项测试 100% 通过）
     -   对齐
         `README.md`、`CLAUDE.md`、`PROGRESS.md`、`ROADMAP.md`、`REQUIREMENTS.md`。
     -   统一当前版本（v2.2.0）、Schema（v15）、已实现功能、测试数量（293项通过）和未完成事项。
@@ -39,7 +39,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   开发前核对 TODO 项是未实现、部分实现还是已实现。
     -   已实现项注明代码位置和验证方式。
     -   验收：不因待办未勾选而重复开发。
--   [x] **QA-001：稳定质量门禁**（`flutter analyze` 0 issues，`flutter test` 495 项全绿，CI 已纳入 `tool` 格式化、Windows 测试与双端构建验证）
+-   [x] **QA-001：稳定质量门禁**（`flutter analyze` 0 issues，`flutter test` 500 项全绿，CI 已纳入 `tool` 格式化、Windows 测试与双端构建验证）
     -   确认 `flutter analyze`、`flutter test` 可在干净环境运行。
     -   建立 Windows / Android 必要构建验证；评估 GitHub Actions。
     -   验收：检查命令、运行环境和失败处理方式有文档。
@@ -319,6 +319,8 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [x] **AUDIT-REMEDIATION-2（2026-12-24 Helium 全量审查 Batch A–D 整改闭环 · Schema 保持 v17）**：
     -   **Batch A–D 全链路交付**：修复世界观专属模板外键回收崩溃与 30 天回收站启动自动清理、备份恢复 `TrashActions` DB 重建与流式/回滚加固、Android `allowBackup="false"`、命令面板执行时序与知识网络死循环/重绘、4 处下拉框断言崩溃；补齐全链路锁守卫/跨世界归属/`LoreRelations` 去重/`.ocpkg` 去重与 `filterConfig` 重映射/剧本世界隔离/版本历史原子恢复/一致性与分析公式；修复 Relation Studio 切换画布外部同步断链、`saveViewport` 自重载、单步拖拽撤销、交叉联姻拓扑与 11 处弹窗控制器销毁；补齐 WCAG AA 对比度、大字号/360px 适配、原生资源释放、v6/v12→v17 迁移测试、Windows 元数据与 CI 门禁（Android 正式包名与 Release 签名按用户确认延期至发版前处理）。
     -   **验证**：`dart format --output=none --set-exit-if-changed lib test tool`（368 文件 0 变更）、`flutter analyze` 0 issues、全量 `flutter test --reporter compact` **495 / 495 全部通过**。
+
+-   [-] **DEP-UPGRADE（工具链与依赖全量升级）**：详见 [`docs/工具链与依赖全量升级实施计划.md`](docs/工具链与依赖全量升级实施计划.md)。Stage 0~3 已完成（Flutter 3.50.4 基线、Gradle 9.5.0/AGP 9.3.1/Kotlin 2.4.20、`material_ui` + `go_router` 18、`file_picker` 13 并修复 Android 导出）；待做 Stage 4 小版本依赖、Stage 5 Riverpod 3、Stage 6 打包与最终验收。
 
 ## Completed（2026-12-06 巡检加固已全部闭环）
 
