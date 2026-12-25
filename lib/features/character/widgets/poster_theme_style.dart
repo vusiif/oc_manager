@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum PosterThemeType {
   magazine('现代杂志风', Icons.auto_awesome_rounded),

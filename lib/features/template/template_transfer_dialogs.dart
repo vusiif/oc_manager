@@ -1,9 +1,10 @@
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/design/design_tokens.dart';
+import '../../core/services/export_file_saver.dart';
 import '../../core/services/template_transfer_service.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/database_provider.dart';
@@ -54,25 +55,19 @@ class TemplateTransferDialogs {
       final defaultName = list.length == 1
           ? '${safeSingleName.isEmpty ? 'template' : safeSingleName}.oc_templates.json'
           : 'oc_templates_bundle.json';
-      final savePath = await FilePicker.platform.saveFile(
+      final savePath = await saveExportFile(
         dialogTitle: '导出人物模板',
         fileName: defaultName,
-        type: FileType.custom,
-        allowedExtensions: ['json'],
+        extensions: const ['json'],
+        write: (path) => File(
+          path,
+        ).writeAsString(TemplateTransferService.encodeBundle(items)),
       );
       if (savePath == null) return;
 
-      var finalPath = savePath;
-      if (!finalPath.toLowerCase().endsWith('.json')) {
-        finalPath += '.json';
-      }
-
-      await File(
-        finalPath,
-      ).writeAsString(TemplateTransferService.encodeBundle(items));
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已导出 ${items.length} 个模板到 $finalPath')),
+          SnackBar(content: Text('已导出 ${items.length} 个模板到 $savePath')),
         );
       }
     } catch (e) {
@@ -93,12 +88,12 @@ class TemplateTransferDialogs {
     WidgetRef ref,
   ) async {
     try {
-      final picked = await FilePicker.platform.pickFiles(
+      final picked = await FilePicker.pickFile(
         dialogTitle: '选择人物模板 JSON 文件',
         type: FileType.custom,
         allowedExtensions: ['json'],
       );
-      final path = picked?.files.single.path;
+      final path = picked?.path;
       if (path == null) return;
 
       final raw = await File(path).readAsString();

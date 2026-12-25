@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../providers/lore_provider.dart';
 
 /// 百科实体专有设定特征与属性卡片组 (LORE-002 ~ LORE-006)

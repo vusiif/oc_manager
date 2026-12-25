@@ -11,13 +11,19 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **495 / 495 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（368 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
-| **系统架构** | Flutter 3.47+ / Dart 3.13+ + Riverpod 2.6 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
+| **测试套件状态** | **500 / 500 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（370 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 2.6 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2026-12-25] 阶段 BE：Flutter 3.50.4 适配与依赖升级 Stage 0~3（Schema 保持 v17）
+- **Android 构建链**：Flutter 3.50.4 拒绝构建旧配置（Gradle 8.14 低于下限 9.3.1），升至 Gradle `9.5.0` / AGP `9.3.1` / Kotlin `2.4.20`；AGP 自带 lint 检测器在 JDK 17 上崩溃，仅禁用其 `EasterEgg` / `StopShip` 两条规则。
+- **`material_ui` + `go_router` 18**：210 个文件切换 import，清零弃用提示；两者互相依赖同一套 `MaterialApp`，须同批升级。
+- **`file_picker` 13 与 Android 导出修复**：新增 [`export_file_saver.dart`](lib/core/services/export_file_saver.dart) 统一 9 处导出（先写临时文件再保存，Android 流式写入）。旧代码未传 `bytes`，手机端导出/备份此前必定报错，现已修复。
+- **验证**：`dart format` 370 文件 0 变更、`flutter analyze` **0 issues**、`flutter test` **500 / 500**；Windows 与 Android release 构建成功；release APK 在模拟器实测完整项目包导出与备份预检通过。未实测 Windows 原生保存框；未重新打包 `Output/` 与 `dist/`；CI 新版本号待推送后验证。
 
 ### [2026-12-24] 阶段 BD：Helium 全量审查与 Batch A–D 系统性整改闭环（零 Schema 变更 · 保持 v17）
 - **Batch A（紧急热修与 30 天回收站自动清理）**：修复世界观专属 `Templates` 外键级联快照清理（`WorldTrashHandler`）、备份恢复后 `trashActionsProvider` 重建 `AppDatabase` 引用并重置导航栈、`App` 启动幂等调度 `cleanExpiredTrash`（30 天）与 `TrashPage` 安全 JSON 解析；修复 `ProjectBackupService` `dbSwapped` 回滚顺序、核心表/SHA-256 强制校验与流式 ZIP/原子替换；Android 清单启用 `allowBackup="false"` 与备份排除规则（包名/签名改名按确认延期）；修复命令面板先 `pop` 丢执行、知识网络空筛选死循环与拖拽重绘失效，以及人物关系/故事分镜/编年史 4 处下拉框非法值断言崩溃。

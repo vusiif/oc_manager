@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 百科实体标题栏附属类型徽章组件 (LORE-002 ~ LORE-006)
 class LoreHeaderBadges extends StatelessWidget {

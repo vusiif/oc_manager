@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/util/graph_viewport_culling.dart';
 import 'package:oc_manager/features/relation_editor/domain/editor_state.dart';

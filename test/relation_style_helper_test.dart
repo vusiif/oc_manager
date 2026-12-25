@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/design/design_tokens.dart';
 import 'package:oc_manager/features/relation_editor/rendering/relation_style_helper.dart';

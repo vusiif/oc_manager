@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart' show setEquals;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/design/design_tokens.dart';
 import '../../domain/editor_state.dart';

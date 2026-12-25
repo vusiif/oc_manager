@@ -1,7 +1,7 @@
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/export_file_saver.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/database_provider.dart';
 
@@ -192,33 +192,23 @@ class _OcPackageExportDialogState extends ConsumerState<OcPackageExportDialog> {
 
     final defaultFileName = '${_sanitizeFileName(title)}.ocpkg';
 
-    String? savePath;
-    try {
-      savePath = await FilePicker.platform.saveFile(
-        dialogTitle: '保存 .ocpkg 数据包',
-        fileName: defaultFileName,
-        type: FileType.custom,
-        allowedExtensions: ['ocpkg', 'zip'],
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('打开保存对话框失败：$e')));
-      }
-      return;
-    }
-
-    if (savePath == null || !mounted) return;
-
     setState(() => _isExporting = true);
 
     try {
       final service = ref.read(ocPackageServiceProvider);
-      await service.exportWorldPackage(
-        worldId: widget.world.id,
-        outputPath: savePath,
+      final savePath = await saveExportFile(
+        dialogTitle: '保存 .ocpkg 数据包',
+        fileName: defaultFileName,
+        extensions: const ['ocpkg', 'zip'],
+        write: (path) => service.exportWorldPackage(
+          worldId: widget.world.id,
+          outputPath: path,
+        ),
       );
+      if (savePath == null) {
+        if (mounted) setState(() => _isExporting = false);
+        return;
+      }
 
       if (mounted) {
         Navigator.of(context).pop();

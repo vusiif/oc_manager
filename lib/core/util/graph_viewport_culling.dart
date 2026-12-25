@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Level of Detail (LOD) tier for large-scale graph canvases (PERF-001).
 enum GraphLodLevel {

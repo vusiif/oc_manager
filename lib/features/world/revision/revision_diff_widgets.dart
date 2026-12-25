@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// 通用差异对比胶囊 Chip 组件
 Widget buildDiffChip({

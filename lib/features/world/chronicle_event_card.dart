@@ -1,6 +1,6 @@
 import '../../core/design/components/oc_avatar.dart';
 import 'revision_history_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/database/app_database.dart';

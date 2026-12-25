@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// OC Manager 2.0 统一设计系统 Tokens（Modern Studio Workbench 规范）
 class AppSpacing {
