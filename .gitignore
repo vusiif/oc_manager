@@ -54,6 +54,13 @@ app.*.map.json
 *.msix
 *.ocpkg
 
+# Signing keys
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+
 # Local databases & environment secrets
 *.db
 *.sqlite*

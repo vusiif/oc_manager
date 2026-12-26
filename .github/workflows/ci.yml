@@ -61,9 +61,15 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release
-      - uses: actions/upload-artifact@v7
-        with:
-          name: oc-manager-android-release
-          path: build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 14
+      # Only proves that the release build compiles. The key is thrown away, so
+      # the APK is not uploaded and must never reach users.
+      - name: Build with a throwaway key
+        env:
+          OC_KEYSTORE_FILE: ${{ runner.temp }}/throwaway.jks
+          OC_KEYSTORE_PASSWORD: throwaway
+          OC_KEY_ALIAS: throwaway
+        run: |
+          keytool -genkeypair -keystore "$OC_KEYSTORE_FILE" -storetype PKCS12 \
+            -storepass "$OC_KEYSTORE_PASSWORD" -alias "$OC_KEY_ALIAS" \
+            -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Throwaway"
+          flutter build apk --release

@@ -2,6 +2,8 @@
 ; 用 Inno Setup 编译
 
 [Setup]
+; 与旧版默认值相同，不能再改，否则无法覆盖升级
+AppId=OC Manager
 AppName=OC Manager
 AppVersion=2.3.0
 AppPublisher=OC Manager
