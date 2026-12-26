@@ -8,7 +8,7 @@
 开始代码修改前，依次阅读：
 
 1.  `AGENTS.md`：本文件，了解 Agent 工作规则。
-2.  `README.md`：产品定位、当前公开功能、技术栈和运行方式。
+2.  `README.md`：面向普通用户的产品介绍；技术栈、项目结构和运行方式见 `docs/开发指南.md`，完整功能见 `docs/功能详解.md`。
 3.  `TODO.md`：待办优先级、依赖和验收标准。
 4.  `CLAUDE.md`：项目已有的 Claude
     专用约定；若与代码冲突，以实际代码和测试为准，并提出文档修正。
@@ -241,7 +241,7 @@ flutter build apk --release
 -   更新 `TODO.md` 对应状态。
 -   已完成项注明实现位置和验证方式。
 -   更新 `PROGRESS.md` 或 `ROADMAP.md` 当前状态。
--   用户可见功能变化时更新 `README.md`。
+-   用户可见功能变化时更新 `README.md`、`docs/readme/` 各语言版和 `docs/功能详解.md`。
 -   Schema 变化时更新数据库说明。
 -   不要只更新 README 而遗漏开发状态文档。
 
