@@ -166,7 +166,7 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
   ) {
     return DragTarget<int>(
       onWillAcceptWithDetails: (details) {
-        final worldChars = charactersAsync.valueOrNull ?? const <Character>[];
+        final worldChars = charactersAsync.value ?? const <Character>[];
         final canAccept =
             !widget.world.isLocked &&
             worldChars.any((c) => c.id == details.data);
@@ -185,12 +185,12 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
         if (_isDragOver) {
           setState(() => _isDragOver = false);
         }
-        final worldChars = charactersAsync.valueOrNull ?? const <Character>[];
+        final worldChars = charactersAsync.value ?? const <Character>[];
         if (widget.world.isLocked ||
             !worldChars.any((c) => c.id == details.data)) {
           return;
         }
-        final groups = groupsAsync.valueOrNull;
+        final groups = groupsAsync.value;
         if (groups == null || groups.isEmpty) return;
         try {
           // 从所有分组中移除该人物

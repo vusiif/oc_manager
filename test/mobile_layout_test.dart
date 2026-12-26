@@ -44,6 +44,9 @@ void main() {
       await tester.tap(find.byTooltip('打开导航侧栏'));
       await tester.pumpAndSettle();
       expect(find.byType(Drawer), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 100));
     },
   );
 }

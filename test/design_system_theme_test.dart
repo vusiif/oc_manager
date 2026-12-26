@@ -91,6 +91,9 @@ void main() {
           expect(find.text('Ctrl+K'), findsOneWidget);
           expect(find.text('1 个世界观'), findsOneWidget);
           expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(milliseconds: 100));
         },
       );
 

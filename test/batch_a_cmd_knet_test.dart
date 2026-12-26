@@ -21,6 +21,8 @@ import 'package:oc_manager/providers/settings_provider.dart';
 import 'package:oc_manager/providers/timeline_provider.dart';
 import 'package:oc_manager/providers/world_provider.dart';
 
+import 'provider_test_utils.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -77,7 +79,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             databaseProvider.overrideWithValue(db),
-            activeWorldIdProvider.overrideWith((ref) => 1),
+            activeWorldIdProvider.overrideWithBuild((_, _) => 1),
           ],
         );
         addTearDown(container.dispose);
@@ -93,7 +95,7 @@ void main() {
                   builder: (context, ref, _) {
                     return Center(
                       child: ElevatedButton(
-                        onPressed: () => showCommandPalette(context, ref),
+                        onPressed: () => showCommandPalette(context),
                         child: const Text('Open Palette'),
                       ),
                     );
@@ -151,10 +153,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(CommandPaletteDialog), findsNothing);
-        expect(
-          container.read(themeModeProvider).valueOrNull,
-          equals(ThemeMode.dark),
-        );
+        expect(container.read(themeModeProvider).value, equals(ThemeMode.dark));
         expect(find.textContaining('深色暗黑'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
@@ -169,9 +168,7 @@ void main() {
           overrides: [databaseProvider.overrideWithValue(db)],
         );
         addTearDown(container.dispose);
-
-        final dummyRef = _TestWidgetRef(container);
-        final results = await CommandPaletteService.searchItems(dummyRef, '%');
+        final results = await CommandPaletteService.searchItems(container, '%');
         final loreTitles = results
             .where((item) => item.id.startsWith('lore_'))
             .map((item) => item.title)
@@ -223,12 +220,15 @@ void main() {
               ),
             );
 
-        await container.read(charactersByWorldProvider(1).future);
-        await container.read(relationsByWorldProvider(1).future);
-        await container.read(loreEntitiesByWorldProvider(1).future);
-        await container.read(worldLoreRelationsProvider(1).future);
-        await container.read(worldLoreEntityRelationsProvider(1).future);
-        await container.read(worldTimelineEventsProvider(1).future);
+        await listenAndAwait(container, charactersByWorldProvider(1).future);
+        await listenAndAwait(container, relationsByWorldProvider(1).future);
+        await listenAndAwait(container, loreEntitiesByWorldProvider(1).future);
+        await listenAndAwait(container, worldLoreRelationsProvider(1).future);
+        await listenAndAwait(
+          container,
+          worldLoreEntityRelationsProvider(1).future,
+        );
+        await listenAndAwait(container, worldTimelineEventsProvider(1).future);
 
         await tester.binding.setSurfaceSize(const Size(1280, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -522,47 +522,4 @@ void main() {
       },
     );
   });
-}
-
-class _TestWidgetRef implements WidgetRef {
-  final ProviderContainer _container;
-  _TestWidgetRef(this._container);
-
-  @override
-  BuildContext get context => throw UnimplementedError();
-
-  @override
-  bool exists(ProviderBase<Object?> provider) => _container.exists(provider);
-
-  @override
-  void invalidate(ProviderOrFamily provider) => _container.invalidate(provider);
-
-  @override
-  void listen<T>(
-    ProviderListenable<T> provider,
-    void Function(T? previous, T next) listener, {
-    void Function(Object error, StackTrace stackTrace)? onError,
-  }) => _container.listen(provider, listener, onError: onError);
-
-  @override
-  ProviderSubscription<T> listenManual<T>(
-    ProviderListenable<T> provider,
-    void Function(T? previous, T next) listener, {
-    void Function(Object error, StackTrace stackTrace)? onError,
-    bool fireImmediately = false,
-  }) => _container.listen(
-    provider,
-    listener,
-    onError: onError,
-    fireImmediately: fireImmediately,
-  );
-
-  @override
-  T read<T>(ProviderListenable<T> provider) => _container.read(provider);
-
-  @override
-  T refresh<T>(Refreshable<T> provider) => _container.refresh(provider);
-
-  @override
-  T watch<T>(ProviderListenable<T> provider) => _container.read(provider);
 }

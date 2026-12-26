@@ -4,7 +4,7 @@
 
 ## 当前基准
 - **版本**：`v2.2.0+6`（`pubspec.yaml` / `installer.iss` / `README.md` 已对齐）
-- **技术栈**：Flutter 3.50+ / Dart 3.14+、Riverpod 2.6+、Drift + `sqlite3` 3.x（**Schema v17**，26 张表 / 13 个 DAO / 31 个二级索引）、go_router 18.2+、`material_ui`（替代 `package:flutter/material.dart`）
+- **技术栈**：Flutter 3.50+ / Dart 3.14+、Riverpod 3.5+、Drift + `sqlite3` 3.x（**Schema v17**，26 张表 / 13 个 DAO / 31 个二级索引）、go_router 18.2+、`material_ui`（替代 `package:flutter/material.dart`）
 - **目标平台**：Windows + Android（本地优先、私有沙盒存储）
 - **代码仓库**：`https://github.com/vusiif/oc_manager`
 

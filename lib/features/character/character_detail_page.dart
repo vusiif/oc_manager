@@ -77,7 +77,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     final characterAsync = ref.watch(characterByIdProvider(widget.characterId));
     final fieldsAsync = ref.watch(characterFieldsProvider(widget.characterId));
     final worldAsync = ref.watch(worldByIdProvider(widget.worldId));
-    final isLocked = worldAsync.valueOrNull?.isLocked ?? false;
+    final isLocked = worldAsync.value?.isLocked ?? false;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final accent = AppColors.accent(isDark);
@@ -121,7 +121,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
             icon: const Icon(Icons.art_track_rounded, size: 19),
             tooltip: '生成人设长图海报',
             onPressed: () {
-              final character = characterAsync.valueOrNull;
+              final character = characterAsync.value;
               if (character != null) {
                 showDialog(
                   context: context,
@@ -137,7 +137,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
             icon: const Icon(Icons.edit_outlined, size: 19),
             tooltip: '编辑人物',
             onPressed: () {
-              final character = characterAsync.valueOrNull;
+              final character = characterAsync.value;
               if (character != null) {
                 showDialog(
                   context: context,
@@ -183,7 +183,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
             ],
             onSelected: (value) {
               if (value == 'history') {
-                final character = characterAsync.valueOrNull;
+                final character = characterAsync.value;
                 if (character != null) {
                   RevisionHistoryDialog.show(
                     context,
@@ -196,7 +196,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                   );
                 }
               } else if (value == 'export_poster') {
-                final character = characterAsync.valueOrNull;
+                final character = characterAsync.value;
                 if (character != null) {
                   showDialog(
                     context: context,
@@ -217,7 +217,7 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       ),
       body: characterAsync.when(
         data: (character) {
-          final fields = fieldsAsync.valueOrNull ?? [];
+          final fields = fieldsAsync.value ?? [];
           final statusInfo = CharacterCreationStatus.find(character.status);
 
           return SingleChildScrollView(

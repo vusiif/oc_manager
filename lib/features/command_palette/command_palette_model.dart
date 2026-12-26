@@ -16,7 +16,7 @@ enum CommandPaletteCategory {
 }
 
 typedef CommandAction =
-    FutureOr<void> Function(BuildContext context, WidgetRef ref);
+    FutureOr<void> Function(BuildContext context, ProviderContainer container);
 
 /// Represents an executable command or navigable entity item in the Command Palette
 class CommandPaletteItem {

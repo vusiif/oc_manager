@@ -95,7 +95,7 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
   Character? _getEffectiveCharacter() {
     if (widget.character != null) return widget.character;
     if (widget.entityType == 'character') {
-      return ref.watch(characterByIdProvider(widget.entityId)).valueOrNull;
+      return ref.watch(characterByIdProvider(widget.entityId)).value;
     }
     return null;
   }

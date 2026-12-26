@@ -55,7 +55,7 @@ class CharacterRelationSection extends ConsumerWidget {
                   icon: const Icon(Icons.add),
                   onPressed: () => _showAddRelationDialog(
                     context,
-                    charactersAsync.valueOrNull ?? [],
+                    charactersAsync.value ?? [],
                   ),
                 ),
               ],
@@ -70,7 +70,7 @@ class CharacterRelationSection extends ConsumerWidget {
                   );
                 }
 
-                final allChars = charactersAsync.valueOrNull ?? [];
+                final allChars = charactersAsync.value ?? [];
 
                 return Column(
                   children: relations.map((rel) {

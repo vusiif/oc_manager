@@ -62,8 +62,7 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isLocked =
-        ref.watch(worldByIdProvider(widget.worldId)).valueOrNull?.isLocked ??
-        false;
+        ref.watch(worldByIdProvider(widget.worldId)).value?.isLocked ?? false;
 
     return Column(
       children: [
@@ -238,7 +237,7 @@ class _GroupKanbanColumnWrapper extends ConsumerWidget {
     final theme = Theme.of(context);
     if (col.groupId != null) {
       final charsAsync = ref.watch(charactersByGroupProvider(col.groupId!));
-      final chars = charsAsync.valueOrNull ?? [];
+      final chars = charsAsync.value ?? [];
 
       return _KanbanColumn(
         worldId: worldId,
@@ -273,7 +272,7 @@ class _GroupKanbanColumnWrapper extends ConsumerWidget {
       final unassignedAsync = ref.watch(
         unassignedCharactersByWorldProvider(worldId),
       );
-      final unassignedChars = unassignedAsync.valueOrNull ?? [];
+      final unassignedChars = unassignedAsync.value ?? [];
 
       return _KanbanColumn(
         worldId: worldId,

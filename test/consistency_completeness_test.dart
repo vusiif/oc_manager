@@ -320,44 +320,55 @@ void main() {
     );
 
     test(
-      'IssueStatusNotifier and WorldEnabledRulesNotifier manage workbench lifecycle',
-      () {
-        final statusNotifier = IssueStatusNotifier();
+      'issue status and enabled-rule providers manage workbench lifecycle',
+      () async {
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db.close);
+        final container = ProviderContainer(
+          overrides: [databaseProvider.overrideWithValue(db)],
+        );
+        addTearDown(container.dispose);
+
+        Map<String, IssueHandlingStatus> statuses() =>
+            container.read(worldIssueStatusProvider(1));
+        final statusNotifier = container.read(
+          worldIssueStatusProvider(1).notifier,
+        );
 
         // 默认空
-        expect(statusNotifier.state.isEmpty, isTrue);
+        expect(statuses(), isEmpty);
 
         // 忽略
         statusNotifier.ignore('issue_1');
-        expect(
-          statusNotifier.state['issue_1'],
-          equals(IssueHandlingStatus.ignored),
-        );
+        expect(statuses()['issue_1'], equals(IssueHandlingStatus.ignored));
 
         // 解决
         statusNotifier.resolve('issue_2');
-        expect(
-          statusNotifier.state['issue_2'],
-          equals(IssueHandlingStatus.resolved),
-        );
+        expect(statuses()['issue_2'], equals(IssueHandlingStatus.resolved));
 
         // 恢复待办
         statusNotifier.reset('issue_1');
-        expect(statusNotifier.state['issue_1'], isNull);
+        expect(statuses()['issue_1'], isNull);
 
         // 清空
         statusNotifier.clearAll();
-        expect(statusNotifier.state.isEmpty, isTrue);
+        expect(statuses(), isEmpty);
 
         // 规则启停
-        final rulesNotifier = WorldEnabledRulesNotifier();
-        expect(rulesNotifier.state.contains('RULE_COMPLETENESS'), isTrue);
+        Set<String> enabled() => container.read(worldEnabledRulesProvider(1));
+        final rulesNotifier = container.read(
+          worldRuleConfigsProvider(1).notifier,
+        );
+        expect(enabled(), contains('RULE_COMPLETENESS'));
 
         rulesNotifier.toggleRule('RULE_COMPLETENESS');
-        expect(rulesNotifier.state.contains('RULE_COMPLETENESS'), isFalse);
+        expect(enabled(), isNot(contains('RULE_COMPLETENESS')));
 
         rulesNotifier.resetDefaults();
-        expect(rulesNotifier.state.contains('RULE_COMPLETENESS'), isTrue);
+        expect(enabled(), contains('RULE_COMPLETENESS'));
+
+        await statusNotifier.waitForPendingWrites();
+        await rulesNotifier.waitForPendingWrites();
       },
     );
 

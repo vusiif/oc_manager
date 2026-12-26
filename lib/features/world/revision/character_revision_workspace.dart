@@ -41,11 +41,11 @@ class CharacterRevisionWorkspace extends ConsumerWidget {
     );
 
     final fields = character != null
-        ? (ref.watch(characterFieldsProvider(character!.id)).valueOrNull ??
+        ? (ref.watch(characterFieldsProvider(character!.id)).value ??
               const <CharacterField>[])
         : const <CharacterField>[];
     final tags = character != null
-        ? (ref.watch(characterTagsProvider(character!.id)).valueOrNull ??
+        ? (ref.watch(characterTagsProvider(character!.id)).value ??
               const <Tag>[])
         : const <Tag>[];
 

@@ -160,25 +160,26 @@ class RecentItemsLogic {
 }
 
 /// Riverpod notifier persisting recent & pinned items in SettingsDao.
-class RecentItemsNotifier extends StateNotifier<List<RecentItem>> {
+class RecentItemsNotifier extends Notifier<List<RecentItem>> {
   static const _settingsKey = 'recent_items_v1';
-  final Ref _ref;
 
-  RecentItemsNotifier(this._ref) : super(const []) {
-    _load();
+  @override
+  List<RecentItem> build() {
+    _load(ref);
+    return const [];
   }
 
-  Future<void> _load() async {
+  Future<void> _load(Ref ref) async {
     try {
-      final raw = await _ref.read(settingsDaoProvider).getValue(_settingsKey);
-      if (!mounted) return;
+      final raw = await ref.read(settingsDaoProvider).getValue(_settingsKey);
+      if (!ref.mounted) return;
       state = RecentItemsLogic.decode(raw);
     } catch (_) {}
   }
 
   Future<void> _persist() async {
     try {
-      await _ref
+      await ref
           .read(settingsDaoProvider)
           .setValue(_settingsKey, RecentItemsLogic.encode(state));
     } catch (_) {}
@@ -240,8 +241,8 @@ class RecentItemsNotifier extends StateNotifier<List<RecentItem>> {
   /// Resolves world name from provider and records access.
   Future<void> recordWorldById(int worldId) async {
     try {
-      final world = await _ref.read(worldByIdProvider(worldId).future);
-      if (!mounted) return;
+      final world = await ref.read(worldByIdProvider(worldId).future);
+      if (!ref.mounted) return;
       await recordWorld(worldId: world.id, worldName: world.name);
     } catch (_) {}
   }
@@ -249,9 +250,9 @@ class RecentItemsNotifier extends StateNotifier<List<RecentItem>> {
   /// Resolves character & world names from providers and records access.
   Future<void> recordCharacterById(int worldId, int characterId) async {
     try {
-      final char = await _ref.read(characterByIdProvider(characterId).future);
-      final world = await _ref.read(worldByIdProvider(worldId).future);
-      if (!mounted) return;
+      final char = await ref.read(characterByIdProvider(characterId).future);
+      final world = await ref.read(worldByIdProvider(worldId).future);
+      if (!ref.mounted) return;
       await recordCharacter(
         characterId: char.id,
         worldId: worldId,
@@ -263,6 +264,6 @@ class RecentItemsNotifier extends StateNotifier<List<RecentItem>> {
 }
 
 final recentItemsProvider =
-    StateNotifierProvider<RecentItemsNotifier, List<RecentItem>>((ref) {
-      return RecentItemsNotifier(ref);
-    });
+    NotifierProvider<RecentItemsNotifier, List<RecentItem>>(
+      RecentItemsNotifier.new,
+    );

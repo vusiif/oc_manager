@@ -47,10 +47,10 @@ class StorySceneFlowPanel extends ConsumerWidget {
       sceneDetailsByChapterProvider(activeChapterId),
     );
     final allCharacters =
-        ref.watch(charactersByWorldProvider(worldId)).valueOrNull ?? [];
+        ref.watch(charactersByWorldProvider(worldId)).value ?? [];
 
     // Find current chapter
-    final chapters = chapterAsync.valueOrNull ?? [];
+    final chapters = chapterAsync.value ?? [];
     final currentChapter = chapters.any((c) => c.id == activeChapterId)
         ? chapters.firstWhere((c) => c.id == activeChapterId)
         : null;
@@ -128,7 +128,7 @@ class StorySceneFlowPanel extends ConsumerWidget {
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('添加分镜场景'),
                     onPressed: () async {
-                      final details = scenesDetailsAsync.valueOrNull ?? [];
+                      final details = scenesDetailsAsync.value ?? [];
                       final nextOrder = details.isEmpty
                           ? 0
                           : details

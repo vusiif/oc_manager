@@ -46,10 +46,10 @@ class CharacterLoreSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final affiliationsAsync = ref.watch(characterLoresProvider(characterId));
-    final affiliations = affiliationsAsync.valueOrNull ?? [];
+    final affiliations = affiliationsAsync.value ?? [];
 
     final allLoresAsync = ref.watch(loreEntitiesByWorldProvider(worldId));
-    final allLores = allLoresAsync.valueOrNull ?? [];
+    final allLores = allLoresAsync.value ?? [];
     final alreadyLinkedIds = affiliations.map((a) => a.lore.id).toSet();
 
     return Card(

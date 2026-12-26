@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white&style=flat-square" alt="Dart" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-4CAF50?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v17-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Tests-502%2F502%20Passed-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-505%2F505%20Passed-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(Atomic%20%26%20Isolation)-orange?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
 </p>
@@ -167,7 +167,7 @@
 | 分层 | 技术选型 | 说明 |
 | :--- | :--- | :--- |
 | **UI 框架** | Flutter 3.x (Stable) | 深度适配 Windows 桌面端，兼顾 Android |
-| **状态管理** | Flutter Riverpod 2.6+ | 声明式响应流与全局依赖解耦 |
+| **状态管理** | Flutter Riverpod 3.5+ | 声明式响应流与全局依赖解耦 |
 | **数据持久化** | Drift 2.22+ & SQLite3 | 强类型 ORM，支持异步事务、DAO 模块化、高频外键索引与安全迁移 (Schema v17) |
 | **路由导航** | GoRouter 14.8+ | 声明式路由（支持深链直达人物详情、编年史等） |
 | **文件归档与互通** | Archive 4.5+ | 纯 Dart 实现的无损 ZIP 压缩与解压引擎（零 C++ 依赖风险） |
@@ -243,7 +243,7 @@ dart run build_runner build
 # 4. 运行静态代码检查（保证 0 issues）
 flutter analyze
 
-# 5. 运行完整自动化测试套件（全量 502 项全部通过）
+# 5. 运行完整自动化测试套件（全量 505 项全部通过）
 flutter test
 
 # 6. 本地 Windows 桌面端调试运行
@@ -273,7 +273,7 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 
 ---
 
-## 🧪 自动化测试验证 (502 项全绿)
+## 🧪 自动化测试验证 (505 项全绿)
 
 项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据（另附性能基准脚本 `tool/perf_benchmark.dart`）：
 

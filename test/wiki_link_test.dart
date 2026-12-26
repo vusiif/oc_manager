@@ -9,6 +9,8 @@ import 'package:oc_manager/providers/character_provider.dart';
 import 'package:oc_manager/providers/backlink_provider.dart';
 import 'package:oc_manager/features/character/character_description_section.dart';
 
+import 'provider_test_utils.dart';
+
 void main() {
   group('WikiLinkParser & Backlinks Tests', () {
     late AppDatabase db;
@@ -168,7 +170,7 @@ void main() {
         addTearDown(container.dispose);
 
         // 等待 Stream 发出首轮数据
-        await container.read(charactersByWorldProvider(10).future);
+        await listenAndAwait(container, charactersByWorldProvider(10).future);
 
         // 查询罗兰被谁引用
         final rolandBacklinks = container.read(
@@ -259,7 +261,7 @@ void main() {
         );
         addTearDown(container.dispose);
 
-        await container.read(charactersByWorldProvider(20).future);
+        await listenAndAwait(container, charactersByWorldProvider(20).future);
 
         final arthurBacklinks = container.read(
           characterBacklinksProvider(

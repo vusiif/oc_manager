@@ -32,12 +32,12 @@ final knowledgeNetworkGraphProvider =
         return AsyncValue.error(loresAsync.error!, loresAsync.stackTrace!);
       }
 
-      final characters = charsAsync.valueOrNull ?? [];
-      final relations = relsAsync.valueOrNull ?? [];
-      final loreEntities = loresAsync.valueOrNull ?? [];
-      final loreRelations = loreRelationsAsync.valueOrNull ?? [];
-      final loreEntityRelations = loreEntityRelationsAsync.valueOrNull ?? [];
-      final events = eventsAsync.valueOrNull ?? [];
+      final characters = charsAsync.value ?? [];
+      final relations = relsAsync.value ?? [];
+      final loreEntities = loresAsync.value ?? [];
+      final loreRelations = loreRelationsAsync.value ?? [];
+      final loreEntityRelations = loreEntityRelationsAsync.value ?? [];
+      final events = eventsAsync.value ?? [];
 
       final nodes = <String, NetworkNode>{};
       final edges = <NetworkEdge>[];

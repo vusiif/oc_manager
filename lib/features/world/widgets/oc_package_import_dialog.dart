@@ -124,7 +124,7 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
         (widget.targetWorldId != null &&
             (ref
                     .watch(worldByIdProvider(widget.targetWorldId!))
-                    .valueOrNull
+                    .value
                     ?.isLocked ??
                 false));
 

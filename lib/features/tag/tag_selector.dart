@@ -128,12 +128,9 @@ class TagSelector extends ConsumerWidget {
       context: context,
       builder: (dialogContext) => Consumer(
         builder: (context, consumerRef, _) {
-          final allTags = consumerRef.watch(tagsProvider).valueOrNull ?? [];
+          final allTags = consumerRef.watch(tagsProvider).value ?? [];
           final myTags =
-              consumerRef
-                  .watch(characterTagsProvider(characterId))
-                  .valueOrNull ??
-              [];
+              consumerRef.watch(characterTagsProvider(characterId)).value ?? [];
           final currentTagIds = myTags.map((t) => t.id).toSet();
 
           return AlertDialog(

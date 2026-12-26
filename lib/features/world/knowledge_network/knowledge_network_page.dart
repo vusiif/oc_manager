@@ -395,7 +395,7 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
             right: 0,
             child: KnowledgeNetworkToolbar(
               isDark: isDark,
-              worldName: worldAsync.valueOrNull?.name,
+              worldName: worldAsync.value?.name,
               currentScale: _currentScale,
               currentLayout: _currentLayoutMode,
               filterState: _filterState,
@@ -408,7 +408,7 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
               onLayoutChanged: (mode) {
                 final graphData = ref
                     .read(knowledgeNetworkGraphProvider(widget.worldId))
-                    .valueOrNull;
+                    .value;
                 if (graphData != null) {
                   final filtered = graphData.filter(_filterState);
                   _applyLayout(

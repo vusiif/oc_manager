@@ -99,7 +99,7 @@ class _DraftsPageState extends ConsumerState<DraftsPage> {
             itemBuilder: (context, index) {
               final draft = drafts[index];
               final worldAsync = ref.watch(worldByIdProvider(draft.worldId));
-              final worldName = worldAsync.valueOrNull?.name ?? '加载中';
+              final worldName = worldAsync.value?.name ?? '加载中';
               return RepaintBoundary(
                 child: Card(
                   margin: const EdgeInsets.only(bottom: 8),

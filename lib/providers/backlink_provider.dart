@@ -42,7 +42,7 @@ final characterBacklinksProvider =
       final charactersAsync = ref.watch(
         charactersByWorldProvider(query.worldId),
       );
-      final allChars = charactersAsync.valueOrNull ?? [];
+      final allChars = charactersAsync.value ?? [];
       final targetName = query.characterName.trim();
       if (targetName.isEmpty || allChars.isEmpty) return const [];
 

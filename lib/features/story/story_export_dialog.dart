@@ -44,7 +44,7 @@ class _StoryExportDialogState extends ConsumerState<StoryExportDialog> {
     final isDark = theme.brightness == Brightness.dark;
     final chaptersAsync = ref.watch(chaptersByWorkProvider(widget.work.id));
 
-    final chapters = chaptersAsync.valueOrNull ?? [];
+    final chapters = chaptersAsync.value ?? [];
     if (!_initializedChapters && chapters.isNotEmpty) {
       _selectedChapterIds = chapters.map((c) => c.id).toSet();
       _initializedChapters = true;

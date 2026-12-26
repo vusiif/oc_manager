@@ -31,7 +31,7 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
     final worldAsync = ref.watch(worldByIdProvider(widget.worldId));
     final worksAsync = ref.watch(worksByWorldProvider(widget.worldId));
 
-    final world = worldAsync.valueOrNull;
+    final world = worldAsync.value;
     final isLocked = world?.isLocked ?? false;
     final theme = Theme.of(context);
 

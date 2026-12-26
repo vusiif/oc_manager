@@ -123,7 +123,7 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
       final actions = ref.read(storyActionsProvider);
       final characterIdsList = _selectedCharacterIds.toList();
       final characters =
-          ref.read(charactersByWorldProvider(widget.worldId)).valueOrNull ?? [];
+          ref.read(charactersByWorldProvider(widget.worldId)).value ?? [];
       final locations =
           ref
               .read(
@@ -132,7 +132,7 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
                   entityType: 'location',
                 )),
               )
-              .valueOrNull ??
+              .value ??
           [];
       final safePovCharacterId =
           (_povCharacterId != null &&
@@ -202,8 +202,8 @@ class _StorySceneDialogState extends ConsumerState<StorySceneDialog> {
       )),
     );
 
-    final characters = charactersAsync.valueOrNull ?? [];
-    final locations = locationsAsync.valueOrNull ?? [];
+    final characters = charactersAsync.value ?? [];
+    final locations = locationsAsync.value ?? [];
 
     final effectivePovId =
         (_povCharacterId != null &&

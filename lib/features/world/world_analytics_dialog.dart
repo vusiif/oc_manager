@@ -67,9 +67,9 @@ class _WorldAnalyticsDialogState extends ConsumerState<WorldAnalyticsDialog> {
     final relationsAsync = ref.watch(relationsByWorldProvider(widget.worldId));
     final groupsAsync = ref.watch(groupsByWorldProvider(widget.worldId));
 
-    final characters = charactersAsync.valueOrNull ?? [];
-    final relations = relationsAsync.valueOrNull ?? [];
-    final groups = groupsAsync.valueOrNull ?? [];
+    final characters = charactersAsync.value ?? [];
+    final relations = relationsAsync.value ?? [];
+    final groups = groupsAsync.value ?? [];
 
     final data = WorldAnalyticsEngine.analyze(
       characters: characters,

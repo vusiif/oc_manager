@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -82,6 +83,18 @@ part 'app_database.g.dart';
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
   AppDatabase.forTesting(super.e);
+
+  /// Closes the connection without waiting for paused stream listeners.
+  ///
+  /// Drift only closes the executor once every query stream has delivered its
+  /// done event, which a paused listener never receives. Riverpod pauses the
+  /// streams of pages covered by another route, so restoring a backup from the
+  /// settings page would otherwise hang until the user navigates back.
+  @override
+  Future<void> close() async {
+    unawaited(super.close());
+    await executor.close();
+  }
 
   @override
   int get schemaVersion => 17;
