@@ -339,7 +339,16 @@ void main() {
           jsonEncode({'schemaVersion': db.schemaVersion}),
         );
 
-        // 1. Zip bomb (> 50 MB decompressed single file)
+        // 1. Zip bomb: a tiny archive that unpacks past the single file limit
+        final limitedService = ProjectBackupService(
+          db,
+          limits: const ProjectBackupLimits(
+            maxSingleFileBytes: 50 * 1024 * 1024,
+          ),
+        );
+        final overLimit = throwsA(
+          predicate((e) => e.toString().contains('超出安全限制')),
+        );
         final bombArchive = Archive();
         bombArchive.addFile(
           ArchiveFile('database.db', dbBytes.length, dbBytes),
@@ -355,12 +364,12 @@ void main() {
         await File(bombZip).writeAsBytes(ZipEncoder().encode(bombArchive));
 
         await expectLater(
-          () => backupService.inspectBackup(bombZip),
-          throwsA(isA<Exception>()),
+          () => limitedService.inspectBackup(bombZip),
+          overLimit,
         );
         await expectLater(
-          () => backupService.restoreBackup(backupPath: bombZip),
-          throwsA(isA<Exception>()),
+          () => limitedService.restoreBackup(backupPath: bombZip),
+          overLimit,
         );
 
         // 2. Symlink entry
