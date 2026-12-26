@@ -1,12 +1,12 @@
 # OC Manager (二创与原创角色人设管理工作台)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-v2.2.0-6366F1?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-v2.3.0-6366F1?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white&style=flat-square" alt="Flutter" />
   <img src="https://img.shields.io/badge/Dart-3.x-0175C2?logo=dart&logoColor=white&style=flat-square" alt="Dart" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-4CAF50?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Database-SQLite%20%2F%20Drift%20v17-003B57?logo=sqlite&logoColor=white&style=flat-square" alt="SQLite" />
-  <img src="https://img.shields.io/badge/Tests-507%2F507%20Passed-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-509%2F509%20Passed-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Security-Hardened%20(Atomic%20%26%20Isolation)-orange?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License" />
 </p>
@@ -243,7 +243,7 @@ dart run build_runner build
 # 4. 运行静态代码检查（保证 0 issues）
 flutter analyze
 
-# 5. 运行完整自动化测试套件（全量 507 项全部通过）
+# 5. 运行完整自动化测试套件（全量 509 项全部通过）
 flutter test
 
 # 6. 本地 Windows 桌面端调试运行
@@ -263,7 +263,7 @@ flutter build windows --release
 ```powershell
 & "C:\Program Files\Inno Setup 7\ISCC.exe" installer.iss
 ```
-安装包将生成于 `Output/OCManager_Setup_v2.2.0.exe`（单文件安装包，内含完整依赖与图标配置；构建产物已加入 `.gitignore`，统一通过 GitHub Releases 分发）。
+安装包将生成于 `Output/OCManager_Setup_v2.3.0.exe`（单文件安装包，内含完整依赖与图标配置；构建产物已加入 `.gitignore`，统一通过 GitHub Releases 分发）。
 
 #### 3. Android Release APK
 ```bash
@@ -273,7 +273,7 @@ APK 产物生成于 `build/app/outputs/flutter-apk/app-release.apk`。
 
 ---
 
-## 🧪 自动化测试验证 (507 项全绿)
+## 🧪 自动化测试验证 (509 项全绿)
 
 项目配置有严密的单元测试、安全沙盒防御、状态隔离与几何运算断言套件，采用内存数据库沙盒隔离，避免污染生产数据（另附性能基准脚本 `tool/perf_benchmark.dart`）：
 

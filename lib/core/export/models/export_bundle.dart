@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../constants/app_version.dart';
+
 /// Conflict handling strategies when importing packages
 enum ConflictPolicy {
   /// Create a new copy with "(Imported)" suffix and re-map all relations and foreign keys
@@ -35,7 +37,7 @@ class PackageManifest {
   const PackageManifest({
     this.format = 'ocpkg',
     this.version = '2.0',
-    this.appVersion = '2.2.0',
+    this.appVersion = kAppVersion,
     required this.exportDate,
     required this.packageType,
     required this.title,

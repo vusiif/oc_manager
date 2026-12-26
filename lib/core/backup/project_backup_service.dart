@@ -11,6 +11,7 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import '../../data/database/app_database.dart';
 import '../../providers/database_provider.dart';
+import '../constants/app_version.dart';
 import '../export/package/zip_stream_guard.dart';
 import '../storage/image_storage_service.dart';
 
@@ -160,7 +161,7 @@ class ProjectBackupService {
         final manifestMap = {
           'format': 'oc_project_backup_v1',
           'schemaVersion': db.schemaVersion,
-          'appVersion': '2.2.0',
+          'appVersion': kAppVersion,
           'createdAt': DateTime.now().toIso8601String(),
           'worldCount': worlds.length,
           'characterCount': characters.length,

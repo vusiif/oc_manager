@@ -4,6 +4,7 @@ import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../data/database/app_database.dart';
+import '../../constants/app_version.dart';
 import '../../storage/image_storage_service.dart';
 import '../models/export_bundle.dart';
 
@@ -298,7 +299,7 @@ class OcPackageExporter {
       final manifest = PackageManifest(
         format: 'ocpkg',
         version: '2.0',
-        appVersion: '2.2.0',
+        appVersion: kAppVersion,
         exportDate: DateTime.now().toUtc().toIso8601String(),
         packageType: packageType,
         title: title,
