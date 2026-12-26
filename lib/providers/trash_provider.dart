@@ -14,12 +14,8 @@ import 'trash/world_trash_handler.dart';
 import 'world_provider.dart';
 
 final trashListProvider = FutureProvider<List<TrashData>>((ref) {
-  ref.watch(trashRefreshProvider);
   return ref.watch(trashDaoProvider).getAllTrash();
 });
-
-/// 用于触发回收站刷新
-final trashRefreshProvider = StateProvider<int>((ref) => 0);
 
 final trashActionsProvider = Provider<TrashActions>((ref) {
   final db = ref.watch(databaseProvider);
@@ -101,6 +97,6 @@ class TrashActions {
   }
 
   void _refresh() {
-    _ref.read(trashRefreshProvider.notifier).state++;
+    _ref.invalidate(trashListProvider);
   }
 }

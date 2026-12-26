@@ -139,10 +139,10 @@ class _CharacterPosterDialogState extends ConsumerState<CharacterPosterDialog> {
       characterGalleriesProvider(widget.character.id),
     );
 
-    final worldName = worldAsync.valueOrNull?.name ?? '未知世界';
-    final stats = statsAsync.valueOrNull ?? [];
-    final tags = tagsAsync.valueOrNull ?? [];
-    final galleries = galleriesAsync.valueOrNull ?? [];
+    final worldName = worldAsync.value?.name ?? '未知世界';
+    final stats = statsAsync.value ?? [];
+    final tags = tagsAsync.value ?? [];
+    final galleries = galleriesAsync.value ?? [];
 
     return Dialog.fullscreen(
       backgroundColor: theme.colorScheme.surface,

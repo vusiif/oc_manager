@@ -35,7 +35,7 @@ dependencies:
   material_ui: ^1.14.0
 
   # 状态管理
-  flutter_riverpod: ^2.6.1
+  flutter_riverpod: ^3.5.0
 
   # 数据库（sqlite3 3.x 通过 Dart Native Assets 自动打包原生库，替代已 EOL 的 sqlite3_flutter_libs）
   drift: ^2.22.1

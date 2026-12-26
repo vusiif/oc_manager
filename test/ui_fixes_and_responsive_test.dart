@@ -590,6 +590,9 @@ void main() {
         await tester.tap(find.text('初版快照'));
         await tester.pumpAndSettle();
         expect(find.text('差异与恢复'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
       },
     );
 
@@ -715,9 +718,7 @@ void main() {
             1,
           ).overrideWith((ref) => Stream.value([])),
           consistencyReportProvider(1).overrideWith((ref) async => report),
-          worldIssueStatusProvider(1).overrideWith(
-            (ref) => IssueStatusNotifier(initialStatuses: const {}),
-          ),
+          worldIssueStatusProvider(1).overrideWithBuild((_, _) => {}),
           loreAncestorsProvider(1).overrideWith((ref) async => []),
           loreChildEntitiesProvider(1).overrideWith((ref) => Stream.value([])),
           loreCharactersProvider(1).overrideWith((ref) => Stream.value([])),

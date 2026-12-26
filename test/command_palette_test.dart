@@ -130,9 +130,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [databaseProvider.overrideWithValue(db)],
         );
-
-        final dummyRef = _DummyWidgetRef(container);
-        final items = await CommandPaletteService.searchItems(dummyRef, '');
+        final items = await CommandPaletteService.searchItems(container, '');
 
         expect(items.isNotEmpty, isTrue);
         // Contains static commands like new world, new character, etc.
@@ -154,11 +152,9 @@ void main() {
           overrides: [databaseProvider.overrideWithValue(db)],
         );
 
-        final dummyRef = _DummyWidgetRef(container);
-
         // Search for character '阿尔萨斯'
         final charResults = await CommandPaletteService.searchItems(
-          dummyRef,
+          container,
           '阿尔萨斯',
         );
         expect(charResults.isNotEmpty, isTrue);
@@ -170,7 +166,7 @@ void main() {
 
         // Search for world '赛博'
         final worldResults = await CommandPaletteService.searchItems(
-          dummyRef,
+          container,
           '赛博',
         );
         expect(worldResults.isNotEmpty, isTrue);
@@ -178,7 +174,7 @@ void main() {
 
         // Search for lore '酒吧'
         final loreResults = await CommandPaletteService.searchItems(
-          dummyRef,
+          container,
           '酒吧',
         );
         expect(loreResults.isNotEmpty, isTrue);
@@ -186,7 +182,7 @@ void main() {
 
         // Search for command '编年史'
         final cmdResults = await CommandPaletteService.searchItems(
-          dummyRef,
+          container,
           '编年史',
         );
         expect(cmdResults.isNotEmpty, isTrue);
@@ -234,7 +230,7 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             databaseProvider.overrideWithValue(db),
-            activeWorldIdProvider.overrideWith((ref) => 1),
+            activeWorldIdProvider.overrideWithBuild((_, _) => 1),
           ],
         );
 
@@ -294,7 +290,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
-          activeWorldIdProvider.overrideWith((ref) => 1),
+          activeWorldIdProvider.overrideWithBuild((_, _) => 1),
         ],
       );
 
@@ -337,48 +333,4 @@ void main() {
       expect(find.byType(CommandPaletteDialog), findsNothing);
     });
   });
-}
-
-/// Lightweight mock ref for calling service functions in headless tests
-class _DummyWidgetRef implements WidgetRef {
-  final ProviderContainer _container;
-  _DummyWidgetRef(this._container);
-
-  @override
-  BuildContext get context => throw UnimplementedError();
-
-  @override
-  bool exists(ProviderBase<Object?> provider) => _container.exists(provider);
-
-  @override
-  void invalidate(ProviderOrFamily provider) => _container.invalidate(provider);
-
-  @override
-  void listen<T>(
-    ProviderListenable<T> provider,
-    void Function(T? previous, T next) listener, {
-    void Function(Object error, StackTrace stackTrace)? onError,
-  }) => _container.listen(provider, listener, onError: onError);
-
-  @override
-  ProviderSubscription<T> listenManual<T>(
-    ProviderListenable<T> provider,
-    void Function(T? previous, T next) listener, {
-    void Function(Object error, StackTrace stackTrace)? onError,
-    bool fireImmediately = false,
-  }) => _container.listen(
-    provider,
-    listener,
-    onError: onError,
-    fireImmediately: fireImmediately,
-  );
-
-  @override
-  T read<T>(ProviderListenable<T> provider) => _container.read(provider);
-
-  @override
-  T refresh<T>(Refreshable<T> provider) => _container.refresh(provider);
-
-  @override
-  T watch<T>(ProviderListenable<T> provider) => _container.read(provider);
 }

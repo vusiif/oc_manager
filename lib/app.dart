@@ -201,7 +201,7 @@ class _AppState extends ConsumerState<App> {
       title: 'OC Manager',
       theme: AppTheme.lightTheme(),
       darkTheme: AppTheme.darkTheme(),
-      themeMode: themeModeAsync.valueOrNull ?? ThemeMode.system,
+      themeMode: themeModeAsync.value ?? ThemeMode.system,
       routerConfig: _router,
       builder: (context, child) {
         bool isEditingText() {

@@ -134,13 +134,13 @@ class _CharacterDescriptionSectionState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final allCharsAsync = ref.watch(charactersByWorldProvider(widget.worldId));
-    final allChars = allCharsAsync.valueOrNull ?? [];
+    final allChars = allCharsAsync.value ?? [];
     final charMap = {for (final c in allChars) c.name: c};
 
     final allLoresAsync = ref.watch(
       loreEntitiesByWorldProvider(widget.worldId),
     );
-    final allLores = allLoresAsync.valueOrNull ?? [];
+    final allLores = allLoresAsync.value ?? [];
     final loreMap = {for (final l in allLores) l.name: l};
 
     // 反向引用查询

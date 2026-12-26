@@ -43,7 +43,7 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (_selectedCharacterId != null) {
       setState(() => _selectedCharacterId = null);
     } else if (_selectedWorldId != null) {
-      ref.read(activeWorldIdProvider.notifier).state = null;
+      ref.read(activeWorldIdProvider.notifier).select(null);
       setState(() {
         _selectedWorldId = null;
         _selectedGroupId = null;
@@ -143,7 +143,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                       onPressed: () {
                         final world = ref
                             .read(worldByIdProvider(_selectedWorldId!))
-                            .valueOrNull;
+                            .value;
                         showDialog(
                           context: context,
                           builder: (_) => WorldAnalyticsDialog(
@@ -369,15 +369,12 @@ class _MainShellState extends ConsumerState<MainShell> {
     }
 
     final worldAsync = ref.watch(worldByIdProvider(_selectedWorldId!));
-    final worldName = worldAsync.valueOrNull?.name ?? '世界观';
+    final worldName = worldAsync.value?.name ?? '世界观';
     final groupName = _selectedGroupId != null
-        ? ref.watch(groupByIdProvider(_selectedGroupId!)).valueOrNull?.name
+        ? ref.watch(groupByIdProvider(_selectedGroupId!)).value?.name
         : null;
     final charName = _selectedCharacterId != null
-        ? ref
-              .watch(characterByIdProvider(_selectedCharacterId!))
-              .valueOrNull
-              ?.name
+        ? ref.watch(characterByIdProvider(_selectedCharacterId!)).value?.name
         : null;
 
     final separator = Padding(
@@ -396,7 +393,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           InkWell(
             borderRadius: AppRadius.radiusXs,
             onTap: () {
-              ref.read(activeWorldIdProvider.notifier).state = null;
+              ref.read(activeWorldIdProvider.notifier).select(null);
               setState(() {
                 _selectedWorldId = null;
                 _selectedGroupId = null;
@@ -516,7 +513,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       _selectedCharacterId = characterId;
     });
     if (worldChanged) {
-      ref.read(activeWorldIdProvider.notifier).state = worldId;
+      ref.read(activeWorldIdProvider.notifier).select(worldId);
     }
     if (worldId != null && characterId != null) {
       ref
@@ -528,7 +525,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   void _selectWorld(int? worldId) {
-    ref.read(activeWorldIdProvider.notifier).state = worldId;
+    ref.read(activeWorldIdProvider.notifier).select(worldId);
     setState(() {
       _selectedWorldId = worldId;
       _selectedGroupId = null;
@@ -550,7 +547,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   void _openRecentItem(RecentItem item) {
-    ref.read(activeWorldIdProvider.notifier).state = item.worldId;
+    ref.read(activeWorldIdProvider.notifier).select(item.worldId);
     setState(() {
       _selectedWorldId = item.worldId;
       _selectedGroupId = null;

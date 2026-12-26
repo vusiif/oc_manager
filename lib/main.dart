@@ -4,5 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 
 void main() {
-  runApp(const ProviderScope(child: App()));
+  runApp(
+    ProviderScope(
+      // All data is local, so a failed query will not succeed by waiting;
+      // surface the error instead of using Riverpod's automatic retry.
+      retry: (_, _) => null,
+      child: const App(),
+    ),
+  );
 }

@@ -306,10 +306,6 @@ final canvasesByWorldProvider = StreamProvider.family<List<GraphCanvas>, int>((
   return ref.watch(canvasDaoProvider).watchCanvasesByWorld(worldId);
 });
 
-final activeCanvasIdProvider = StateProvider.family<int?, int>((ref, worldId) {
-  return null;
-});
-
 final layoutsByCanvasProvider = FutureProvider.family<List<GraphLayout>, int>((
   ref,
   canvasId,

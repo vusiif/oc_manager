@@ -15,7 +15,7 @@ import 'widgets/command_palette_item_tile.dart';
 bool _isCommandPaletteShowing = false;
 
 /// Opens the global Command Palette modal dialog safely without duplicate overlays.
-Future<void> showCommandPalette(BuildContext context, [WidgetRef? ref]) async {
+Future<void> showCommandPalette(BuildContext context) async {
   if (_isCommandPaletteShowing) return;
   _isCommandPaletteShowing = true;
   CommandPaletteItem? selected;
@@ -31,60 +31,11 @@ Future<void> showCommandPalette(BuildContext context, [WidgetRef? ref]) async {
   }
 
   if (selected != null && context.mounted) {
-    final effectiveRef =
-        ref ??
-        _ContextWidgetRef(
-          context: context,
-          container: ProviderScope.containerOf(context, listen: false),
-        );
-    await selected.onExecute(context, effectiveRef);
+    await selected.onExecute(
+      context,
+      ProviderScope.containerOf(context, listen: false),
+    );
   }
-}
-
-class _ContextWidgetRef implements WidgetRef {
-  @override
-  final BuildContext context;
-  final ProviderContainer _container;
-
-  _ContextWidgetRef({
-    required this.context,
-    required ProviderContainer container,
-  }) : _container = container;
-
-  @override
-  bool exists(ProviderBase<Object?> provider) => _container.exists(provider);
-
-  @override
-  void invalidate(ProviderOrFamily provider) => _container.invalidate(provider);
-
-  @override
-  void listen<T>(
-    ProviderListenable<T> provider,
-    void Function(T? previous, T next) listener, {
-    void Function(Object error, StackTrace stackTrace)? onError,
-  }) => _container.listen(provider, listener, onError: onError);
-
-  @override
-  ProviderSubscription<T> listenManual<T>(
-    ProviderListenable<T> provider,
-    void Function(T? previous, T next) listener, {
-    void Function(Object error, StackTrace stackTrace)? onError,
-    bool fireImmediately = false,
-  }) => _container.listen(
-    provider,
-    listener,
-    onError: onError,
-    fireImmediately: fireImmediately,
-  );
-
-  @override
-  T read<T>(ProviderListenable<T> provider) => _container.read(provider);
-
-  @override
-  T refresh<T>(Refreshable<T> provider) => _container.refresh(provider);
-
-  @override
-  T watch<T>(ProviderListenable<T> provider) => _container.read(provider);
 }
 
 class CommandPaletteDialog extends ConsumerStatefulWidget {
@@ -121,7 +72,7 @@ class _CommandPaletteDialogState extends ConsumerState<CommandPaletteDialog> {
     try {
       final activeId = ref.read(activeWorldIdProvider);
       final items = await CommandPaletteService.searchItems(
-        ref,
+        ProviderScope.containerOf(context, listen: false),
         '',
         activeWorldId: activeId,
       );
@@ -158,7 +109,7 @@ class _CommandPaletteDialogState extends ConsumerState<CommandPaletteDialog> {
       }
       try {
         final items = await CommandPaletteService.searchItems(
-          ref,
+          ProviderScope.containerOf(context, listen: false),
           query,
           activeWorldId: activeId,
         );

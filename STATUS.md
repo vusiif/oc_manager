@@ -11,13 +11,22 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **502 / 502 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（370 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
-| **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 2.6 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
+| **测试套件状态** | **505 / 505 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（372 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2026-12-26] 阶段 BG：依赖升级 Stage 5（Riverpod 3.5，Schema 保持 v17）
+- **迁移**：`flutter_riverpod` `2.6.1` → `3.5.0`；世界观选择、最近访问、一致性规则/问题状态改为原生 `Notifier`，未使用 `legacy.dart`。删除三个多余提供者：`trashRefreshProvider`（改为直接 `invalidate(trashListProvider)`）、无人使用的 `activeCanvasIdProvider`、仅测试使用的 `WorldEnabledRulesNotifier`。
+- **命令面板**：`WidgetRef` 在 3.x 不能自行实现，删除 `_ContextWidgetRef`，动作改为接收 `ProviderContainer`。
+- **自动重试**：在 `ProviderScope` 关闭。数据都在本地，重试只会推迟错误提示。
+- **修复恢复备份卡住（升级引入，模拟器实测发现）**：3.x 会暂停被其他页面盖住的页面的数据流，而 drift 的 `close()` 会一直等暂停的监听者，导致在设置页恢复备份时停在关闭数据库这一步，退回主页才继续。[`app_database.dart`](lib/data/database/app_database.dart) 的 `close()` 不再等待监听者。
+- **修复恢复途中离开设置页**：此前离开后 `ref` 失效，数据库不会重新打开；现改用 `ProviderContainer`（无自动化测试）。
+- **测试约定**：没有监听者的 `StreamProvider` 会被暂停，测试里不能直接 `await container.read(xxx.future)`，改用 [`listenAndAwait`](test/provider_test_utils.dart)。
+- **验证**：`dart format` 372 文件 0 变更、`flutter analyze` **0 issues**、`flutter test` **505 / 505**（新增 [`provider_lifecycle_test.dart`](test/provider_lifecycle_test.dart) 3 项）；Windows 与 Android release 构建成功；release APK 在模拟器实测：恢复备份、人物删除与还原后列表即时刷新。未运行 Windows 版、未测真机；未重新打包 `Output/` 与 `dist/`。
 
 ### [2026-12-26] 阶段 BF：依赖升级 Stage 4（小版本依赖 + 备份包完整性校验，Schema 保持 v17）
 - **依赖**：`drift` / `drift_dev` `2.36.0`、`sqlite3` `3.9.4`（SQLite 3.55.0）、`archive` `4.8.0`、`build_runner` `2.17.2`、`image_picker` `1.2.4`、`path_provider` `2.1.7`、`crypto` `3.0.8`；移除 `cupertino_icons` 与已注释的 `local_auth`。`image_picker_android` 的 Kotlin 插件警告已消失。

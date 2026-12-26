@@ -16,6 +16,8 @@ import 'package:oc_manager/features/world/knowledge_network/knowledge_network_pa
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_provider.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_page.dart';
 
+import 'provider_test_utils.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -709,12 +711,15 @@ void main() {
   group('Knowledge Network Full Graph Provider Tests (LORE-007)', () {
     test('Aggregates full knowledge graph from SQLite database', () async {
       // 等待 provider 流式数据加载就绪
-      await container.read(charactersByWorldProvider(1).future);
-      await container.read(relationsByWorldProvider(1).future);
-      await container.read(loreEntitiesByWorldProvider(1).future);
-      await container.read(worldLoreRelationsProvider(1).future);
-      await container.read(worldLoreEntityRelationsProvider(1).future);
-      await container.read(worldTimelineEventsProvider(1).future);
+      await listenAndAwait(container, charactersByWorldProvider(1).future);
+      await listenAndAwait(container, relationsByWorldProvider(1).future);
+      await listenAndAwait(container, loreEntitiesByWorldProvider(1).future);
+      await listenAndAwait(container, worldLoreRelationsProvider(1).future);
+      await listenAndAwait(
+        container,
+        worldLoreEntityRelationsProvider(1).future,
+      );
+      await listenAndAwait(container, worldTimelineEventsProvider(1).future);
 
       container.listen(knowledgeNetworkGraphProvider(1), (_, _) {});
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -770,12 +775,15 @@ void main() {
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1280, 800));
 
-        await container.read(charactersByWorldProvider(1).future);
-        await container.read(relationsByWorldProvider(1).future);
-        await container.read(loreEntitiesByWorldProvider(1).future);
-        await container.read(worldLoreRelationsProvider(1).future);
-        await container.read(worldLoreEntityRelationsProvider(1).future);
-        await container.read(worldTimelineEventsProvider(1).future);
+        await listenAndAwait(container, charactersByWorldProvider(1).future);
+        await listenAndAwait(container, relationsByWorldProvider(1).future);
+        await listenAndAwait(container, loreEntitiesByWorldProvider(1).future);
+        await listenAndAwait(container, worldLoreRelationsProvider(1).future);
+        await listenAndAwait(
+          container,
+          worldLoreEntityRelationsProvider(1).future,
+        );
+        await listenAndAwait(container, worldTimelineEventsProvider(1).future);
 
         await tester.pumpWidget(
           UncontrolledProviderScope(

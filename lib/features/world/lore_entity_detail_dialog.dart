@@ -53,25 +53,25 @@ class LoreEntityDetailDialog extends ConsumerWidget {
 
     // Characters for wiki links
     final charsAsync = ref.watch(charactersByWorldProvider(entity.worldId));
-    final allChars = charsAsync.valueOrNull ?? [];
+    final allChars = charsAsync.value ?? [];
     final charMap = {for (final c in allChars) c.name: c};
 
     // Lore entities for wiki links
     final loreAsync = ref.watch(loreEntitiesByWorldProvider(entity.worldId));
-    final allLores = loreAsync.valueOrNull ?? [];
+    final allLores = loreAsync.value ?? [];
     final loreMap = {for (final l in allLores) l.name: l};
 
     // Ancestor breadcrumbs (LORE-002: 层级地理回溯)
     final ancestorsAsync = ref.watch(loreAncestorsProvider(entity.id));
-    final ancestors = ancestorsAsync.valueOrNull ?? [];
+    final ancestors = ancestorsAsync.value ?? [];
 
     // Child entities (LORE-002: 下级地理与分支组织)
     final childrenAsync = ref.watch(loreChildEntitiesProvider(entity.id));
-    final children = childrenAsync.valueOrNull ?? [];
+    final children = childrenAsync.value ?? [];
 
     // Linked characters (LORE-002 & LORE-003: 稳定 ID 关联人物)
     final membersAsync = ref.watch(loreCharactersProvider(entity.id));
-    final members = membersAsync.valueOrNull ?? [];
+    final members = membersAsync.value ?? [];
     final linkedCharIds = members.map((m) => m.character.id).toSet();
     final unlinkedChars = allChars
         .where((c) => !linkedCharIds.contains(c.id))
@@ -79,7 +79,7 @@ class LoreEntityDetailDialog extends ConsumerWidget {
 
     // Entity relations (LORE-003: 势力间同盟/敌对/从属/贸易关系)
     final relationsAsync = ref.watch(loreEntityRelationsProvider(entity.id));
-    final relations = relationsAsync.valueOrNull ?? [];
+    final relations = relationsAsync.value ?? [];
     final availableFactions = allLores.where((l) => l.id != entity.id).toList();
 
     // Parse custom fields

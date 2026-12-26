@@ -5,9 +5,12 @@ import 'package:oc_manager/core/services/recent_items_service.dart';
 import 'package:oc_manager/features/shell/workspace_recent_section.dart';
 
 class _FakeRecentItemsNotifier extends RecentItemsNotifier {
-  _FakeRecentItemsNotifier(super.ref, List<RecentItem> initial) {
-    state = initial;
-  }
+  _FakeRecentItemsNotifier(this._initial);
+
+  final List<RecentItem> _initial;
+
+  @override
+  List<RecentItem> build() => _initial;
 }
 
 void main() {
@@ -135,7 +138,7 @@ void main() {
         ProviderScope(
           overrides: [
             recentItemsProvider.overrideWith(
-              (ref) => _FakeRecentItemsNotifier(ref, items),
+              () => _FakeRecentItemsNotifier(items),
             ),
           ],
           child: MaterialApp(

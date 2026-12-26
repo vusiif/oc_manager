@@ -50,8 +50,8 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
         ? ref.watch(charactersByGroupProvider(widget.selectedGroupId!))
         : null;
 
-    final allCharacters = charactersAsync.valueOrNull ?? [];
-    final allGroups = groupsAsync.valueOrNull ?? [];
+    final allCharacters = charactersAsync.value ?? [];
+    final allGroups = groupsAsync.value ?? [];
     final isWide = MediaQuery.sizeOf(context).width >= 880;
     final isCompactTitle = MediaQuery.sizeOf(context).width < 540;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -171,14 +171,14 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
             ),
             const SizedBox(width: 4),
           ],
-          _buildToolsMenu(context, worldAsync.valueOrNull, isWide),
+          _buildToolsMenu(context, worldAsync.value, isWide),
           const SizedBox(width: 8),
         ],
       ),
       body: Column(
         children: [
-          if (worldAsync.valueOrNull?.isLocked == true)
-            _buildLockedBanner(context, worldAsync.valueOrNull!),
+          if (worldAsync.value?.isLocked == true)
+            _buildLockedBanner(context, worldAsync.value!),
           Expanded(
             child: widget.selectedGroupId != null
                 ? _buildGroupCharacters(context, filteredCharactersAsync)
@@ -195,18 +195,18 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
         elevation: 2,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadius.radiusMd,
-          side: worldAsync.valueOrNull?.isLocked == true
+          side: worldAsync.value?.isLocked == true
               ? BorderSide(color: AppColors.borderStrong(isDark))
               : BorderSide.none,
         ),
-        backgroundColor: worldAsync.valueOrNull?.isLocked == true
+        backgroundColor: worldAsync.value?.isLocked == true
             ? AppColors.surfaceElevated(isDark)
             : accent,
-        foregroundColor: worldAsync.valueOrNull?.isLocked == true
+        foregroundColor: worldAsync.value?.isLocked == true
             ? AppColors.textSecondary(isDark)
             : Colors.white,
         onPressed: () {
-          final currentWorld = worldAsync.valueOrNull;
+          final currentWorld = worldAsync.value;
           if (currentWorld != null && currentWorld.isLocked) {
             _showLockedHint(context, currentWorld);
             return;
@@ -214,14 +214,12 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
           _showCreateDialog(context);
         },
         icon: Icon(
-          worldAsync.valueOrNull?.isLocked == true
+          worldAsync.value?.isLocked == true
               ? Icons.lock_outline_rounded
               : Icons.add_rounded,
           size: 19,
         ),
-        label: Text(
-          worldAsync.valueOrNull?.isLocked == true ? '已只读锁定' : '新建人物',
-        ),
+        label: Text(worldAsync.value?.isLocked == true ? '已只读锁定' : '新建人物'),
       ),
     );
   }

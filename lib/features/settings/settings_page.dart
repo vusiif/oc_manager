@@ -19,7 +19,7 @@ class SettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeModeAsync = ref.watch(themeModeProvider);
-    final themeMode = themeModeAsync.valueOrNull ?? ThemeMode.system;
+    final themeMode = themeModeAsync.value ?? ThemeMode.system;
 
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
@@ -354,6 +354,9 @@ class SettingsPage extends ConsumerWidget {
     ProjectBackupService backupService,
     String backupPath,
   ) async {
+    // The user may leave this page before the restore finishes, which would make
+    // `ref` unusable; the database still has to be reopened.
+    final container = ProviderScope.containerOf(context, listen: false);
     RestoreResult? restoreResult;
     try {
       restoreResult = await backupService.restoreBackup(backupPath: backupPath);
@@ -364,7 +367,7 @@ class SettingsPage extends ConsumerWidget {
         ).showSnackBar(SnackBar(content: Text('恢复失败（已自动触发还原点回滚）：$e')));
       }
     } finally {
-      ref.invalidate(databaseProvider);
+      container.invalidate(databaseProvider);
     }
 
     if (restoreResult != null && context.mounted) {

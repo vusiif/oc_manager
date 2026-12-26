@@ -32,7 +32,7 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
       charactersByWorldProvider(widget.worldId),
     );
 
-    final characters = charactersAsync.valueOrNull ?? [];
+    final characters = charactersAsync.value ?? [];
     final charMap = {for (final c in characters) c.id: c};
     final effectiveCharFilter =
         (_selectedCharacterFilter == null ||

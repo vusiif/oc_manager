@@ -28,7 +28,7 @@ class CommandPaletteService {
         icon: Icons.add_circle_outline_rounded,
         iconColor: const Color(0xFF4F46E5),
         keywords: ['world', 'create', 'new', 'add', 'chuanjian', 'shijieguan'],
-        onExecute: (context, ref) {
+        onExecute: (context, container) {
           showDialog(context: context, builder: (_) => const WorldDialog());
         },
       ),
@@ -40,12 +40,13 @@ class CommandPaletteService {
         icon: Icons.person_add_alt_1_rounded,
         iconColor: const Color(0xFF10B981),
         keywords: ['character', 'oc', 'renwu', 'juese', 'new', 'add'],
-        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
-          showDialog(
-            context: context,
-            builder: (_) => CharacterDialog(worldId: w.id),
-          );
-        }),
+        onExecute: (context, container) =>
+            _runWithWorld(context, container, (w) async {
+              showDialog(
+                context: context,
+                builder: (_) => CharacterDialog(worldId: w.id),
+              );
+            }),
       ),
       CommandPaletteItem(
         id: 'cmd_open_chronicle',
@@ -61,9 +62,10 @@ class CommandPaletteService {
           'shijianxian',
           'jiyuan',
         ],
-        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
-          context.push('/world/${w.id}/chronicle');
-        }),
+        onExecute: (context, container) =>
+            _runWithWorld(context, container, (w) async {
+              context.push('/world/${w.id}/chronicle');
+            }),
       ),
       CommandPaletteItem(
         id: 'cmd_open_graph',
@@ -73,9 +75,10 @@ class CommandPaletteService {
         icon: Icons.hub_rounded,
         iconColor: const Color(0xFF8B5CF6),
         keywords: ['relation', 'graph', 'canvas', 'guanxitu', 'tupu'],
-        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
-          context.push('/world/${w.id}/graph');
-        }),
+        onExecute: (context, container) =>
+            _runWithWorld(context, container, (w) async {
+              context.push('/world/${w.id}/graph');
+            }),
       ),
       CommandPaletteItem(
         id: 'cmd_open_family_tree',
@@ -85,9 +88,10 @@ class CommandPaletteService {
         icon: Icons.account_tree_rounded,
         iconColor: const Color(0xFFF59E0B),
         keywords: ['family', 'pedigree', 'tree', 'jiapu', 'puxi', 'qinzi'],
-        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
-          context.push('/world/${w.id}/family-tree');
-        }),
+        onExecute: (context, container) =>
+            _runWithWorld(context, container, (w) async {
+              context.push('/world/${w.id}/family-tree');
+            }),
       ),
       CommandPaletteItem(
         id: 'cmd_open_lore',
@@ -97,9 +101,10 @@ class CommandPaletteService {
         icon: Icons.auto_stories_rounded,
         iconColor: const Color(0xFF06B6D4),
         keywords: ['lore', 'wiki', 'encyclopedia', 'baike', 'didian', 'zuzhi'],
-        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
-          context.push('/world/${w.id}/lore');
-        }),
+        onExecute: (context, container) =>
+            _runWithWorld(context, container, (w) async {
+              context.push('/world/${w.id}/lore');
+            }),
       ),
       CommandPaletteItem(
         id: 'cmd_open_analytics',
@@ -109,13 +114,14 @@ class CommandPaletteService {
         icon: Icons.insights_rounded,
         iconColor: const Color(0xFF3B82F6),
         keywords: ['analytics', 'stats', 'dapan', 'shuju', 'fenxi'],
-        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
-          showDialog(
-            context: context,
-            builder: (_) =>
-                WorldAnalyticsDialog(worldId: w.id, worldName: w.name),
-          );
-        }),
+        onExecute: (context, container) =>
+            _runWithWorld(context, container, (w) async {
+              showDialog(
+                context: context,
+                builder: (_) =>
+                    WorldAnalyticsDialog(worldId: w.id, worldName: w.name),
+              );
+            }),
       ),
       CommandPaletteItem(
         id: 'cmd_consistency_check',
@@ -125,13 +131,14 @@ class CommandPaletteService {
         icon: Icons.fact_check_rounded,
         iconColor: const Color(0xFFEC4899),
         keywords: ['consistency', 'check', 'yizhixing', 'jiancha', 'chongtu'],
-        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
-          ConsistencyCheckerDialog.show(
-            context,
-            worldId: w.id,
-            worldName: w.name,
-          );
-        }),
+        onExecute: (context, container) =>
+            _runWithWorld(context, container, (w) async {
+              ConsistencyCheckerDialog.show(
+                context,
+                worldId: w.id,
+                worldName: w.name,
+              );
+            }),
       ),
       CommandPaletteItem(
         id: 'cmd_booklet_export',
@@ -141,9 +148,10 @@ class CommandPaletteService {
         icon: Icons.menu_book_rounded,
         iconColor: const Color(0xFFF97316),
         keywords: ['booklet', 'export', 'html', 'daochu', 'shedingji'],
-        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
-          BookletExportDialog.show(context, w);
-        }),
+        onExecute: (context, container) =>
+            _runWithWorld(context, container, (w) async {
+              BookletExportDialog.show(context, w);
+            }),
       ),
       CommandPaletteItem(
         id: 'cmd_ocpkg_export',
@@ -153,9 +161,10 @@ class CommandPaletteService {
         icon: Icons.archive_outlined,
         iconColor: const Color(0xFF6366F1),
         keywords: ['ocpkg', 'package', 'export', 'daochu', 'dabao'],
-        onExecute: (context, ref) => _runWithWorld(context, ref, (w) async {
-          OcPackageExportDialog.show(context, w);
-        }),
+        onExecute: (context, container) =>
+            _runWithWorld(context, container, (w) async {
+              OcPackageExportDialog.show(context, w);
+            }),
       ),
       CommandPaletteItem(
         id: 'cmd_ocpkg_import',
@@ -165,7 +174,7 @@ class CommandPaletteService {
         icon: Icons.unarchive_outlined,
         iconColor: const Color(0xFF14B8A6),
         keywords: ['import', 'daoru', 'ocpkg', 'load'],
-        onExecute: (context, ref) {
+        onExecute: (context, container) {
           OcPackageImportDialog.show(context);
         },
       ),
@@ -177,7 +186,7 @@ class CommandPaletteService {
         icon: Icons.search_rounded,
         iconColor: const Color(0xFF3B82F6),
         keywords: ['search', 'sousuo', 'find', 'chazhao'],
-        onExecute: (context, ref) {
+        onExecute: (context, container) {
           context.push('/search');
         },
       ),
@@ -189,13 +198,15 @@ class CommandPaletteService {
         icon: Icons.brightness_medium_rounded,
         iconColor: const Color(0xFFEAB308),
         keywords: ['theme', 'dark', 'light', 'zhuti', 'qiehuan'],
-        onExecute: (context, ref) async {
+        onExecute: (context, container) async {
           final currentMode =
-              ref.read(themeModeProvider).valueOrNull ?? ThemeMode.system;
+              container.read(themeModeProvider).value ?? ThemeMode.system;
           final nextMode = currentMode == ThemeMode.dark
               ? ThemeMode.light
               : ThemeMode.dark;
-          await ref.read(themeModeProvider.notifier).setThemeMode(nextMode);
+          await container
+              .read(themeModeProvider.notifier)
+              .setThemeMode(nextMode);
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -216,7 +227,7 @@ class CommandPaletteService {
         icon: Icons.label_outline_rounded,
         iconColor: const Color(0xFF64748B),
         keywords: ['tag', 'biaoqian', 'manage'],
-        onExecute: (context, ref) {
+        onExecute: (context, container) {
           context.push('/tags');
         },
       ),
@@ -228,7 +239,7 @@ class CommandPaletteService {
         icon: Icons.description_outlined,
         iconColor: const Color(0xFF64748B),
         keywords: ['template', 'moban', 'fields'],
-        onExecute: (context, ref) {
+        onExecute: (context, container) {
           context.push('/templates');
         },
       ),
@@ -240,7 +251,7 @@ class CommandPaletteService {
         icon: Icons.drafts_outlined,
         iconColor: const Color(0xFF94A3B8),
         keywords: ['draft', 'caogao', 'sketch'],
-        onExecute: (context, ref) {
+        onExecute: (context, container) {
           context.push('/drafts');
         },
       ),
@@ -252,7 +263,7 @@ class CommandPaletteService {
         icon: Icons.delete_outline_rounded,
         iconColor: const Color(0xFFEF4444),
         keywords: ['trash', 'huishouzhan', 'delete', 'restore'],
-        onExecute: (context, ref) {
+        onExecute: (context, container) {
           context.push('/trash');
         },
       ),
@@ -264,7 +275,7 @@ class CommandPaletteService {
         icon: Icons.settings_outlined,
         iconColor: const Color(0xFF475569),
         keywords: ['settings', 'shezhi', 'backup', 'beifen', 'config'],
-        onExecute: (context, ref) {
+        onExecute: (context, container) {
           context.push('/settings');
         },
       ),
@@ -273,11 +284,11 @@ class CommandPaletteService {
 
   /// Searches and aggregates commands, worlds, characters, and lore entities.
   static Future<List<CommandPaletteItem>> searchItems(
-    WidgetRef ref,
+    ProviderContainer container,
     String query, {
     int? activeWorldId,
   }) async {
-    final db = ref.read(databaseProvider);
+    final db = container.read(databaseProvider);
     final staticCmds = getStaticCommands();
     final q = query.trim();
 
@@ -302,8 +313,8 @@ class CommandPaletteService {
             icon: Icons.public_rounded,
             iconColor: const Color(0xFF4F46E5),
             keywords: ['world', w.name],
-            onExecute: (context, r) {
-              r.read(activeWorldIdProvider.notifier).state = w.id;
+            onExecute: (context, container) {
+              container.read(activeWorldIdProvider.notifier).select(w.id);
               context.go('/');
             },
           ),
@@ -329,8 +340,10 @@ class CommandPaletteService {
               icon: Icons.person_rounded,
               iconColor: const Color(0xFF10B981),
               keywords: ['character', c.name],
-              onExecute: (context, r) {
-                r.read(activeWorldIdProvider.notifier).state = c.worldId;
+              onExecute: (context, container) {
+                container
+                    .read(activeWorldIdProvider.notifier)
+                    .select(c.worldId);
                 context.push('/world/${c.worldId}/character/${c.id}');
               },
             ),
@@ -362,8 +375,8 @@ class CommandPaletteService {
         icon: Icons.public_rounded,
         iconColor: const Color(0xFF4F46E5),
         keywords: ['world', w.name],
-        onExecute: (context, r) {
-          r.read(activeWorldIdProvider.notifier).state = w.id;
+        onExecute: (context, container) {
+          container.read(activeWorldIdProvider.notifier).select(w.id);
           context.go('/');
         },
       );
@@ -391,8 +404,8 @@ class CommandPaletteService {
           icon: Icons.person_rounded,
           iconColor: const Color(0xFF10B981),
           keywords: ['character', c.name],
-          onExecute: (context, r) {
-            r.read(activeWorldIdProvider.notifier).state = c.worldId;
+          onExecute: (context, container) {
+            container.read(activeWorldIdProvider.notifier).select(c.worldId);
             context.push('/world/${c.worldId}/character/${c.id}');
           },
         );
@@ -431,8 +444,8 @@ class CommandPaletteService {
           icon: Icons.auto_stories_rounded,
           iconColor: const Color(0xFF06B6D4),
           keywords: ['lore', l.name, l.entityType],
-          onExecute: (context, r) {
-            r.read(activeWorldIdProvider.notifier).state = l.worldId;
+          onExecute: (context, container) {
+            container.read(activeWorldIdProvider.notifier).select(l.worldId);
             context.push('/world/${l.worldId}/lore');
           },
         );
@@ -499,12 +512,15 @@ class CommandPaletteService {
   /// Helper to ensure a target world is resolved before executing a command.
   static Future<void> _runWithWorld(
     BuildContext context,
-    WidgetRef ref,
+    ProviderContainer container,
     Future<void> Function(World world) action,
   ) async {
-    final worlds = await ref.read(databaseProvider).worldDao.getAllWorlds();
+    final worlds = await container
+        .read(databaseProvider)
+        .worldDao
+        .getAllWorlds();
     if (!context.mounted) return;
-    final activeId = ref.read(activeWorldIdProvider);
+    final activeId = container.read(activeWorldIdProvider);
     final targetWorld = await _resolveTargetWorld(context, worlds, activeId);
     if (targetWorld != null && context.mounted) {
       await action(targetWorld);

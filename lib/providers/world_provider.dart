@@ -10,7 +10,16 @@ final worldsProvider = StreamProvider<List<World>>((ref) {
 });
 
 /// Global provider tracking the currently selected or active world ID across the application.
-final activeWorldIdProvider = StateProvider<int?>((ref) => null);
+final activeWorldIdProvider = NotifierProvider<ActiveWorldIdNotifier, int?>(
+  ActiveWorldIdNotifier.new,
+);
+
+class ActiveWorldIdNotifier extends Notifier<int?> {
+  @override
+  int? build() => null;
+
+  void select(int? worldId) => state = worldId;
+}
 
 final worldByIdProvider = FutureProvider.family<World, int>((ref, id) {
   return ref.watch(worldDaoProvider).getWorldById(id);

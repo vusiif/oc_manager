@@ -36,7 +36,7 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
     final worldAsync = ref.watch(worldByIdProvider(widget.worldId));
     final loreAsync = ref.watch(loreEntitiesByWorldProvider(widget.worldId));
 
-    final allEntities = loreAsync.valueOrNull ?? [];
+    final allEntities = loreAsync.value ?? [];
 
     // Filter by type and search query
     final filteredEntities = allEntities.where((e) {

@@ -51,7 +51,7 @@ class StoryChapterOutlinePanel extends ConsumerWidget {
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('添加章节'),
                 onPressed: () async {
-                  final chapters = chaptersAsync.valueOrNull ?? [];
+                  final chapters = chaptersAsync.value ?? [];
                   final nextOrder = chapters.isEmpty
                       ? 0
                       : chapters
