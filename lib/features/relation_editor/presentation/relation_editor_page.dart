@@ -633,9 +633,13 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
     );
   }
 
+  /// 全屏时没有顶栏，悬浮控件需自行避开状态栏。
+  double get _topOverlayInset =>
+      _isFullscreen ? MediaQuery.viewPaddingOf(context).top : 0;
+
   Widget _buildTopModeOverlay(bool isDark) {
     return Positioned(
-      top: AppSpacing.md,
+      top: AppSpacing.md + _topOverlayInset,
       left: AppSpacing.md,
       right: AppSpacing.md,
       child: Row(
@@ -669,7 +673,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
     required bool isCompact,
   }) {
     return Positioned(
-      top: AppSpacing.xxl + AppSpacing.md,
+      top: AppSpacing.xxl + AppSpacing.md + _topOverlayInset,
       left: AppSpacing.md,
       right: AppSpacing.md,
       child: Column(
@@ -778,7 +782,8 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
     return Positioned(
       left: AppSpacing.md,
       right: AppSpacing.md,
-      bottom: AppSpacing.md,
+      // 避开 Android 系统导航栏
+      bottom: AppSpacing.md + MediaQuery.viewPaddingOf(context).bottom,
       child: Builder(
         builder: (context) {
           final zoomControlWidget = ZoomControlBar(

@@ -9,16 +9,22 @@
 
 | 维度 | 当前指标 / 状态 | 说明 |
 | :--- | :--- | :--- |
-| **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
+| **应用版本** | `v2.3.0+7` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **507 / 507 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（372 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **509 / 509 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（374 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
 
+### [2026-12-26] 阶段 BJ：v2.3.0 发版准备（Schema 保持 v17）
+- **版本**：`2.2.0+6` → `2.3.0+7`。公开的 v2.2.0（2026-12-06，Schema v16）与此后重新打包的 2.2.0 内容不同，故升版本号区分。
+- **版本号收口**：代码中 5 处写死的版本号改用 [`app_version.dart`](lib/core/constants/app_version.dart) 的 `kAppVersion`；[`app_version_test.dart`](test/app_version_test.dart) 检查其与 `pubspec.yaml`、`installer.iss` 一致。
+- **更新说明**：[`docs/releases/v2.3.0.md`](docs/releases/v2.3.0.md)，含升级须知与安装包校验值。
+- **验证**：`dart format` 374 文件 0 变更、`flutter analyze` **0 issues**、`flutter test` **509 / 509**；双端 release 与安装包构建成功。模拟器从公开版 v2.2.0 覆盖升级：世界观、人物、关系图布局保留，旧版删除的人物可还原，完整项目包导出成功。Windows 安装包未安装运行，未测真机，未发布。
+- **修复系统栏遮挡**：Android 三键导航栏会盖住关系图与家族谱系图底部的缩放栏和小地图、知识网络的详情卡片；关系图全屏时的顶部工具条和知识网络页的顶栏也未避开状态栏。现按系统栏高度留白，缩放栏、小地图与知识网络顶栏有测试覆盖。
 ### [2026-12-26] 阶段 BI：修复“最近访问”残留已删除条目（Schema 保持 v17）
 - **问题**：人物或世界观删除后，仍留在“最近访问”与“固定收藏”中，点开后指向不存在的内容。
 - **修复**：[`recent_items_service.dart`](lib/core/services/recent_items_service.dart) 新增 `visibleRecentItemsProvider`，只展示数据库中仍存在的条目。记录本身保留，从回收站还原后条目与固定状态一并恢复；此前残留的条目也会自动隐藏。

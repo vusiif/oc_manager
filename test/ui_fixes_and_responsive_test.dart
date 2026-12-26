@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oc_manager/core/constants/app_version.dart';
 import 'package:oc_manager/core/analytics/world_analytics_engine.dart';
 import 'package:oc_manager/core/consistency/consistency_checker_engine.dart';
 import 'package:oc_manager/core/theme/app_theme.dart';
@@ -787,7 +788,7 @@ void main() {
   });
 
   group('Settings Version & Dark Theme Contrast Tests', () {
-    testWidgets('SettingsPage displays version 2.2.0 and not 1.5.x', (
+    testWidgets('SettingsPage displays current version and not 1.5.x', (
       tester,
     ) async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -811,14 +812,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('版本 2.2.0'), findsOneWidget);
+      expect(find.text('版本 $kAppVersion'), findsOneWidget);
       expect(find.textContaining('1.5.'), findsNothing);
 
       // Open About dialog and verify version string
       await tester.tap(find.text('关于 OC Manager'));
       await tester.pumpAndSettle();
 
-      expect(find.text('版本：2.2.0'), findsOneWidget);
+      expect(find.text('版本：$kAppVersion'), findsOneWidget);
       expect(find.textContaining('1.5.'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());

@@ -10,6 +10,7 @@ import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../data/database/app_database.dart';
 import '../../core/backup/project_backup_service.dart';
+import '../../core/constants/app_version.dart';
 import '../../core/services/export_file_saver.dart';
 import '../world/oc_package_dialogs.dart';
 
@@ -82,7 +83,7 @@ class SettingsPage extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.info),
             title: const Text('关于 OC Manager'),
-            subtitle: const Text('版本 2.2.0'),
+            subtitle: const Text('版本 $kAppVersion'),
             onTap: () => _showAboutDialog(context),
           ),
         ],
@@ -407,7 +408,7 @@ class SettingsPage extends ConsumerWidget {
             Text('OC Manager 是一个角色管理工具，'),
             Text('用于管理原创角色（OC）的世界观、人物关系等信息。'),
             SizedBox(height: 16),
-            Text('版本：2.2.0'),
+            Text('版本：$kAppVersion'),
             Text('技术栈：Flutter + Riverpod + drift'),
           ],
         ),

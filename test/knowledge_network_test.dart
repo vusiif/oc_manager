@@ -774,6 +774,10 @@ void main() {
       'Renders KnowledgeNetworkPage with top bar, nodes and inspector card',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1280, 800));
+        tester.view.viewPadding = FakeViewPadding(
+          top: 40 * tester.view.devicePixelRatio,
+        );
+        addTearDown(tester.view.resetViewPadding);
 
         await listenAndAwait(container, charactersByWorldProvider(1).future);
         await listenAndAwait(container, relationsByWorldProvider(1).future);
@@ -796,6 +800,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         // 1. 验证顶部控制工具栏与标题
+        // 顶栏须避开状态栏
+        expect(
+          tester.getRect(find.byTooltip('返回')).top,
+          greaterThanOrEqualTo(40),
+        );
         expect(find.text('知识网络 · 全景图谱'), findsOneWidget);
         expect(find.text('艾泽拉斯'), findsOneWidget);
         expect(find.byType(TextField), findsOneWidget);

@@ -102,6 +102,39 @@ void main() {
     );
 
     testWidgets(
+      'floating controls stay clear of Android system bars on phones',
+      (tester) async {
+        await setViewportSize(tester, const Size(400, 800));
+        tester.view.viewPadding = const FakeViewPadding(top: 40, bottom: 48);
+        tester.view.padding = const FakeViewPadding(top: 40, bottom: 48);
+        addTearDown(tester.view.resetViewPadding);
+        addTearDown(tester.view.resetPadding);
+        final ids = await RelationEditorFixtures.seedStandardWorld(db);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [databaseProvider.overrideWithValue(db)],
+            child: MaterialApp(home: RelationEditorPage(worldId: ids.worldId)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        const navigationBarTop = 800.0 - 48.0;
+        expect(
+          tester.getRect(find.byType(ZoomControlBar)).bottom,
+          lessThanOrEqualTo(navigationBarTop),
+        );
+        expect(
+          tester.getRect(find.byType(EditorMinimap)).bottom,
+          lessThanOrEqualTo(navigationBarTop),
+        );
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
+      },
+    );
+
+    testWidgets(
       'character library searches, filters, places unplaced characters, and locates placed nodes',
       (tester) async {
         await setViewportSize(tester, const Size(1280, 800));

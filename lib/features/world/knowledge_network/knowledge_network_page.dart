@@ -390,7 +390,7 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
 
           // 2. 顶部浮动控制工具栏 (AppBar & Tools)
           Positioned(
-            top: 0,
+            top: MediaQuery.viewPaddingOf(context).top,
             left: 0,
             right: 0,
             child: KnowledgeNetworkToolbar(
@@ -436,7 +436,8 @@ class _KnowledgeNetworkPageState extends ConsumerState<KnowledgeNetworkPage> {
                 if (node == null) return const SizedBox.shrink();
                 return Positioned(
                   right: 16,
-                  bottom: 16,
+                  // 避开 Android 系统导航栏
+                  bottom: 16 + MediaQuery.viewPaddingOf(context).bottom,
                   child: KnowledgeNodeInspectorCard(
                     node: node,
                     graphData: graphData,

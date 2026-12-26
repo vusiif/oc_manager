@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oc_manager/core/constants/app_version.dart';
 import 'package:oc_manager/core/backup/project_backup_service.dart';
 import 'package:oc_manager/core/storage/image_storage_service.dart';
 import 'package:oc_manager/data/database/app_database.dart';
@@ -204,7 +205,7 @@ void main() {
     );
 
     test(
-      'R2: exportFullProjectBundle manifest writes appVersion 2.2.0',
+      'R2: exportFullProjectBundle manifest writes current appVersion',
       () async {
         final projectZipPath = '${tempDir.path}/version_check.zip';
         await backupService.exportFullProjectBundle(projectZipPath);
@@ -216,7 +217,7 @@ void main() {
         final manifest =
             jsonDecode(utf8.decode(manifestFile.content as List<int>))
                 as Map<String, dynamic>;
-        expect(manifest['appVersion'], equals('2.2.0'));
+        expect(manifest['appVersion'], equals(kAppVersion));
       },
     );
 
