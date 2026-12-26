@@ -320,7 +320,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   **Batch A–D 全链路交付**：修复世界观专属模板外键回收崩溃与 30 天回收站启动自动清理、备份恢复 `TrashActions` DB 重建与流式/回滚加固、Android `allowBackup="false"`、命令面板执行时序与知识网络死循环/重绘、4 处下拉框断言崩溃；补齐全链路锁守卫/跨世界归属/`LoreRelations` 去重/`.ocpkg` 去重与 `filterConfig` 重映射/剧本世界隔离/版本历史原子恢复/一致性与分析公式；修复 Relation Studio 切换画布外部同步断链、`saveViewport` 自重载、单步拖拽撤销、交叉联姻拓扑与 11 处弹窗控制器销毁；补齐 WCAG AA 对比度、大字号/360px 适配、原生资源释放、v6/v12→v17 迁移测试、Windows 元数据与 CI 门禁（Android 正式包名与 Release 签名按用户确认延期至发版前处理）。
     -   **验证**：`dart format --output=none --set-exit-if-changed lib test tool`（368 文件 0 变更）、`flutter analyze` 0 issues、全量 `flutter test --reporter compact` **495 / 495 全部通过**。
 
--   [-] **DEP-UPGRADE（工具链与依赖全量升级）**：详见 [`docs/工具链与依赖全量升级实施计划.md`](docs/工具链与依赖全量升级实施计划.md)。Stage 0~5 已完成（Flutter 3.50.4 基线、Gradle 9.5.0/AGP 9.3.1/Kotlin 2.4.20、`material_ui` + `go_router` 18、`file_picker` 13 并修复 Android 导出、小版本依赖与 ZIP 完整性校验、Riverpod 3.5）；待做 Stage 6 打包与最终验收。
+-   [x] **DEP-UPGRADE（工具链与依赖全量升级）**：详见 [`docs/工具链与依赖全量升级实施计划.md`](docs/工具链与依赖全量升级实施计划.md)。Stage 0~6 已全部完成（Flutter 3.50.4 基线、Gradle 9.5.0/AGP 9.3.1/Kotlin 2.4.20、`material_ui` + `go_router` 18、`file_picker` 13 并修复 Android 导出、小版本依赖与 ZIP 完整性校验、Riverpod 3.5、CI actions 升级与 Inno Setup 7 打包）。
 
 ## Completed（2026-12-06 巡检加固已全部闭环）
 

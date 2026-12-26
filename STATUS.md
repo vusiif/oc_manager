@@ -19,6 +19,11 @@
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
 
+### [2026-12-26] 阶段 BH：依赖升级 Stage 6（CI、Inno Setup 7 与最终验收，Schema 保持 v17）
+- **CI**：`actions/checkout` v7、`actions/setup-java` v6、`actions/upload-artifact` v7，替换基于旧版 Node 的 v4。后两者只在推送 `main` 或手动触发时运行，需合并后确认。
+- **打包**：文档改用 Inno Setup 7（7.1.1 实测编译 0 警告）；`installer.iss` 无需修改，仍为 32 位安装程序，安装目录与 6 版一致。
+- **验证**：`dart format` 372 文件 0 变更、`flutter analyze` **0 issues**、`flutter test` **505 / 505**；Windows 与 Android release 构建成功。安装包只编译、未安装运行；`Output/` 与 `dist/` 中的旧包未替换。
+
 ### [2026-12-26] 阶段 BG：依赖升级 Stage 5（Riverpod 3.5，Schema 保持 v17）
 - **迁移**：`flutter_riverpod` `2.6.1` → `3.5.0`；世界观选择、最近访问、一致性规则/问题状态改为原生 `Notifier`，未使用 `legacy.dart`。删除三个多余提供者：`trashRefreshProvider`（改为直接 `invalidate(trashListProvider)`）、无人使用的 `activeCanvasIdProvider`、仅测试使用的 `WorldEnabledRulesNotifier`。
 - **命令面板**：`WidgetRef` 在 3.x 不能自行实现，删除 `_ContextWidgetRef`，动作改为接收 `ProviderContainer`。
