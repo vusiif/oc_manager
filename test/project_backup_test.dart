@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:drift/drift.dart' as drift;
@@ -396,6 +397,73 @@ void main() {
         );
       },
     );
+
+    test(
+      'DEP-S4: a bundle with one damaged image byte is rejected before live data is touched',
+      () async {
+        // Real images barely compress, so deflate keeps their bytes verbatim and
+        // a flipped byte changes neither the entry size nor the decoding.
+        final random = Random(42);
+        final image = Uint8List.fromList(
+          List.generate(20000, (_) => random.nextInt(256)),
+        );
+        final src = File(p.join(tempDir.path, 'noise.png'));
+        await src.writeAsBytes(image);
+        final relPath = await ImageStorageService.instance.saveGalleryImage(
+          sourcePath: src.path,
+          characterId: 101,
+        );
+
+        final zipPath = p.join(tempDir.path, 'damaged_media.zip');
+        await backupService.exportFullProjectBundle(zipPath);
+        await backupService.inspectBackup(zipPath);
+
+        final bytes = await File(zipPath).readAsBytes();
+        final marker = image.sublist(9000, 9016);
+        var offset = -1;
+        for (var i = 0; i <= bytes.length - marker.length; i++) {
+          var j = 0;
+          while (j < marker.length && bytes[i + j] == marker[j]) {
+            j++;
+          }
+          if (j == marker.length) {
+            offset = i;
+            break;
+          }
+        }
+        expect(offset, isNonNegative, reason: 'image bytes must be verbatim');
+        bytes[offset] ^= 0xff;
+        await File(zipPath).writeAsBytes(bytes);
+
+        final damaged = throwsA(
+          predicate((e) => e.toString().contains('已损坏或不完整')),
+        );
+        await expectLater(backupService.inspectBackup(zipPath), damaged);
+        await expectLater(
+          backupService.restoreBackup(backupPath: zipPath),
+          damaged,
+        );
+
+        final worlds = await db.select(db.worlds).get();
+        expect(worlds.single.name, equals('备份测试世界'));
+        final live = await ImageStorageService.instance.resolveImageFile(
+          relPath,
+        );
+        expect(await live!.readAsBytes(), equals(image));
+      },
+    );
+
+    test('DEP-S4: a truncated bundle is reported as damaged', () async {
+      final zipPath = p.join(tempDir.path, 'truncated.zip');
+      await backupService.exportFullProjectBundle(zipPath);
+      final bytes = await File(zipPath).readAsBytes();
+      await File(zipPath).writeAsBytes(bytes.sublist(0, bytes.length ~/ 2));
+
+      await expectLater(
+        backupService.inspectBackup(zipPath),
+        throwsA(predicate((e) => e.toString().contains('已损坏或不完整'))),
+      );
+    });
 
     test(
       'C3: end-to-end restoreBackup replaces DB & media cleanly and rolls back BOTH on commit failure',

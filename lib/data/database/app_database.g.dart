@@ -11779,7 +11779,7 @@ final class $$WorldsTableReferences
   static MultiTypedResultKey<$CharactersTable, List<Character>>
   _charactersRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.characters,
-    aliasName: $_aliasNameGenerator(db.worlds.id, db.characters.worldId),
+    aliasName: 'worlds__id__characters__world_id',
   );
 
   $$CharactersTableProcessedTableManager get charactersRefs {
@@ -11797,7 +11797,7 @@ final class $$WorldsTableReferences
   static MultiTypedResultKey<$TemplatesTable, List<Template>>
   _templatesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.templates,
-    aliasName: $_aliasNameGenerator(db.worlds.id, db.templates.worldId),
+    aliasName: 'worlds__id__templates__world_id',
   );
 
   $$TemplatesTableProcessedTableManager get templatesRefs {
@@ -11816,7 +11816,7 @@ final class $$WorldsTableReferences
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
     db.groups,
-    aliasName: $_aliasNameGenerator(db.worlds.id, db.groups.worldId),
+    aliasName: 'worlds__id__groups__world_id',
   );
 
   $$GroupsTableProcessedTableManager get groupsRefs {
@@ -11834,7 +11834,7 @@ final class $$WorldsTableReferences
   static MultiTypedResultKey<$TimelineEventsTable, List<TimelineEvent>>
   _timelineEventsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.timelineEvents,
-    aliasName: $_aliasNameGenerator(db.worlds.id, db.timelineEvents.worldId),
+    aliasName: 'worlds__id__timeline_events__world_id',
   );
 
   $$TimelineEventsTableProcessedTableManager get timelineEventsRefs {
@@ -11852,7 +11852,7 @@ final class $$WorldsTableReferences
   static MultiTypedResultKey<$LoreEntitiesTable, List<LoreEntity>>
   _loreEntitiesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.loreEntities,
-    aliasName: $_aliasNameGenerator(db.worlds.id, db.loreEntities.worldId),
+    aliasName: 'worlds__id__lore_entities__world_id',
   );
 
   $$LoreEntitiesTableProcessedTableManager get loreEntitiesRefs {
@@ -11870,7 +11870,7 @@ final class $$WorldsTableReferences
   static MultiTypedResultKey<$LoreRelationsTable, List<LoreRelation>>
   _loreRelationsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.loreRelations,
-    aliasName: $_aliasNameGenerator(db.worlds.id, db.loreRelations.worldId),
+    aliasName: 'worlds__id__lore_relations__world_id',
   );
 
   $$LoreRelationsTableProcessedTableManager get loreRelationsRefs {
@@ -11892,10 +11892,7 @@ final class $$WorldsTableReferences
   _loreEntityRelationsRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.loreEntityRelations,
-        aliasName: $_aliasNameGenerator(
-          db.worlds.id,
-          db.loreEntityRelations.worldId,
-        ),
+        aliasName: 'worlds__id__lore_entity_relations__world_id',
       );
 
   $$LoreEntityRelationsTableProcessedTableManager get loreEntityRelationsRefs {
@@ -11915,7 +11912,7 @@ final class $$WorldsTableReferences
   static MultiTypedResultKey<$EntityRevisionsTable, List<EntityRevision>>
   _entityRevisionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.entityRevisions,
-    aliasName: $_aliasNameGenerator(db.worlds.id, db.entityRevisions.worldId),
+    aliasName: 'worlds__id__entity_revisions__world_id',
   );
 
   $$EntityRevisionsTableProcessedTableManager get entityRevisionsRefs {
@@ -11935,7 +11932,7 @@ final class $$WorldsTableReferences
   static MultiTypedResultKey<$GraphCanvasesTable, List<GraphCanvas>>
   _graphCanvasesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.graphCanvases,
-    aliasName: $_aliasNameGenerator(db.worlds.id, db.graphCanvases.worldId),
+    aliasName: 'worlds__id__graph_canvases__world_id',
   );
 
   $$GraphCanvasesTableProcessedTableManager get graphCanvasesRefs {
@@ -11953,7 +11950,7 @@ final class $$WorldsTableReferences
   static MultiTypedResultKey<$StoryWorksTable, List<StoryWork>>
   _storyWorksRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.storyWorks,
-    aliasName: $_aliasNameGenerator(db.worlds.id, db.storyWorks.worldId),
+    aliasName: 'worlds__id__story_works__world_id',
   );
 
   $$StoryWorksTableProcessedTableManager get storyWorksRefs {
@@ -12651,8 +12648,10 @@ class $$WorldsTableTableManager
               ),
           withReferenceMapper: (p0) => p0
               .map(
-                (e) =>
-                    (e.readTable(table), $$WorldsTableReferences(db, table, e)),
+                (e) => (
+                  e.readTable<$WorldsTable, World>(table),
+                  $$WorldsTableReferences(db, table, e),
+                ),
               )
               .toList(),
           prefetchHooksCallback:
@@ -12686,10 +12685,11 @@ class $$WorldsTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (charactersRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           World,
                           $WorldsTable,
-                          Character
+                          Character,
+                          $CharactersTable
                         >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
@@ -12700,17 +12700,16 @@ class $$WorldsTableTableManager
                                 table,
                                 p0,
                               ).charactersRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                       if (templatesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           World,
                           $WorldsTable,
-                          Template
+                          Template,
+                          $TemplatesTable
                         >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
@@ -12721,30 +12720,32 @@ class $$WorldsTableTableManager
                                 table,
                                 p0,
                               ).templatesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                       if (groupsRefs)
-                        await $_getPrefetchedData<World, $WorldsTable, Group>(
+                        await $_getPrefetchedDataByColumns<
+                          World,
+                          $WorldsTable,
+                          Group,
+                          $GroupsTable
+                        >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
                               ._groupsRefsTable(db),
                           managerFromTypedResult: (p0) =>
                               $$WorldsTableReferences(db, table, p0).groupsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                       if (timelineEventsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           World,
                           $WorldsTable,
-                          TimelineEvent
+                          TimelineEvent,
+                          $TimelineEventsTable
                         >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
@@ -12755,17 +12756,16 @@ class $$WorldsTableTableManager
                                 table,
                                 p0,
                               ).timelineEventsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                       if (loreEntitiesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           World,
                           $WorldsTable,
-                          LoreEntity
+                          LoreEntity,
+                          $LoreEntitiesTable
                         >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
@@ -12776,17 +12776,16 @@ class $$WorldsTableTableManager
                                 table,
                                 p0,
                               ).loreEntitiesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                       if (loreRelationsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           World,
                           $WorldsTable,
-                          LoreRelation
+                          LoreRelation,
+                          $LoreRelationsTable
                         >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
@@ -12797,17 +12796,16 @@ class $$WorldsTableTableManager
                                 table,
                                 p0,
                               ).loreRelationsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                       if (loreEntityRelationsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           World,
                           $WorldsTable,
-                          LoreEntityRelation
+                          LoreEntityRelation,
+                          $LoreEntityRelationsTable
                         >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
@@ -12818,17 +12816,16 @@ class $$WorldsTableTableManager
                                 table,
                                 p0,
                               ).loreEntityRelationsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                       if (entityRevisionsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           World,
                           $WorldsTable,
-                          EntityRevision
+                          EntityRevision,
+                          $EntityRevisionsTable
                         >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
@@ -12839,17 +12836,16 @@ class $$WorldsTableTableManager
                                 table,
                                 p0,
                               ).entityRevisionsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                       if (graphCanvasesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           World,
                           $WorldsTable,
-                          GraphCanvas
+                          GraphCanvas,
+                          $GraphCanvasesTable
                         >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
@@ -12860,17 +12856,16 @@ class $$WorldsTableTableManager
                                 table,
                                 p0,
                               ).graphCanvasesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                       if (storyWorksRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           World,
                           $WorldsTable,
-                          StoryWork
+                          StoryWork,
+                          $StoryWorksTable
                         >(
                           currentTable: table,
                           referencedTable: $$WorldsTableReferences
@@ -12881,10 +12876,8 @@ class $$WorldsTableTableManager
                                 table,
                                 p0,
                               ).storyWorksRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.worldId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'world_id',
                           typedResults: items,
                         ),
                     ];
@@ -12953,9 +12946,8 @@ final class $$CharactersTableReferences
     extends BaseReferences<_$AppDatabase, $CharactersTable, Character> {
   $$CharactersTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.characters.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('characters__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager get worldId {
     final $_column = $_itemColumn<int>('world_id')!;
@@ -12974,10 +12966,7 @@ final class $$CharactersTableReferences
   static MultiTypedResultKey<$CharacterFieldsTable, List<CharacterField>>
   _characterFieldsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.characterFields,
-    aliasName: $_aliasNameGenerator(
-      db.characters.id,
-      db.characterFields.characterId,
-    ),
+    aliasName: 'characters__id__character_fields__character_id',
   );
 
   $$CharacterFieldsTableProcessedTableManager get characterFieldsRefs {
@@ -12997,10 +12986,7 @@ final class $$CharactersTableReferences
   static MultiTypedResultKey<$CharacterStatsTable, List<CharacterStat>>
   _characterStatsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.characterStats,
-    aliasName: $_aliasNameGenerator(
-      db.characters.id,
-      db.characterStats.characterId,
-    ),
+    aliasName: 'characters__id__character_stats__character_id',
   );
 
   $$CharacterStatsTableProcessedTableManager get characterStatsRefs {
@@ -13019,10 +13005,7 @@ final class $$CharactersTableReferences
   _characterGalleriesRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.characterGalleries,
-        aliasName: $_aliasNameGenerator(
-          db.characters.id,
-          db.characterGalleries.characterId,
-        ),
+        aliasName: 'characters__id__character_galleries__character_id',
       );
 
   $$CharacterGalleriesTableProcessedTableManager get characterGalleriesRefs {
@@ -13042,10 +13025,7 @@ final class $$CharactersTableReferences
   static MultiTypedResultKey<$CharacterTagsTable, List<CharacterTag>>
   _characterTagsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.characterTags,
-    aliasName: $_aliasNameGenerator(
-      db.characters.id,
-      db.characterTags.characterId,
-    ),
+    aliasName: 'characters__id__character_tags__character_id',
   );
 
   $$CharacterTagsTableProcessedTableManager get characterTagsRefs {
@@ -13063,10 +13043,7 @@ final class $$CharactersTableReferences
   static MultiTypedResultKey<$CharacterGroupsTable, List<CharacterGroup>>
   _characterGroupsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.characterGroups,
-    aliasName: $_aliasNameGenerator(
-      db.characters.id,
-      db.characterGroups.characterId,
-    ),
+    aliasName: 'characters__id__character_groups__character_id',
   );
 
   $$CharacterGroupsTableProcessedTableManager get characterGroupsRefs {
@@ -13086,10 +13063,7 @@ final class $$CharactersTableReferences
   static MultiTypedResultKey<$TimelineEventsTable, List<TimelineEvent>>
   _timelineEventsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.timelineEvents,
-    aliasName: $_aliasNameGenerator(
-      db.characters.id,
-      db.timelineEvents.characterId,
-    ),
+    aliasName: 'characters__id__timeline_events__character_id',
   );
 
   $$TimelineEventsTableProcessedTableManager get timelineEventsRefs {
@@ -13107,10 +13081,7 @@ final class $$CharactersTableReferences
   static MultiTypedResultKey<$LoreRelationsTable, List<LoreRelation>>
   _loreRelationsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.loreRelations,
-    aliasName: $_aliasNameGenerator(
-      db.characters.id,
-      db.loreRelations.characterId,
-    ),
+    aliasName: 'characters__id__lore_relations__character_id',
   );
 
   $$LoreRelationsTableProcessedTableManager get loreRelationsRefs {
@@ -13128,10 +13099,7 @@ final class $$CharactersTableReferences
   static MultiTypedResultKey<$StoryScenesTable, List<StoryScene>>
   _storyScenesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.storyScenes,
-    aliasName: $_aliasNameGenerator(
-      db.characters.id,
-      db.storyScenes.povCharacterId,
-    ),
+    aliasName: 'characters__id__story_scenes__pov_character_id',
   );
 
   $$StoryScenesTableProcessedTableManager get storyScenesRefs {
@@ -13874,7 +13842,7 @@ class $$CharactersTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$CharactersTable, Character>(table),
                   $$CharactersTableReferences(db, table, e),
                 ),
               )
@@ -13939,10 +13907,11 @@ class $$CharactersTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (characterFieldsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Character,
                           $CharactersTable,
-                          CharacterField
+                          CharacterField,
+                          $CharacterFieldsTable
                         >(
                           currentTable: table,
                           referencedTable: $$CharactersTableReferences
@@ -13953,17 +13922,16 @@ class $$CharactersTableTableManager
                                 table,
                                 p0,
                               ).characterFieldsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.characterId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'character_id',
                           typedResults: items,
                         ),
                       if (characterStatsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Character,
                           $CharactersTable,
-                          CharacterStat
+                          CharacterStat,
+                          $CharacterStatsTable
                         >(
                           currentTable: table,
                           referencedTable: $$CharactersTableReferences
@@ -13974,17 +13942,16 @@ class $$CharactersTableTableManager
                                 table,
                                 p0,
                               ).characterStatsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.characterId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'character_id',
                           typedResults: items,
                         ),
                       if (characterGalleriesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Character,
                           $CharactersTable,
-                          CharacterGallery
+                          CharacterGallery,
+                          $CharacterGalleriesTable
                         >(
                           currentTable: table,
                           referencedTable: $$CharactersTableReferences
@@ -13995,17 +13962,16 @@ class $$CharactersTableTableManager
                                 table,
                                 p0,
                               ).characterGalleriesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.characterId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'character_id',
                           typedResults: items,
                         ),
                       if (characterTagsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Character,
                           $CharactersTable,
-                          CharacterTag
+                          CharacterTag,
+                          $CharacterTagsTable
                         >(
                           currentTable: table,
                           referencedTable: $$CharactersTableReferences
@@ -14016,17 +13982,16 @@ class $$CharactersTableTableManager
                                 table,
                                 p0,
                               ).characterTagsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.characterId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'character_id',
                           typedResults: items,
                         ),
                       if (characterGroupsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Character,
                           $CharactersTable,
-                          CharacterGroup
+                          CharacterGroup,
+                          $CharacterGroupsTable
                         >(
                           currentTable: table,
                           referencedTable: $$CharactersTableReferences
@@ -14037,17 +14002,16 @@ class $$CharactersTableTableManager
                                 table,
                                 p0,
                               ).characterGroupsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.characterId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'character_id',
                           typedResults: items,
                         ),
                       if (timelineEventsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Character,
                           $CharactersTable,
-                          TimelineEvent
+                          TimelineEvent,
+                          $TimelineEventsTable
                         >(
                           currentTable: table,
                           referencedTable: $$CharactersTableReferences
@@ -14058,17 +14022,16 @@ class $$CharactersTableTableManager
                                 table,
                                 p0,
                               ).timelineEventsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.characterId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'character_id',
                           typedResults: items,
                         ),
                       if (loreRelationsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Character,
                           $CharactersTable,
-                          LoreRelation
+                          LoreRelation,
+                          $LoreRelationsTable
                         >(
                           currentTable: table,
                           referencedTable: $$CharactersTableReferences
@@ -14079,17 +14042,16 @@ class $$CharactersTableTableManager
                                 table,
                                 p0,
                               ).loreRelationsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.characterId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'character_id',
                           typedResults: items,
                         ),
                       if (storyScenesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Character,
                           $CharactersTable,
-                          StoryScene
+                          StoryScene,
+                          $StoryScenesTable
                         >(
                           currentTable: table,
                           referencedTable: $$CharactersTableReferences
@@ -14100,10 +14062,8 @@ class $$CharactersTableTableManager
                                 table,
                                 p0,
                               ).storyScenesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.povCharacterId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'pov_character_id',
                           typedResults: items,
                         ),
                     ];
@@ -14164,10 +14124,8 @@ final class $$CharacterFieldsTableReferences
     super.$_typedResult,
   );
 
-  static $CharactersTable _characterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(db.characterFields.characterId, db.characters.id),
-      );
+  static $CharactersTable _characterIdTable(_$AppDatabase db) => db.characters
+      .createAlias('character_fields__character_id__characters__id');
 
   $$CharactersTableProcessedTableManager get characterId {
     final $_column = $_itemColumn<int>('character_id')!;
@@ -14394,7 +14352,7 @@ class $$CharacterFieldsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$CharacterFieldsTable, CharacterField>(table),
                   $$CharacterFieldsTableReferences(db, table, e),
                 ),
               )
@@ -14487,10 +14445,8 @@ final class $$CharacterStatsTableReferences
     super.$_typedResult,
   );
 
-  static $CharactersTable _characterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(db.characterStats.characterId, db.characters.id),
-      );
+  static $CharactersTable _characterIdTable(_$AppDatabase db) => db.characters
+      .createAlias('character_stats__character_id__characters__id');
 
   $$CharactersTableProcessedTableManager get characterId {
     final $_column = $_itemColumn<int>('character_id')!;
@@ -14734,7 +14690,7 @@ class $$CharacterStatsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$CharacterStatsTable, CharacterStat>(table),
                   $$CharacterStatsTableReferences(db, table, e),
                 ),
               )
@@ -14833,13 +14789,8 @@ final class $$CharacterGalleriesTableReferences
     super.$_typedResult,
   );
 
-  static $CharactersTable _characterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(
-          db.characterGalleries.characterId,
-          db.characters.id,
-        ),
-      );
+  static $CharactersTable _characterIdTable(_$AppDatabase db) => db.characters
+      .createAlias('character_galleries__character_id__characters__id');
 
   $$CharactersTableProcessedTableManager get characterId {
     final $_column = $_itemColumn<int>('character_id')!;
@@ -15103,7 +15054,9 @@ class $$CharacterGalleriesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$CharacterGalleriesTable, CharacterGallery>(
+                    table,
+                  ),
                   $$CharacterGalleriesTableReferences(db, table, e),
                 ),
               )
@@ -15195,9 +15148,7 @@ final class $$RelationsTableReferences
   $$RelationsTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
   static $CharactersTable _fromCharacterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(db.relations.fromCharacterId, db.characters.id),
-      );
+      db.characters.createAlias('relations__from_character_id__characters__id');
 
   $$CharactersTableProcessedTableManager get fromCharacterId {
     final $_column = $_itemColumn<int>('from_character_id')!;
@@ -15214,9 +15165,7 @@ final class $$RelationsTableReferences
   }
 
   static $CharactersTable _toCharacterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(db.relations.toCharacterId, db.characters.id),
-      );
+      db.characters.createAlias('relations__to_character_id__characters__id');
 
   $$CharactersTableProcessedTableManager get toCharacterId {
     final $_column = $_itemColumn<int>('to_character_id')!;
@@ -15537,7 +15486,7 @@ class $$RelationsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$RelationsTable, Relation>(table),
                   $$RelationsTableReferences(db, table, e),
                 ),
               )
@@ -15632,9 +15581,8 @@ final class $$TemplatesTableReferences
     extends BaseReferences<_$AppDatabase, $TemplatesTable, Template> {
   $$TemplatesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.templates.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('templates__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager? get worldId {
     final $_column = $_itemColumn<int>('world_id');
@@ -15653,10 +15601,7 @@ final class $$TemplatesTableReferences
   static MultiTypedResultKey<$TemplateFieldsTable, List<TemplateField>>
   _templateFieldsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.templateFields,
-    aliasName: $_aliasNameGenerator(
-      db.templates.id,
-      db.templateFields.templateId,
-    ),
+    aliasName: 'templates__id__template_fields__template_id',
   );
 
   $$TemplateFieldsTableProcessedTableManager get templateFieldsRefs {
@@ -15892,7 +15837,7 @@ class $$TemplatesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$TemplatesTable, Template>(table),
                   $$TemplatesTableReferences(db, table, e),
                 ),
               )
@@ -15939,10 +15884,11 @@ class $$TemplatesTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (templateFieldsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Template,
                           $TemplatesTable,
-                          TemplateField
+                          TemplateField,
+                          $TemplateFieldsTable
                         >(
                           currentTable: table,
                           referencedTable: $$TemplatesTableReferences
@@ -15953,10 +15899,8 @@ class $$TemplatesTableTableManager
                                 table,
                                 p0,
                               ).templateFieldsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.templateId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'template_id',
                           typedResults: items,
                         ),
                     ];
@@ -16009,9 +15953,7 @@ final class $$TemplateFieldsTableReferences
   );
 
   static $TemplatesTable _templateIdTable(_$AppDatabase db) =>
-      db.templates.createAlias(
-        $_aliasNameGenerator(db.templateFields.templateId, db.templates.id),
-      );
+      db.templates.createAlias('template_fields__template_id__templates__id');
 
   $$TemplatesTableProcessedTableManager get templateId {
     final $_column = $_itemColumn<int>('template_id')!;
@@ -16257,7 +16199,7 @@ class $$TemplateFieldsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$TemplateFieldsTable, TemplateField>(table),
                   $$TemplateFieldsTableReferences(db, table, e),
                 ),
               )
@@ -16342,7 +16284,7 @@ final class $$TagsTableReferences
   static MultiTypedResultKey<$CharacterTagsTable, List<CharacterTag>>
   _characterTagsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.characterTags,
-    aliasName: $_aliasNameGenerator(db.tags.id, db.characterTags.tagId),
+    aliasName: 'tags__id__character_tags__tag_id',
   );
 
   $$CharacterTagsTableProcessedTableManager get characterTagsRefs {
@@ -16515,8 +16457,10 @@ class $$TagsTableTableManager
               }) => TagsCompanion.insert(id: id, name: name, color: color),
           withReferenceMapper: (p0) => p0
               .map(
-                (e) =>
-                    (e.readTable(table), $$TagsTableReferences(db, table, e)),
+                (e) => (
+                  e.readTable<$TagsTable, Tag>(table),
+                  $$TagsTableReferences(db, table, e),
+                ),
               )
               .toList(),
           prefetchHooksCallback: ({characterTagsRefs = false}) {
@@ -16529,7 +16473,12 @@ class $$TagsTableTableManager
               getPrefetchedDataCallback: (items) async {
                 return [
                   if (characterTagsRefs)
-                    await $_getPrefetchedData<Tag, $TagsTable, CharacterTag>(
+                    await $_getPrefetchedDataByColumns<
+                      Tag,
+                      $TagsTable,
+                      CharacterTag,
+                      $CharacterTagsTable
+                    >(
                       currentTable: table,
                       referencedTable: $$TagsTableReferences
                           ._characterTagsRefsTable(db),
@@ -16538,8 +16487,8 @@ class $$TagsTableTableManager
                         table,
                         p0,
                       ).characterTagsRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.tagId == item.id),
+                      currentColumn: 'id',
+                      referencedColumn: 'tag_id',
                       typedResults: items,
                     ),
                 ];
@@ -16586,9 +16535,7 @@ final class $$CharacterTagsTableReferences
   );
 
   static $CharactersTable _characterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(db.characterTags.characterId, db.characters.id),
-      );
+      db.characters.createAlias('character_tags__character_id__characters__id');
 
   $$CharactersTableProcessedTableManager get characterId {
     final $_column = $_itemColumn<int>('character_id')!;
@@ -16604,9 +16551,8 @@ final class $$CharacterTagsTableReferences
     );
   }
 
-  static $TagsTable _tagIdTable(_$AppDatabase db) => db.tags.createAlias(
-    $_aliasNameGenerator(db.characterTags.tagId, db.tags.id),
-  );
+  static $TagsTable _tagIdTable(_$AppDatabase db) =>
+      db.tags.createAlias('character_tags__tag_id__tags__id');
 
   $$TagsTableProcessedTableManager get tagId {
     final $_column = $_itemColumn<int>('tag_id')!;
@@ -16840,7 +16786,7 @@ class $$CharacterTagsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$CharacterTagsTable, CharacterTag>(table),
                   $$CharacterTagsTableReferences(db, table, e),
                 ),
               )
@@ -17083,7 +17029,16 @@ class $$TrashTableTableManager
                 deletedAt: deletedAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$TrashTable, TrashData>(table),
+                  BaseReferences<_$AppDatabase, $TrashTable, TrashData>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -17252,7 +17207,16 @@ class $$BackupsTableTableManager
                 filePath: filePath,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$BackupsTable, Backup>(table),
+                  BaseReferences<_$AppDatabase, $BackupsTable, Backup>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -17464,7 +17428,16 @@ class $$GraphLayoutsTableTableManager
                 canvasId: canvasId,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$GraphLayoutsTable, GraphLayout>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $GraphLayoutsTable,
+                    GraphLayout
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -17636,7 +17609,16 @@ class $$SettingsTableTableManager
                 updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$SettingsTable, Setting>(table),
+                  BaseReferences<_$AppDatabase, $SettingsTable, Setting>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -17814,7 +17796,16 @@ class $$BasicInfoFieldsTableTableManager
                 isVisible: isVisible,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$BasicInfoFieldsTable, BasicInfoField>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $BasicInfoFieldsTable,
+                    BasicInfoField
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -17859,9 +17850,8 @@ final class $$GroupsTableReferences
     extends BaseReferences<_$AppDatabase, $GroupsTable, Group> {
   $$GroupsTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.groups.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('groups__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager get worldId {
     final $_column = $_itemColumn<int>('world_id')!;
@@ -17880,7 +17870,7 @@ final class $$GroupsTableReferences
   static MultiTypedResultKey<$CharacterGroupsTable, List<CharacterGroup>>
   _characterGroupsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.characterGroups,
-    aliasName: $_aliasNameGenerator(db.groups.id, db.characterGroups.groupId),
+    aliasName: 'groups__id__character_groups__group_id',
   );
 
   $$CharacterGroupsTableProcessedTableManager get characterGroupsRefs {
@@ -18155,8 +18145,10 @@ class $$GroupsTableTableManager
               ),
           withReferenceMapper: (p0) => p0
               .map(
-                (e) =>
-                    (e.readTable(table), $$GroupsTableReferences(db, table, e)),
+                (e) => (
+                  e.readTable<$GroupsTable, Group>(table),
+                  $$GroupsTableReferences(db, table, e),
+                ),
               )
               .toList(),
           prefetchHooksCallback:
@@ -18201,10 +18193,11 @@ class $$GroupsTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (characterGroupsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           Group,
                           $GroupsTable,
-                          CharacterGroup
+                          CharacterGroup,
+                          $CharacterGroupsTable
                         >(
                           currentTable: table,
                           referencedTable: $$GroupsTableReferences
@@ -18215,10 +18208,8 @@ class $$GroupsTableTableManager
                                 table,
                                 p0,
                               ).characterGroupsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.groupId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'group_id',
                           typedResults: items,
                         ),
                     ];
@@ -18265,10 +18256,8 @@ final class $$CharacterGroupsTableReferences
     super.$_typedResult,
   );
 
-  static $CharactersTable _characterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(db.characterGroups.characterId, db.characters.id),
-      );
+  static $CharactersTable _characterIdTable(_$AppDatabase db) => db.characters
+      .createAlias('character_groups__character_id__characters__id');
 
   $$CharactersTableProcessedTableManager get characterId {
     final $_column = $_itemColumn<int>('character_id')!;
@@ -18284,9 +18273,8 @@ final class $$CharacterGroupsTableReferences
     );
   }
 
-  static $GroupsTable _groupIdTable(_$AppDatabase db) => db.groups.createAlias(
-    $_aliasNameGenerator(db.characterGroups.groupId, db.groups.id),
-  );
+  static $GroupsTable _groupIdTable(_$AppDatabase db) =>
+      db.groups.createAlias('character_groups__group_id__groups__id');
 
   $$GroupsTableProcessedTableManager get groupId {
     final $_column = $_itemColumn<int>('group_id')!;
@@ -18535,7 +18523,7 @@ class $$CharacterGroupsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$CharacterGroupsTable, CharacterGroup>(table),
                   $$CharacterGroupsTableReferences(db, table, e),
                 ),
               )
@@ -18651,9 +18639,8 @@ final class $$TimelineEventsTableReferences
     super.$_typedResult,
   );
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.timelineEvents.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('timeline_events__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager get worldId {
     final $_column = $_itemColumn<int>('world_id')!;
@@ -18669,10 +18656,8 @@ final class $$TimelineEventsTableReferences
     );
   }
 
-  static $CharactersTable _characterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(db.timelineEvents.characterId, db.characters.id),
-      );
+  static $CharactersTable _characterIdTable(_$AppDatabase db) => db.characters
+      .createAlias('timeline_events__character_id__characters__id');
 
   $$CharactersTableProcessedTableManager? get characterId {
     final $_column = $_itemColumn<int>('character_id');
@@ -19044,7 +19029,7 @@ class $$TimelineEventsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$TimelineEventsTable, TimelineEvent>(table),
                   $$TimelineEventsTableReferences(db, table, e),
                 ),
               )
@@ -19158,9 +19143,8 @@ final class $$LoreEntitiesTableReferences
     extends BaseReferences<_$AppDatabase, $LoreEntitiesTable, LoreEntity> {
   $$LoreEntitiesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.loreEntities.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('lore_entities__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager get worldId {
     final $_column = $_itemColumn<int>('world_id')!;
@@ -19176,10 +19160,8 @@ final class $$LoreEntitiesTableReferences
     );
   }
 
-  static $LoreEntitiesTable _parentIdTable(_$AppDatabase db) =>
-      db.loreEntities.createAlias(
-        $_aliasNameGenerator(db.loreEntities.parentId, db.loreEntities.id),
-      );
+  static $LoreEntitiesTable _parentIdTable(_$AppDatabase db) => db.loreEntities
+      .createAlias('lore_entities__parent_id__lore_entities__id');
 
   $$LoreEntitiesTableProcessedTableManager? get parentId {
     final $_column = $_itemColumn<int>('parent_id');
@@ -19198,10 +19180,7 @@ final class $$LoreEntitiesTableReferences
   static MultiTypedResultKey<$LoreRelationsTable, List<LoreRelation>>
   _loreRelationsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.loreRelations,
-    aliasName: $_aliasNameGenerator(
-      db.loreEntities.id,
-      db.loreRelations.loreId,
-    ),
+    aliasName: 'lore_entities__id__lore_relations__lore_id',
   );
 
   $$LoreRelationsTableProcessedTableManager get loreRelationsRefs {
@@ -19219,10 +19198,7 @@ final class $$LoreEntitiesTableReferences
   static MultiTypedResultKey<$StoryScenesTable, List<StoryScene>>
   _storyScenesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.storyScenes,
-    aliasName: $_aliasNameGenerator(
-      db.loreEntities.id,
-      db.storyScenes.locationId,
-    ),
+    aliasName: 'lore_entities__id__story_scenes__location_id',
   );
 
   $$StoryScenesTableProcessedTableManager get storyScenesRefs {
@@ -19732,7 +19708,7 @@ class $$LoreEntitiesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$LoreEntitiesTable, LoreEntity>(table),
                   $$LoreEntitiesTableReferences(db, table, e),
                 ),
               )
@@ -19802,10 +19778,11 @@ class $$LoreEntitiesTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (loreRelationsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           LoreEntity,
                           $LoreEntitiesTable,
-                          LoreRelation
+                          LoreRelation,
+                          $LoreRelationsTable
                         >(
                           currentTable: table,
                           referencedTable: $$LoreEntitiesTableReferences
@@ -19816,17 +19793,16 @@ class $$LoreEntitiesTableTableManager
                                 table,
                                 p0,
                               ).loreRelationsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.loreId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'lore_id',
                           typedResults: items,
                         ),
                       if (storyScenesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           LoreEntity,
                           $LoreEntitiesTable,
-                          StoryScene
+                          StoryScene,
+                          $StoryScenesTable
                         >(
                           currentTable: table,
                           referencedTable: $$LoreEntitiesTableReferences
@@ -19837,10 +19813,8 @@ class $$LoreEntitiesTableTableManager
                                 table,
                                 p0,
                               ).storyScenesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.locationId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'location_id',
                           typedResults: items,
                         ),
                     ];
@@ -19897,9 +19871,8 @@ final class $$LoreRelationsTableReferences
     super.$_typedResult,
   );
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.loreRelations.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('lore_relations__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager get worldId {
     final $_column = $_itemColumn<int>('world_id')!;
@@ -19916,9 +19889,7 @@ final class $$LoreRelationsTableReferences
   }
 
   static $LoreEntitiesTable _loreIdTable(_$AppDatabase db) =>
-      db.loreEntities.createAlias(
-        $_aliasNameGenerator(db.loreRelations.loreId, db.loreEntities.id),
-      );
+      db.loreEntities.createAlias('lore_relations__lore_id__lore_entities__id');
 
   $$LoreEntitiesTableProcessedTableManager get loreId {
     final $_column = $_itemColumn<int>('lore_id')!;
@@ -19935,9 +19906,7 @@ final class $$LoreRelationsTableReferences
   }
 
   static $CharactersTable _characterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(db.loreRelations.characterId, db.characters.id),
-      );
+      db.characters.createAlias('lore_relations__character_id__characters__id');
 
   $$CharactersTableProcessedTableManager get characterId {
     final $_column = $_itemColumn<int>('character_id')!;
@@ -20291,7 +20260,7 @@ class $$LoreRelationsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$LoreRelationsTable, LoreRelation>(table),
                   $$LoreRelationsTableReferences(db, table, e),
                 ),
               )
@@ -20424,9 +20393,8 @@ final class $$LoreEntityRelationsTableReferences
     super.$_typedResult,
   );
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.loreEntityRelations.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('lore_entity_relations__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager get worldId {
     final $_column = $_itemColumn<int>('world_id')!;
@@ -20442,13 +20410,9 @@ final class $$LoreEntityRelationsTableReferences
     );
   }
 
-  static $LoreEntitiesTable _fromLoreIdTable(_$AppDatabase db) =>
-      db.loreEntities.createAlias(
-        $_aliasNameGenerator(
-          db.loreEntityRelations.fromLoreId,
-          db.loreEntities.id,
-        ),
-      );
+  static $LoreEntitiesTable _fromLoreIdTable(_$AppDatabase db) => db
+      .loreEntities
+      .createAlias('lore_entity_relations__from_lore_id__lore_entities__id');
 
   $$LoreEntitiesTableProcessedTableManager get fromLoreId {
     final $_column = $_itemColumn<int>('from_lore_id')!;
@@ -20464,13 +20428,8 @@ final class $$LoreEntityRelationsTableReferences
     );
   }
 
-  static $LoreEntitiesTable _toLoreIdTable(_$AppDatabase db) =>
-      db.loreEntities.createAlias(
-        $_aliasNameGenerator(
-          db.loreEntityRelations.toLoreId,
-          db.loreEntities.id,
-        ),
-      );
+  static $LoreEntitiesTable _toLoreIdTable(_$AppDatabase db) => db.loreEntities
+      .createAlias('lore_entity_relations__to_lore_id__lore_entities__id');
 
   $$LoreEntitiesTableProcessedTableManager get toLoreId {
     final $_column = $_itemColumn<int>('to_lore_id')!;
@@ -20870,7 +20829,9 @@ class $$LoreEntityRelationsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$LoreEntityRelationsTable, LoreEntityRelation>(
+                    table,
+                  ),
                   $$LoreEntityRelationsTableReferences(db, table, e),
                 ),
               )
@@ -20999,9 +20960,8 @@ final class $$EntityRevisionsTableReferences
     super.$_typedResult,
   );
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.entityRevisions.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('entity_revisions__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager get worldId {
     final $_column = $_itemColumn<int>('world_id')!;
@@ -21281,7 +21241,7 @@ class $$EntityRevisionsTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$EntityRevisionsTable, EntityRevision>(table),
                   $$EntityRevisionsTableReferences(db, table, e),
                 ),
               )
@@ -21386,9 +21346,8 @@ final class $$GraphCanvasesTableReferences
     super.$_typedResult,
   );
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.graphCanvases.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('graph_canvases__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager get worldId {
     final $_column = $_itemColumn<int>('world_id')!;
@@ -21738,7 +21697,7 @@ class $$GraphCanvasesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$GraphCanvasesTable, GraphCanvas>(table),
                   $$GraphCanvasesTableReferences(db, table, e),
                 ),
               )
@@ -21833,9 +21792,8 @@ final class $$StoryWorksTableReferences
     extends BaseReferences<_$AppDatabase, $StoryWorksTable, StoryWork> {
   $$StoryWorksTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $WorldsTable _worldIdTable(_$AppDatabase db) => db.worlds.createAlias(
-    $_aliasNameGenerator(db.storyWorks.worldId, db.worlds.id),
-  );
+  static $WorldsTable _worldIdTable(_$AppDatabase db) =>
+      db.worlds.createAlias('story_works__world_id__worlds__id');
 
   $$WorldsTableProcessedTableManager get worldId {
     final $_column = $_itemColumn<int>('world_id')!;
@@ -21854,7 +21812,7 @@ final class $$StoryWorksTableReferences
   static MultiTypedResultKey<$StoryChaptersTable, List<StoryChapter>>
   _storyChaptersRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.storyChapters,
-    aliasName: $_aliasNameGenerator(db.storyWorks.id, db.storyChapters.workId),
+    aliasName: 'story_works__id__story_chapters__work_id',
   );
 
   $$StoryChaptersTableProcessedTableManager get storyChaptersRefs {
@@ -22215,7 +22173,7 @@ class $$StoryWorksTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$StoryWorksTable, StoryWork>(table),
                   $$StoryWorksTableReferences(db, table, e),
                 ),
               )
@@ -22263,10 +22221,11 @@ class $$StoryWorksTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (storyChaptersRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           StoryWork,
                           $StoryWorksTable,
-                          StoryChapter
+                          StoryChapter,
+                          $StoryChaptersTable
                         >(
                           currentTable: table,
                           referencedTable: $$StoryWorksTableReferences
@@ -22277,10 +22236,8 @@ class $$StoryWorksTableTableManager
                                 table,
                                 p0,
                               ).storyChaptersRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.workId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'work_id',
                           typedResults: items,
                         ),
                     ];
@@ -22341,9 +22298,7 @@ final class $$StoryChaptersTableReferences
   );
 
   static $StoryWorksTable _workIdTable(_$AppDatabase db) =>
-      db.storyWorks.createAlias(
-        $_aliasNameGenerator(db.storyChapters.workId, db.storyWorks.id),
-      );
+      db.storyWorks.createAlias('story_chapters__work_id__story_works__id');
 
   $$StoryWorksTableProcessedTableManager get workId {
     final $_column = $_itemColumn<int>('work_id')!;
@@ -22362,10 +22317,7 @@ final class $$StoryChaptersTableReferences
   static MultiTypedResultKey<$StoryScenesTable, List<StoryScene>>
   _storyScenesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.storyScenes,
-    aliasName: $_aliasNameGenerator(
-      db.storyChapters.id,
-      db.storyScenes.chapterId,
-    ),
+    aliasName: 'story_chapters__id__story_scenes__chapter_id',
   );
 
   $$StoryScenesTableProcessedTableManager get storyScenesRefs {
@@ -22724,7 +22676,7 @@ class $$StoryChaptersTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$StoryChaptersTable, StoryChapter>(table),
                   $$StoryChaptersTableReferences(db, table, e),
                 ),
               )
@@ -22768,10 +22720,11 @@ class $$StoryChaptersTableTableManager
               getPrefetchedDataCallback: (items) async {
                 return [
                   if (storyScenesRefs)
-                    await $_getPrefetchedData<
+                    await $_getPrefetchedDataByColumns<
                       StoryChapter,
                       $StoryChaptersTable,
-                      StoryScene
+                      StoryScene,
+                      $StoryScenesTable
                     >(
                       currentTable: table,
                       referencedTable: $$StoryChaptersTableReferences
@@ -22782,8 +22735,8 @@ class $$StoryChaptersTableTableManager
                             table,
                             p0,
                           ).storyScenesRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.chapterId == item.id),
+                      currentColumn: 'id',
+                      referencedColumn: 'chapter_id',
                       typedResults: items,
                     ),
                 ];
@@ -22847,10 +22800,9 @@ final class $$StoryScenesTableReferences
     extends BaseReferences<_$AppDatabase, $StoryScenesTable, StoryScene> {
   $$StoryScenesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $StoryChaptersTable _chapterIdTable(_$AppDatabase db) =>
-      db.storyChapters.createAlias(
-        $_aliasNameGenerator(db.storyScenes.chapterId, db.storyChapters.id),
-      );
+  static $StoryChaptersTable _chapterIdTable(_$AppDatabase db) => db
+      .storyChapters
+      .createAlias('story_scenes__chapter_id__story_chapters__id');
 
   $$StoryChaptersTableProcessedTableManager get chapterId {
     final $_column = $_itemColumn<int>('chapter_id')!;
@@ -22866,10 +22818,9 @@ final class $$StoryScenesTableReferences
     );
   }
 
-  static $CharactersTable _povCharacterIdTable(_$AppDatabase db) =>
-      db.characters.createAlias(
-        $_aliasNameGenerator(db.storyScenes.povCharacterId, db.characters.id),
-      );
+  static $CharactersTable _povCharacterIdTable(_$AppDatabase db) => db
+      .characters
+      .createAlias('story_scenes__pov_character_id__characters__id');
 
   $$CharactersTableProcessedTableManager? get povCharacterId {
     final $_column = $_itemColumn<int>('pov_character_id');
@@ -22885,10 +22836,9 @@ final class $$StoryScenesTableReferences
     );
   }
 
-  static $LoreEntitiesTable _locationIdTable(_$AppDatabase db) =>
-      db.loreEntities.createAlias(
-        $_aliasNameGenerator(db.storyScenes.locationId, db.loreEntities.id),
-      );
+  static $LoreEntitiesTable _locationIdTable(_$AppDatabase db) => db
+      .loreEntities
+      .createAlias('story_scenes__location_id__lore_entities__id');
 
   $$LoreEntitiesTableProcessedTableManager? get locationId {
     final $_column = $_itemColumn<int>('location_id');
@@ -23388,7 +23338,7 @@ class $$StoryScenesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable(table),
+                  e.readTable<$StoryScenesTable, StoryScene>(table),
                   $$StoryScenesTableReferences(db, table, e),
                 ),
               )

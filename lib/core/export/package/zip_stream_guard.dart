@@ -183,6 +183,9 @@ class SafeZipSession {
   /// Opens [filePath] via [InputFileStream], decodes its ZIP directory with
   /// entry count and symlink guards, runs [action], and guarantees closing the
   /// underlying file stream in `finally`.
+  ///
+  /// Every entry's size and CRC32 are verified as it is read; damaged archives
+  /// throw a [FormatException].
   Future<T> openAndRun<T>(
     String filePath,
     Future<T> Function(Archive archive) action,
@@ -192,6 +195,8 @@ class SafeZipSession {
       int seenEntries = 0;
       final archive = ZipDecoder().decodeStream(
         inputStream,
+        // Without this, damaged entries are silently returned truncated or altered.
+        verify: true,
         callback: (entry) {
           seenEntries++;
           if (seenEntries > maxFileCount) {
@@ -223,6 +228,8 @@ class SafeZipSession {
       }
 
       return await action(archive);
+    } on ArchiveException catch (e) {
+      throw FormatException('$archiveLabel已损坏或不完整，请换一份完整的文件重试（${e.message}）');
     } finally {
       await inputStream.close();
     }
