@@ -1,17 +1,12 @@
+import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/services/recent_items_service.dart';
+import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/shell/workspace_recent_section.dart';
-
-class _FakeRecentItemsNotifier extends RecentItemsNotifier {
-  _FakeRecentItemsNotifier(this._initial);
-
-  final List<RecentItem> _initial;
-
-  @override
-  List<RecentItem> build() => _initial;
-}
+import 'package:oc_manager/providers/database_provider.dart';
+import 'package:oc_manager/providers/trash_provider.dart';
 
 void main() {
   final now = DateTime(2026, 1, 1);
@@ -109,6 +104,71 @@ void main() {
     });
   });
 
+  group('visibleRecentItemsProvider', () {
+    late AppDatabase db;
+    late ProviderContainer container;
+    late World world;
+    late Character character;
+
+    List<String> visible() => container
+        .read(visibleRecentItemsProvider)
+        .map((e) => '${e.title}${e.isPinned ? '*' : ''}')
+        .toList();
+
+    Future<void> waitFor(List<String> expected) async {
+      for (var i = 0; i < 100 && visible().join() != expected.join(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(visible(), expected);
+    }
+
+    setUp(() async {
+      db = AppDatabase.forTesting(NativeDatabase.memory());
+      world = await db
+          .into(db.worlds)
+          .insertReturning(WorldsCompanion.insert(name: '星海'));
+      character = await db
+          .into(db.characters)
+          .insertReturning(
+            CharactersCompanion.insert(worldId: world.id, name: '艾琳'),
+          );
+      container = ProviderContainer(
+        overrides: [databaseProvider.overrideWithValue(db)],
+      );
+      container.listen(visibleRecentItemsProvider, (_, _) {});
+      await pumpEventQueue();
+
+      final notifier = container.read(recentItemsProvider.notifier);
+      await notifier.recordWorldById(world.id);
+      await notifier.recordCharacterById(world.id, character.id);
+      await notifier.togglePin('character:${character.id}');
+      await waitFor(['艾琳*', '星海']);
+    });
+
+    tearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    test('hides a deleted character and brings it back on restore', () async {
+      final trash = container.read(trashActionsProvider);
+      await trash.deleteCharacter(character);
+      await waitFor(['星海']);
+
+      await trash.restoreCharacter((await db.trashDao.getAllTrash()).single);
+      await waitFor(['艾琳*', '星海']);
+    });
+
+    test('hides a deleted world with its characters until restored', () async {
+      final trash = container.read(trashActionsProvider);
+      await trash.deleteWorld(world);
+      await waitFor([]);
+
+      await trash.restoreWorld((await db.trashDao.getAllTrash()).single);
+      await waitFor(['艾琳*', '星海']);
+    });
+  });
+
   group('WorkspaceRecentSection & RecentQuickSwitchButton Widget Tests', () {
     testWidgets('renders pinned and recent sections and handles tap & pin', (
       tester,
@@ -136,11 +196,7 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            recentItemsProvider.overrideWith(
-              () => _FakeRecentItemsNotifier(items),
-            ),
-          ],
+          overrides: [visibleRecentItemsProvider.overrideWithValue(items)],
           child: MaterialApp(
             home: Scaffold(
               appBar: AppBar(

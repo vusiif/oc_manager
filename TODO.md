@@ -29,7 +29,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 
 ## P0
 
--   [x] **DOC-001：统一项目状态文档**（已对齐 README / PROGRESS / ROADMAP / TODO / STATUS / pubspec.yaml，当前 Schema v17，全量 505 项测试 100% 通过）
+-   [x] **DOC-001：统一项目状态文档**（已对齐 README / PROGRESS / ROADMAP / TODO / STATUS / pubspec.yaml，当前 Schema v17，全量 507 项测试 100% 通过）
     -   对齐
         `README.md`、`CLAUDE.md`、`PROGRESS.md`、`ROADMAP.md`、`REQUIREMENTS.md`。
     -   统一当前版本（v2.2.0）、Schema（v15）、已实现功能、测试数量（293项通过）和未完成事项。
@@ -39,7 +39,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   开发前核对 TODO 项是未实现、部分实现还是已实现。
     -   已实现项注明代码位置和验证方式。
     -   验收：不因待办未勾选而重复开发。
--   [x] **QA-001：稳定质量门禁**（`flutter analyze` 0 issues，`flutter test` 505 项全绿，CI 已纳入 `tool` 格式化、Windows 测试与双端构建验证）
+-   [x] **QA-001：稳定质量门禁**（`flutter analyze` 0 issues，`flutter test` 507 项全绿，CI 已纳入 `tool` 格式化、Windows 测试与双端构建验证）
     -   确认 `flutter analyze`、`flutter test` 可在干净环境运行。
     -   建立 Windows / Android 必要构建验证；评估 GitHub Actions。
     -   验收：检查命令、运行环境和失败处理方式有文档。

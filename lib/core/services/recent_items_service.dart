@@ -267,3 +267,34 @@ final recentItemsProvider =
     NotifierProvider<RecentItemsNotifier, List<RecentItem>>(
       RecentItemsNotifier.new,
     );
+
+final _existingRecentCharacterIdsProvider = StreamProvider<Set<int>>((ref) {
+  final ids = ref
+      .watch(recentItemsProvider)
+      .where((e) => e.type == RecentItemType.character)
+      .map((e) => e.id)
+      .toList();
+  return ref.watch(characterDaoProvider).watchExistingIds(ids);
+});
+
+/// Recent items whose world or character still exists.
+///
+/// Deleted entries are hidden instead of removed, so restoring one from the
+/// trash also brings back its recent entry and pin.
+final visibleRecentItemsProvider = Provider<List<RecentItem>>((ref) {
+  final items = ref.watch(recentItemsProvider);
+  if (items.isEmpty) return const [];
+
+  final worlds = ref.watch(worldsProvider).value;
+  final characterIds = ref.watch(_existingRecentCharacterIdsProvider).value;
+  if (worlds == null || characterIds == null) return const [];
+
+  final worldIds = worlds.map((w) => w.id).toSet();
+  return items
+      .where(
+        (e) =>
+            worldIds.contains(e.worldId) &&
+            (e.type == RecentItemType.world || characterIds.contains(e.id)),
+      )
+      .toList();
+});

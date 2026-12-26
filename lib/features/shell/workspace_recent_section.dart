@@ -13,7 +13,7 @@ class WorkspaceRecentSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(recentItemsProvider);
+    final items = ref.watch(visibleRecentItemsProvider);
     if (items.isEmpty) return const SizedBox.shrink();
 
     final pinned = items.where((e) => e.isPinned).toList();
@@ -203,7 +203,7 @@ class RecentQuickSwitchButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(recentItemsProvider);
+    final items = ref.watch(visibleRecentItemsProvider);
     if (items.isEmpty) return const SizedBox.shrink();
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = AppColors.accent(isDark);
