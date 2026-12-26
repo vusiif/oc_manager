@@ -22,6 +22,7 @@ import 'features/character/character_dialog.dart';
 import 'features/settings/settings_page.dart';
 import 'features/shell/shortcuts_help_dialog.dart';
 import 'features/template/template_management_page.dart';
+import 'features/update/update_dialogs.dart';
 import 'features/world/world_dialog.dart';
 import 'providers/settings_provider.dart';
 import 'providers/trash_provider.dart';
@@ -164,7 +165,11 @@ final _router = GoRouter(
 );
 
 class App extends ConsumerStatefulWidget {
-  const App({super.key});
+  /// Whether to look for a new version on startup. Off by default so that tests
+  /// never go online.
+  final bool checkForUpdates;
+
+  const App({super.key, this.checkForUpdates = false});
 
   @override
   ConsumerState<App> createState() => _AppState();
@@ -181,6 +186,12 @@ class _AppState extends ConsumerState<App> {
       if (_didRunStartupCleanup || !mounted) return;
       _didRunStartupCleanup = true;
       _runStartupTrashCleanup();
+      if (widget.checkForUpdates) {
+        runStartupUpdateCheck(
+          ProviderScope.containerOf(context, listen: false),
+          () => rootNavigatorKey.currentContext,
+        );
+      }
     });
   }
 

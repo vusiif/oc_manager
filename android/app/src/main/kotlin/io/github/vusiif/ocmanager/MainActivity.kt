@@ -1,4 +1,4 @@
-package com.example.oc_manager
+package io.github.vusiif.ocmanager
 
 import io.flutter.embedding.android.FlutterActivity
 

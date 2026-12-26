@@ -9,7 +9,7 @@ void main() {
       // All data is local, so a failed query will not succeed by waiting;
       // surface the error instead of using Riverpod's automatic retry.
       retry: (_, _) => null,
-      child: const App(),
+      child: const App(checkForUpdates: true),
     ),
   );
 }

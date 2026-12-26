@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only used to check for updates. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="OC Manager"
         android:name="${applicationName}"
