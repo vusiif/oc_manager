@@ -242,7 +242,8 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   Windows 安装包先把 `AppId` 固定为 `OC Manager`；本版不做代码签名。
     -   Windows 与 Android 都换成新应用图标，原图由维护者提供。
     -   验收：按迁移说明从 v2.3.0 搬到新版，人物、图片与关系图完整；Windows 能从 v2.3.0 覆盖升级。
--   [ ] **RELEASE-001：由 CI 构建发布包**
+-   [-] **RELEASE-001：由 CI 构建发布包**（流程与工具已完成，位于 `.github/workflows/release.yml`、`tool/release.dart` 与 `tool/sign_apk.sh`，通过 `test/release_tool_test.dart` 验证；步骤见 `docs/开发指南.md`「发布新版本」）
+    -   **剩余**：维护者在 GitHub 建立 `release` 环境；合并后手动运行一次，确认两个平台都能在 GitHub 上构建；用正式标签完整走一遍。
     -   推送版本标签后，CI 核对版本号、运行测试，构建 APK 与 Windows 安装包，核对安卓证书指纹，计算校验值并创建草稿 Release，由维护者确认后发布。
     -   签名文件只存于需要维护者批准的 GitHub 发布环境，不进入仓库和日志；固定 Inno Setup 版本。
     -   公开顺序：GitHub Release → 自有服务器的安装包并核对校验值 → 最后才更新 `latest.json`。
