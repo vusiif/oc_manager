@@ -172,7 +172,7 @@
 | **路由导航** | GoRouter 14.8+ | 声明式路由（支持深链直达人物详情、编年史等） |
 | **文件归档与互通** | Archive 4.5+ | 纯 Dart 实现的无损 ZIP 压缩与解压引擎（零 C++ 依赖风险） |
 | **系统交互** | FilePicker & ImagePicker | 跨平台文件导出、数据库备份与立绘安全沙盒存储 |
-| **打包分发** | Inno Setup 6.7+ | Windows 工业级单文件安装包（快捷方式、开机菜单与卸载程序） |
+| **打包分发** | Inno Setup 7.1+ | Windows 工业级单文件安装包（快捷方式、开机菜单与卸载程序） |
 
 ---
 
@@ -225,7 +225,7 @@ lib/
 1. **Flutter SDK**：`^3.50.0` 或更高版本（Channel stable）；
 2. **Dart SDK**：`^3.11.5`（当前验证环境 Dart `3.14.4` / Flutter `3.50.4`）；
 3. **Windows 桌面开发负载**：Visual Studio 2022 生成工具（包含“使用 C++ 的桌面开发”工作负载）；
-4. **Inno Setup**（如需打包 Windows 安装包）：Inno Setup 6.x+；
+4. **Inno Setup**（如需打包 Windows 安装包）：Inno Setup 7.x；
 5. **Android SDK**（如需构建 Android APK）：API Level 33+。
 
 ### 安装依赖与运行
@@ -261,7 +261,7 @@ flutter build windows --release
 #### 2. Windows Inno Setup 安装包
 已配置自动化打包脚本 [`installer.iss`](installer.iss)，在编译 Release 后执行：
 ```powershell
-& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+& "C:\Program Files\Inno Setup 7\ISCC.exe" installer.iss
 ```
 安装包将生成于 `Output/OCManager_Setup_v2.2.0.exe`（单文件安装包，内含完整依赖与图标配置；构建产物已加入 `.gitignore`，统一通过 GitHub Releases 分发）。
 
