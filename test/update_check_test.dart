@@ -70,6 +70,15 @@ void main() {
     isA<UpdateException>().having((e) => e.failure, 'failure', failure),
   );
 
+  test('published builds carry two usable keys, none of them a test key', () {
+    expect(kUpdatePublicKeys, hasLength(2));
+    expect(kUpdatePublicKeys.toSet(), hasLength(2));
+    for (final embedded in kUpdatePublicKeys) {
+      expect(base64.decode(embedded), hasLength(32));
+      expect(publicKeys, isNot(contains(embedded)));
+    }
+  });
+
   group('signed file', () {
     test('the Ed25519 implementation matches RFC 8032, test 1', () async {
       Uint8List hex(String s) => Uint8List.fromList([

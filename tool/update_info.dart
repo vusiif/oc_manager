@@ -2,6 +2,7 @@
 // See「发布更新信息」in docs/开发指南.md.
 //
 //   dart run tool/update_info.dart keygen <private key file>
+//   dart run tool/update_info.dart check-key <private key file>
 //   dart run tool/update_info.dart sign <private key file> <content.json> <latest.json>
 //   dart run tool/update_info.dart verify <latest.json>
 import 'dart:convert';
@@ -21,6 +22,9 @@ Future<void> main(List<String> args) async {
     switch (args) {
       case ['keygen', final keyPath]:
         await _keygen(keyPath);
+      case ['check-key', final keyPath]:
+        await _readAcceptedKey(keyPath);
+        stdout.writeln('私钥完好，应用接受它的签名。');
       case ['sign', final keyPath, final contentPath, final outputPath]:
         await _sign(keyPath, contentPath, outputPath);
       case ['verify', final path]:
@@ -29,6 +33,7 @@ Future<void> main(List<String> args) async {
         throw const _Failure(
           '用法：\n'
           '  keygen <私钥文件>\n'
+          '  check-key <私钥文件>\n'
           '  sign <私钥文件> <内容.json> <latest.json>\n'
           '  verify <latest.json>',
         );
@@ -99,14 +104,19 @@ Future<SimpleKeyPair> _readKey(String path) async {
   throw const _Failure('不是有效的更新私钥文件。');
 }
 
-Future<void> _sign(String keyPath, String contentPath, String output) async {
-  final key = await _readKey(keyPath);
+Future<SimpleKeyPair> _readAcceptedKey(String path) async {
+  final key = await _readKey(path);
   if (!kUpdatePublicKeys.contains(await _publicKeyOf(key))) {
     throw const _Failure(
       '这把私钥对应的公钥不在 lib/core/update/update_config.dart 里，'
       '已发布的应用不会接受它的签名。',
     );
   }
+  return key;
+}
+
+Future<void> _sign(String keyPath, String contentPath, String output) async {
+  final key = await _readAcceptedKey(keyPath);
 
   final Object? content;
   try {
