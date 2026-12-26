@@ -12,6 +12,7 @@ import '../../data/database/app_database.dart';
 import '../../core/backup/project_backup_service.dart';
 import '../../core/constants/app_version.dart';
 import '../../core/services/export_file_saver.dart';
+import '../update/update_settings_section.dart';
 import '../world/oc_package_dialogs.dart';
 
 class SettingsPage extends ConsumerWidget {
@@ -75,6 +76,12 @@ class SettingsPage extends ConsumerWidget {
             subtitle: const Text('解析并合并外部角色与世界观'),
             onTap: () => OcPackageImportDialog.show(context),
           ),
+
+          const Divider(),
+
+          // 更新
+          _SectionHeader(title: '更新'),
+          const UpdateSettingsSection(),
 
           const Divider(),
 
