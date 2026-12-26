@@ -15,9 +15,33 @@ import '../constants/app_version.dart';
 import '../export/package/zip_stream_guard.dart';
 import '../storage/image_storage_service.dart';
 
-const maxBackupFileCount = 5000;
-const maxBackupSingleFileSizeBytes = 50 * 1024 * 1024; // 50 MB
-const maxBackupTotalUncompressedBytes = 1000 * 1024 * 1024; // 1000 MB
+/// Size limits of a full project bundle.
+///
+/// Export and restore share them, so every bundle that can be exported can also
+/// be restored. They must never be lowered: that would lock users out of
+/// bundles they already have.
+class ProjectBackupLimits {
+  /// Entries in the bundle, including `database.db` and `manifest.json`.
+  final int maxFileCount;
+  final int maxSingleFileBytes;
+  final int maxTotalBytes;
+
+  const ProjectBackupLimits({
+    this.maxFileCount = 50000,
+    this.maxSingleFileBytes = 500 * 1024 * 1024, // 500 MB
+    this.maxTotalBytes = 4000 * 1024 * 1024, // 4000 MB
+  });
+}
+
+/// Thrown when a project is too large to be exported as a restorable bundle.
+class ProjectBackupLimitException implements Exception {
+  final String message;
+  const ProjectBackupLimitException(this.message);
+
+  @override
+  String toString() => message;
+}
+
 const allowedBackupMediaExtensions = {
   '.png',
   '.jpg',
@@ -74,8 +98,67 @@ final projectBackupServiceProvider = Provider<ProjectBackupService>((ref) {
 /// from full project bundles (.zip including database and all local media files).
 class ProjectBackupService {
   final AppDatabase db;
+  final ProjectBackupLimits limits;
 
-  ProjectBackupService(this.db);
+  ProjectBackupService(this.db, {this.limits = const ProjectBackupLimits()});
+
+  /// Space reserved for `manifest.json`, which is written last.
+  static const _manifestReserveBytes = 64 * 1024;
+
+  /// Large bundles are unpacked synchronously entry by entry; yielding after
+  /// this many bytes keeps the UI responsive.
+  static const _yieldIntervalBytes = 8 * 1024 * 1024;
+
+  SafeZipSession _newZipSession() => SafeZipSession(
+    maxFileCount: limits.maxFileCount,
+    maxSingleFileBytes: limits.maxSingleFileBytes,
+    maxTotalBytes: limits.maxTotalBytes,
+    archiveLabel: '备份包',
+  );
+
+  static Future<void> Function() _uiYielder(SafeZipSession session) {
+    var lastBytes = 0;
+    return () async {
+      if (session.totalDecompressedBytes - lastBytes < _yieldIntervalBytes) {
+        return;
+      }
+      lastBytes = session.totalDecompressedBytes;
+      await Future<void>.delayed(Duration.zero);
+    };
+  }
+
+  /// Rejects a project that [_newZipSession] would refuse to read back.
+  void _assertExportable(File databaseFile, List<(File, String)> mediaFiles) {
+    String mb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(0);
+
+    final entryCount = mediaFiles.length + 2;
+    if (entryCount > limits.maxFileCount) {
+      throw ProjectBackupLimitException(
+        '文件数量超出完整项目包的上限（$entryCount > ${limits.maxFileCount}），'
+        '导出后将无法恢复，已取消导出',
+      );
+    }
+
+    var totalBytes = _manifestReserveBytes;
+    for (final (file, name) in [(databaseFile, 'database.db'), ...mediaFiles]) {
+      final size = file.lengthSync();
+      if (size > limits.maxSingleFileBytes) {
+        throw ProjectBackupLimitException(
+          '文件 [$name] 过大（${mb(size)} MB，'
+          '单个文件上限 ${mb(limits.maxSingleFileBytes)} MB），'
+          '导出后将无法恢复，已取消导出',
+        );
+      }
+      totalBytes += size;
+    }
+    if (totalBytes > limits.maxTotalBytes) {
+      throw ProjectBackupLimitException(
+        '项目总大小超出完整项目包的上限'
+        '（${mb(totalBytes)} MB，上限 ${mb(limits.maxTotalBytes)} MB），'
+        '导出后将无法恢复，已取消导出',
+      );
+    }
+  }
 
   /// Exports pure SQLite database snapshot using consistent VACUUM INTO
   Future<void> exportDatabaseSnapshot(String outputPath) async {
@@ -103,6 +186,9 @@ class ProjectBackupService {
         await tempZipFile.delete();
       }
 
+      final mediaFiles = await _collectMediaFiles();
+      _assertExportable(tempDbFile, mediaFiles);
+
       final encoder = ZipFileEncoder();
       encoder.create(tempZipFile.path);
       bool encoderClosed = false;
@@ -111,46 +197,9 @@ class ProjectBackupService {
         // 2. Stream database.db to archive
         await encoder.addFile(tempDbFile, 'database.db');
 
-        // 3. Collect media files from sandbox (no symlink traversal, canonical boundary check)
-        final imageService = ImageStorageService.instance;
-        final baseDir = await imageService.getBaseDir();
-        int mediaCount = 0;
-
-        if (baseDir.existsSync()) {
-          final canonicalBase = p.canonicalize(baseDir.path);
-          final realBase = p.canonicalize(baseDir.resolveSymbolicLinksSync());
-          final entities = baseDir.listSync(
-            recursive: true,
-            followLinks: false,
-          );
-          for (final entity in entities) {
-            if (entity is! File) continue;
-
-            final canonicalPath = p.canonicalize(entity.path);
-            if (!p.isWithin(canonicalBase, canonicalPath)) {
-              continue;
-            }
-            try {
-              final realPath = p.canonicalize(
-                entity.resolveSymbolicLinksSync(),
-              );
-              if (!p.isWithin(realBase, realPath)) {
-                continue;
-              }
-            } catch (_) {
-              continue;
-            }
-
-            final ext = p.extension(canonicalPath).toLowerCase();
-            if (!allowedBackupMediaExtensions.contains(ext)) {
-              continue;
-            }
-            final relPath = p
-                .relative(canonicalPath, from: canonicalBase)
-                .replaceAll(r'\', '/');
-            await encoder.addFile(entity, 'media/$relPath');
-            mediaCount++;
-          }
+        // 3. Stream media files to archive
+        for (final (file, relPath) in mediaFiles) {
+          await encoder.addFile(file, 'media/$relPath');
         }
 
         // 4. Gather counts for manifest
@@ -165,7 +214,7 @@ class ProjectBackupService {
           'createdAt': DateTime.now().toIso8601String(),
           'worldCount': worlds.length,
           'characterCount': characters.length,
-          'mediaCount': mediaCount,
+          'mediaCount': mediaFiles.length,
           'databaseSha256': dbChecksum,
         };
 
@@ -206,6 +255,41 @@ class ProjectBackupService {
         }
       } catch (_) {}
     }
+  }
+
+  /// Lists the sandboxed media files with their portable relative paths (no
+  /// symlink traversal, canonical boundary check).
+  Future<List<(File, String)>> _collectMediaFiles() async {
+    final baseDir = await ImageStorageService.instance.getBaseDir();
+    if (!baseDir.existsSync()) return const [];
+
+    final canonicalBase = p.canonicalize(baseDir.path);
+    final realBase = p.canonicalize(baseDir.resolveSymbolicLinksSync());
+    final result = <(File, String)>[];
+    for (final entity in baseDir.listSync(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (entity is! File) continue;
+
+      final canonicalPath = p.canonicalize(entity.path);
+      if (!p.isWithin(canonicalBase, canonicalPath)) continue;
+      try {
+        final realPath = p.canonicalize(entity.resolveSymbolicLinksSync());
+        if (!p.isWithin(realBase, realPath)) continue;
+      } catch (_) {
+        continue;
+      }
+
+      final ext = p.extension(canonicalPath).toLowerCase();
+      if (!allowedBackupMediaExtensions.contains(ext)) continue;
+
+      final relPath = p
+          .relative(canonicalPath, from: canonicalBase)
+          .replaceAll(r'\', '/');
+      result.add((entity, relPath));
+    }
+    return result;
   }
 
   /// Inspects a backup file (either .db or .zip) and verifies its integrity
@@ -335,12 +419,8 @@ class ProjectBackupService {
     File file,
     int fileLength,
   ) async {
-    final zipSession = SafeZipSession(
-      maxFileCount: maxBackupFileCount,
-      maxSingleFileBytes: maxBackupSingleFileSizeBytes,
-      maxTotalBytes: maxBackupTotalUncompressedBytes,
-      archiveLabel: '备份包',
-    );
+    final zipSession = _newZipSession();
+    final yieldToUi = _uiYielder(zipSession);
 
     late Uint8List manifestBytes;
 
@@ -358,6 +438,7 @@ class ProjectBackupService {
       Uint8List? extractedManifest;
       for (final f in archive.files) {
         if (f.isDirectory) continue;
+        await yieldToUi();
         if (f.name == 'manifest.json' && extractedManifest == null) {
           extractedManifest = zipSession.readEntryBytes(f);
         } else {
@@ -450,12 +531,8 @@ class ProjectBackupService {
         await stagedMediaDir.create(recursive: true);
         final canonicalStagedMedia = p.canonicalize(stagedMediaDir.path);
 
-        final zipSession = SafeZipSession(
-          maxFileCount: maxBackupFileCount,
-          maxSingleFileBytes: maxBackupSingleFileSizeBytes,
-          maxTotalBytes: maxBackupTotalUncompressedBytes,
-          archiveLabel: '备份包',
-        );
+        final zipSession = _newZipSession();
+        final yieldToUi = _uiYielder(zipSession);
 
         bool foundDb = false;
 
@@ -466,6 +543,7 @@ class ProjectBackupService {
 
           for (final f in archive.files) {
             if (f.isDirectory) continue;
+            await yieldToUi();
 
             if (f.name == 'database.db') {
               zipSession.extractEntryToFile(f, stagedDbFile.path);
