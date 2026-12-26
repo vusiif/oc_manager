@@ -19,6 +19,11 @@
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
 
+### [2026-12-26] 阶段 BK：README 重写与多语言版本
+- **README**：改为面向普通用户的中文介绍，附界面截图；新增繁中、英、日、韩四个版本（`docs/readme/`）。
+- **技术内容**：原 README 的技术栈、结构、构建与测试移至 [`docs/开发指南.md`](docs/开发指南.md)，功能明细移至 [`docs/功能详解.md`](docs/功能详解.md)。
+- **截图**：取自 v2.3.0 Android 模拟器宽屏模式下的示例世界观，界面改动后需重拍。
+
 ### [2026-12-26] 阶段 BJ：v2.3.0 发版准备（Schema 保持 v17）
 - **版本**：`2.2.0+6` → `2.3.0+7`。公开的 v2.2.0（2026-12-06，Schema v16）与此后重新打包的 2.2.0 内容不同，故升版本号区分。
 - **版本号收口**：代码中 5 处写死的版本号改用 [`app_version.dart`](lib/core/constants/app_version.dart) 的 `kAppVersion`；[`app_version_test.dart`](test/app_version_test.dart) 检查其与 `pubspec.yaml`、`installer.iss` 一致。
