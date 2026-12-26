@@ -11,13 +11,18 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.2.0+6` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **505 / 505 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
+| **测试套件状态** | **507 / 507 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
 | **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（372 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2026-12-26] 阶段 BI：修复“最近访问”残留已删除条目（Schema 保持 v17）
+- **问题**：人物或世界观删除后，仍留在“最近访问”与“固定收藏”中，点开后指向不存在的内容。
+- **修复**：[`recent_items_service.dart`](lib/core/services/recent_items_service.dart) 新增 `visibleRecentItemsProvider`，只展示数据库中仍存在的条目。记录本身保留，从回收站还原后条目与固定状态一并恢复；此前残留的条目也会自动隐藏。
+- **验证**：`flutter analyze` **0 issues**、`flutter test` **507 / 507**（新增 2 项）；Windows 与 Android release 构建成功；release APK 在模拟器实测人物删除后消失、还原后恢复。
 
 ### [2026-12-26] 阶段 BH：依赖升级 Stage 6（CI、Inno Setup 7 与最终验收，Schema 保持 v17）
 - **CI**：`actions/checkout` v7、`actions/setup-java` v6、`actions/upload-artifact` v7，替换基于旧版 Node 的 v4。后两者只在推送 `main` 或手动触发时运行，需合并后确认。

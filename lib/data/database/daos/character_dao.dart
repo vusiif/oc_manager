@@ -47,6 +47,17 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
     return results;
   }
 
+  /// Emits which of [ids] currently exist.
+  Stream<Set<int>> watchExistingIds(Iterable<int> ids) {
+    final query = selectOnly(characters)
+      ..addColumns([characters.id])
+      ..where(characters.id.isIn(ids));
+    return query
+        .map((row) => row.read(characters.id)!)
+        .watch()
+        .map((existing) => existing.toSet());
+  }
+
   Stream<List<Character>> watchCharactersByWorld(int worldId) =>
       (select(characters)..where((t) => t.worldId.equals(worldId))).watch();
 
