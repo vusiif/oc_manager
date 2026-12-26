@@ -18,4 +18,4 @@
 1. **单文件瘦身**：保持高内聚低耦合，避免重新堆砌巨型单体 Widget/Service。
 2. **数据安全**：写操作走事务；删除与恢复必须同步维护外键拓扑与关联表；禁止向 Git 提交 `Output/`、`.apk`、`.exe` 或本地 `.db`。
 3. **跨平台体验**：桌面端右键/悬停/快捷键在 Android 窄屏（`< 720px`）必须具备长按或菜单替代入口。
-4. **验证基线**：修改代码后执行 `dart format`、`flutter analyze`（要求 0 issues）和 `flutter test`；修改表结构后执行 `dart run build_runner build --delete-conflicting-outputs` 并补齐迁移测试。
+4. **验证基线**：修改代码后执行 `dart format`、`flutter analyze`（要求 0 issues）和 `flutter test`；修改表结构后执行 `dart run build_runner build` 并补齐迁移测试。

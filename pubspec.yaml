@@ -34,8 +34,6 @@ dependencies:
   # Material 组件库（Flutter 3.47 起自框架中独立，替代 package:flutter/material.dart）
   material_ui: ^1.14.0
 
-  cupertino_icons: ^1.0.8
-
   # 状态管理
   flutter_riverpod: ^2.6.1
 
@@ -48,9 +46,6 @@ dependencies:
 
   # 路由
   go_router: ^18.2.1
-
-  # 生物识别（暂时移除，待解决 NuGet 问题后加回）
-  # local_auth: ^2.3.0
 
   # 图片选择
   image_picker: ^1.1.2

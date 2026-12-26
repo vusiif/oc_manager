@@ -216,7 +216,7 @@ flutter test
 数据库修改时：
 
 ``` bash
-dart run build_runner build --delete-conflicting-outputs
+dart run build_runner build
 flutter test
 ```
 
