@@ -9,10 +9,11 @@ import 'package:oc_manager/core/services/export_file_saver.dart';
 import 'package:path/path.dart' as p;
 
 class _FakePicker extends FilePickerPlatform {
-  _FakePicker({this.result, this.streaming = false});
+  _FakePicker({this.result, this.streaming = false, this.createsFile = true});
 
   final Uri? result;
   final bool streaming;
+  final bool createsFile;
   int saveCalls = 0;
   int streamCalls = 0;
   Uint8List? savedBytes;
@@ -38,6 +39,10 @@ class _FakePicker extends FilePickerPlatform {
     saveCalls++;
     savedBytes = bytes;
     savedWindowsOptions = windowsOptions;
+    // The real implementations create the chosen file.
+    if (createsFile && result != null) {
+      await File.fromUri(result!).writeAsBytes(bytes);
+    }
     return result;
   }
 
@@ -80,15 +85,30 @@ void main() {
       0xE5, 0x86, 0x85, 0xE5, 0xAE, 0xB9, //
     ]);
 
-    test('saves bytes on desktop and returns the chosen path', () async {
-      final target = p.join(Directory.systemTemp.path, '我的 备份.zip');
+    test('copies the export on desktop and returns the chosen path', () async {
+      final dir = await Directory.systemTemp.createTemp('oc_saver_test_');
+      addTearDown(() => dir.delete(recursive: true));
+      final target = p.join(dir.path, '我的 备份.zip');
       final picker = _FakePicker(result: Uri.file(target));
       FilePickerPlatform.instance = picker;
 
       expect(await export(), target);
       expect(picker.saveCalls, 1);
-      expect(picker.savedBytes, expectedBytes);
+      expect(picker.savedBytes, isEmpty, reason: 'must not load the export');
+      expect(await File(target).readAsBytes(), expectedBytes);
       expect(picker.savedWindowsOptions?.saveExtensions, ['zip', 'ocproject']);
+      expect(File(tempPath).parent.existsSync(), isFalse);
+    });
+
+    test('reports a failed copy instead of returning a path', () async {
+      final dir = await Directory.systemTemp.createTemp('oc_saver_test_');
+      addTearDown(() => dir.delete(recursive: true));
+      FilePickerPlatform.instance = _FakePicker(
+        createsFile: false,
+        result: Uri.file(p.join(dir.path, 'missing', 'a.zip')),
+      );
+
+      await expectLater(export(), throwsA(isA<FileSystemException>()));
       expect(File(tempPath).parent.existsSync(), isFalse);
     });
 

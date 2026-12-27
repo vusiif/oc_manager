@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/design/components/oc_avatar.dart';
+import 'package:oc_manager/core/design/components/oc_draggable.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/sidebar/tree_sidebar.dart';
 import 'package:oc_manager/features/world/views/world_table_view.dart';
@@ -70,15 +71,15 @@ void main() {
 
         // Initially collapsed: no character rows built.
         expect(find.text('千人侧栏测试世界'), findsOneWidget);
-        expect(find.byType(Draggable<int>), findsNothing);
+        expect(find.byType(OcDraggable<int>), findsNothing);
 
         // Expand the world node.
         await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded).first);
         await tester.pumpAndSettle();
 
         // Only viewport + cacheExtent rows should be constructed (far fewer than 100).
-        final builtRows = tester.widgetList<Draggable<int>>(
-          find.byType(Draggable<int>),
+        final builtRows = tester.widgetList<OcDraggable<int>>(
+          find.byType(OcDraggable<int>),
         );
         expect(builtRows.length, greaterThan(0));
         expect(
@@ -98,7 +99,7 @@ void main() {
         // Collapsing removes all character rows again.
         await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded).first);
         await tester.pumpAndSettle();
-        expect(find.byType(Draggable<int>), findsNothing);
+        expect(find.byType(OcDraggable<int>), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 100));
@@ -164,14 +165,14 @@ void main() {
         await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded).first);
         await tester.pumpAndSettle();
         expect(find.text('千人军团'), findsOneWidget);
-        expect(find.byType(Draggable<int>), findsNothing);
+        expect(find.byType(OcDraggable<int>), findsNothing);
 
         // Expand group -> member rows are virtualized.
         await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded).first);
         await tester.pumpAndSettle();
 
-        final builtRows = tester.widgetList<Draggable<int>>(
-          find.byType(Draggable<int>),
+        final builtRows = tester.widgetList<OcDraggable<int>>(
+          find.byType(OcDraggable<int>),
         );
         expect(builtRows.length, greaterThan(0));
         expect(

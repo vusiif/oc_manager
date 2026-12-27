@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/constants/character_status.dart';
 import '../../core/storage/image_storage_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/database/app_database.dart';
@@ -247,7 +248,7 @@ class CharacterPosterCard extends StatelessWidget {
                       ),
                     ),
                   Text(
-                    character.status == 0 ? 'STATUS: ACTIVE' : 'STATUS: DRAFT',
+                    'STATUS: ${CharacterCreationStatus.find(character.status).key.toUpperCase()}',
                     style: AppFonts.textStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,

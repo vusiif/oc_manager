@@ -176,5 +176,26 @@ void main() {
         expect(cache.cachedCount, equals(0));
       },
     );
+
+    test('RE-01: avatars of the current frame are never evicted', () async {
+      final cache = AvatarImageCache(maxEntries: 2);
+      addTearDown(cache.dispose);
+      cache.debugPutImage('a.png', await _makeTinyTestImage());
+      cache.debugPutImage('b.png', await _makeTinyTestImage());
+
+      cache.beginFrame();
+      expect(cache.getOrRequest('a.png'), isNotNull);
+      expect(cache.getOrRequest('b.png'), isNotNull);
+      cache.debugPutImage('c.png', await _makeTinyTestImage());
+      expect(cache.cachedCount, 3);
+
+      // Once they are out of sight, the limit applies again.
+      cache.beginFrame();
+      expect(cache.getOrRequest('c.png'), isNotNull);
+      cache.debugPutImage('d.png', await _makeTinyTestImage());
+      expect(cache.cachedCount, 2);
+      expect(cache.getOrRequest('c.png'), isNotNull);
+      expect(cache.getOrRequest('d.png'), isNotNull);
+    });
   });
 }

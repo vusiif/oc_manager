@@ -207,6 +207,7 @@ class _TemplateTile extends ConsumerWidget {
       context: context,
       builder: (_) => TemplateDialog(template: template),
     ).then((_) {
+      if (!context.mounted) return;
       ref.invalidate(globalTemplatesProvider);
       ref.invalidate(templateFieldsProvider(template.id));
     });

@@ -7,9 +7,9 @@ import 'package:path/path.dart' as p;
 /// Generates an export with [write] and lets the user choose where to save it.
 ///
 /// The export is written to a temporary file first, so a failed export never
-/// touches a file the user picked to replace. Where the platform supports it
-/// (Android), the temporary file is streamed to the chosen location instead of
-/// being loaded into memory.
+/// touches a file the user picked to replace. The export is never loaded into
+/// memory as a whole: Android streams the temporary file to the chosen
+/// location, and on desktop it is copied there.
 ///
 /// [extensions] are the accepted extensions without a leading dot.
 ///
@@ -39,9 +39,11 @@ Future<String?> saveExportFile({
       saved = await FilePicker.saveFile(
         dialogTitle: dialogTitle,
         fileName: fileName,
-        bytes: await tempFile.readAsBytes(),
+        // Only asks for the location and creates an empty file there.
+        bytes: Uint8List(0),
         windowsOptions: WindowsOptions(saveExtensions: extensions),
       );
+      if (saved != null) await _copyTo(tempFile, saved.toFilePath());
     }
 
     if (saved == null) return null;
@@ -52,5 +54,19 @@ Future<String?> saveExportFile({
     } on FileSystemException {
       // A leftover temp file must not turn a finished export into a failure.
     }
+  }
+}
+
+Future<void> _copyTo(File source, String path) async {
+  try {
+    await source.copy(path);
+  } catch (_) {
+    // Do not leave an empty or partial file that looks like a finished export.
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      // The original error is the one to report.
+    }
+    rethrow;
   }
 }

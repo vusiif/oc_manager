@@ -25,15 +25,17 @@ class CommandPaletteFooter extends StatelessWidget {
               color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
             ),
           ),
-          Row(
-            children: [
-              _buildKeyBadge('↑↓', '导航', isDark),
-              const SizedBox(width: 10),
-              _buildKeyBadge('↵', '执行', isDark),
-              const SizedBox(width: 10),
-              _buildKeyBadge('ESC', '退出', isDark),
-            ],
-          ),
+          // Phones have neither the keys nor the room for them.
+          if (MediaQuery.sizeOf(context).width >= 720)
+            Row(
+              children: [
+                _buildKeyBadge('↑↓', '导航', isDark),
+                const SizedBox(width: 10),
+                _buildKeyBadge('↵', '执行', isDark),
+                const SizedBox(width: 10),
+                _buildKeyBadge('ESC', '退出', isDark),
+              ],
+            ),
         ],
       ),
     );

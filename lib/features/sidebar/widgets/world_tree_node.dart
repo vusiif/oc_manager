@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/design/components/oc_draggable.dart';
 import '../../../core/design/design_tokens.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
@@ -300,7 +301,7 @@ class _WorldTreeNodeState extends ConsumerState<WorldTreeNode> {
     required double rowHeight,
   }) {
     final isCharSelected = widget.selectedCharacterId == character.id;
-    return Draggable<int>(
+    return OcDraggable<int>(
       data: character.id,
       feedback: Material(
         elevation: 6,

@@ -147,6 +147,7 @@ class RelationCanvasPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     onPaint?.call();
+    avatarCache?.beginFrame();
 
     final state = renderListenable.value;
     final vp = state.viewport;

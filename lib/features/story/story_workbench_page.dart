@@ -169,14 +169,20 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                             // Narrow / Mobile screen navigation
                             if (_narrowShowScenes &&
                                 _selectedChapterId != null) {
-                              return StorySceneFlowPanel(
-                                worldId: widget.worldId,
-                                workId: activeWorkId,
-                                chapterId: _selectedChapterId,
-                                isWide: false,
-                                onBackToOutline: () {
+                              void backToOutline() =>
                                   setState(() => _narrowShowScenes = false);
+                              return PopScope(
+                                canPop: false,
+                                onPopInvokedWithResult: (didPop, _) {
+                                  if (!didPop) backToOutline();
                                 },
+                                child: StorySceneFlowPanel(
+                                  worldId: widget.worldId,
+                                  workId: activeWorkId,
+                                  chapterId: _selectedChapterId,
+                                  isWide: false,
+                                  onBackToOutline: backToOutline,
+                                ),
                               );
                             } else {
                               return StoryChapterOutlinePanel(

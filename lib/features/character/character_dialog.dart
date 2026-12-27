@@ -7,6 +7,7 @@ import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/template_provider.dart';
 import '../../providers/database_provider.dart';
+import '../../core/constants/character_status.dart';
 import '../../core/storage/image_storage_service.dart';
 import '../../core/design/components/oc_avatar.dart';
 
@@ -188,14 +189,25 @@ class _CharacterDialogState extends ConsumerState<CharacterDialog> {
               ),
             ],
             const SizedBox(height: 16),
-            SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(value: 0, label: Text('正式')),
-                ButtonSegment(value: 1, label: Text('草稿')),
+            DropdownButtonFormField<int>(
+              initialValue: CharacterCreationStatus.find(_status).code,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: '创作状态'),
+              items: [
+                for (final status in CharacterCreationStatus.all)
+                  DropdownMenuItem(
+                    value: status.code,
+                    child: Row(
+                      children: [
+                        Icon(status.icon, size: 18, color: status.color),
+                        const SizedBox(width: 8),
+                        Flexible(child: Text(status.label)),
+                      ],
+                    ),
+                  ),
               ],
-              selected: {_status},
-              onSelectionChanged: (values) {
-                setState(() => _status = values.first);
+              onChanged: (value) {
+                if (value != null) setState(() => _status = value);
               },
             ),
             if (!isEditing) ...[

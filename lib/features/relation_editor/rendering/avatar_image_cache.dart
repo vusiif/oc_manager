@@ -6,8 +6,12 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/storage/image_storage_service.dart';
 
-/// Bounded LRU cache decoding character avatar thumbnails to [ui.Image] for
+/// LRU cache decoding character avatar thumbnails to [ui.Image] for
 /// zero-widget Canvas node rendering.
+///
+/// It is bounded to [maxEntries], except that avatars of the current frame are
+/// never evicted. Otherwise a frame showing more avatars than that would evict
+/// and decode them again, and repaint, forever.
 class AvatarImageCache extends ChangeNotifier {
   static const int defaultMaxEntries = 128;
   static const int defaultTargetDecodePx = 96;
@@ -18,6 +22,7 @@ class AvatarImageCache extends ChangeNotifier {
       LinkedHashMap<String, ui.Image>();
   final Set<String> _inFlight = {};
   final Set<String> _failedPaths = {};
+  final Set<String> _usedInFrame = {};
   bool _isDisposed = false;
 
   AvatarImageCache({
@@ -25,11 +30,15 @@ class AvatarImageCache extends ChangeNotifier {
     this.targetDecodePx = defaultTargetDecodePx,
   });
 
+  /// Starts a new frame: only avatars requested from now on count as visible.
+  void beginFrame() => _usedInFrame.clear();
+
   /// Returns a cached [ui.Image] synchronously or schedules an async decode.
   ui.Image? getOrRequest(String? avatarPath) {
     if (_isDisposed || avatarPath == null) return null;
     final key = avatarPath.trim();
     if (key.isEmpty || _failedPaths.contains(key)) return null;
+    _usedInFrame.add(key);
 
     final existing = _cache.remove(key);
     if (existing != null) {
@@ -70,10 +79,7 @@ class AvatarImageCache extends ChangeNotifier {
 
       _cache.remove(key)?.dispose();
       _cache[key] = frame.image;
-      while (_cache.length > maxEntries) {
-        final oldestKey = _cache.keys.first;
-        _cache.remove(oldestKey)?.dispose();
-      }
+      _evict(added: key);
       notifyListeners();
     } catch (_) {
       _failedPaths.add(key);
@@ -96,11 +102,20 @@ class AvatarImageCache extends ChangeNotifier {
     }
     _cache.remove(key)?.dispose();
     _cache[key] = image;
-    while (_cache.length > maxEntries) {
-      final oldestKey = _cache.keys.first;
-      _cache.remove(oldestKey)?.dispose();
-    }
+    _evict(added: key);
     notifyListeners();
+  }
+
+  void _evict({required String added}) {
+    final excess = _cache.length - maxEntries;
+    if (excess <= 0) return;
+    final oldest = _cache.keys
+        .where((key) => key != added && !_usedInFrame.contains(key))
+        .take(excess)
+        .toList();
+    for (final key in oldest) {
+      _cache.remove(key)?.dispose();
+    }
   }
 
   void clearFailedCache() {
@@ -116,6 +131,7 @@ class AvatarImageCache extends ChangeNotifier {
     _cache.clear();
     _inFlight.clear();
     _failedPaths.clear();
+    _usedInFrame.clear();
     super.dispose();
   }
 }

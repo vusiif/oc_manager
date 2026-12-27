@@ -279,8 +279,9 @@ void main() {
         final endOffset =
             tester.getCenter(targetColFinder) + const Offset(0, 120);
 
+        // Tests run as Android, where a drag starts with a long press.
         final gesture = await tester.startGesture(startOffset);
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
         await gesture.moveTo(endOffset);
         await tester.pump();
         await gesture.up();
