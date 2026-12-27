@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/relation_editor/application/graph_repository.dart';
@@ -429,6 +430,95 @@ void main() {
         expect(controller.document.allEdges.length, equals(initialEdgeCount));
       },
     );
+
+    test('RE-07: a second quick drag starts where the first ended', () async {
+      await controller.initialize(
+        worldId: ids.worldId,
+        canvasId: ids.defaultCanvasId,
+      );
+      Offset position() => controller.document.nodes[ids.charA]!.position;
+      final start = position();
+      final interaction = controller.interactionController;
+
+      // Both drags happen before the first one is saved.
+      for (var i = 0; i < 2; i++) {
+        final viewport = controller.renderNotifier.value.viewport;
+        final from = viewport.worldToScreen(start + Offset(200.0 * i, 0));
+        final to = viewport.worldToScreen(start + Offset(200.0 * (i + 1), 0));
+        interaction.onPointerDown(
+          PointerDownEvent(
+            pointer: i + 1,
+            position: from,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        for (final step in [0.5, 1.0]) {
+          interaction.onPointerMove(
+            PointerMoveEvent(
+              pointer: i + 1,
+              position: Offset.lerp(from, to, step)!,
+              kind: PointerDeviceKind.mouse,
+            ),
+          );
+        }
+        interaction.onPointerUp(
+          PointerUpEvent(
+            pointer: i + 1,
+            position: to,
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+      }
+      await controller.commandEngine.waitForIdle();
+      expect(controller.commandEngine.undoCount, 2);
+      expect((position() - start - const Offset(400, 0)).distance, lessThan(1));
+
+      await controller.undo();
+      expect((position() - start - const Offset(200, 0)).distance, lessThan(1));
+      await controller.undo();
+      expect((position() - start).distance, lessThan(1));
+    });
+
+    test('RE-06: relations deleted elsewhere leave the selection', () async {
+      await controller.initialize(
+        worldId: ids.worldId,
+        canvasId: ids.defaultCanvasId,
+      );
+      final edgeId = controller.document.allEdges.first.relationId;
+      controller.selectSingleEdge(edgeId);
+
+      await (db.delete(db.relations)..where((t) => t.id.equals(edgeId))).go();
+      await _waitForState(
+        controller.renderNotifier,
+        (s) => s.document.allEdges.every((e) => e.relationId != edgeId),
+      );
+      expect(controller.renderNotifier.value.session.selectedEdgeIds, isEmpty);
+    });
+
+    test('RE-06: a canvas deleted elsewhere is left for the default', () async {
+      final feedback = <String>[];
+      controller.dispose();
+      controller = RelationEditorController(
+        repository: repo,
+        onFeedback: (message, {bool isError = false}) => feedback.add(message),
+      );
+      await controller.initialize(
+        worldId: ids.worldId,
+        canvasId: ids.secondaryCanvasId,
+      );
+
+      await repo.deleteCanvas(
+        worldId: ids.worldId,
+        canvasId: ids.secondaryCanvasId,
+      );
+      await _waitForState(
+        controller.renderNotifier,
+        (s) => s.document.canvasId == ids.defaultCanvasId,
+      );
+      await pumpEventQueue();
+      expect(controller.canvasId, ids.defaultCanvasId);
+      expect(feedback.single, contains('已被删除'));
+    });
 
     group('RE-03: characters created by a quick action', () {
       late List<String> feedback;

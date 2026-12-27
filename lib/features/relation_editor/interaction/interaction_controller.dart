@@ -699,7 +699,9 @@ class InteractionController {
       for (final id in movingIds) {
         final node = current.document.nodes[id];
         if (node != null) {
-          _dragOriginPositions[id] = node.position;
+          // A previous drop that is still being saved exists only as a preview.
+          _dragOriginPositions[id] =
+              current.transient.nodePositionOverrides[id] ?? node.position;
         }
       }
       if (_dragOriginPositions.isEmpty) {

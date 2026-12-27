@@ -295,6 +295,38 @@ void main() {
       },
     );
 
+    test('RE-05: overlapping cards hit the one drawn on top', () {
+      final geometry = SceneGeometryBuilder.build(
+        document: GraphDocument(
+          worldId: 1,
+          worldName: '重叠测试',
+          isWorldLocked: false,
+          canvasId: 1,
+          canvasName: '主画布',
+          nodes: const {
+            1: GraphNodeData(characterId: 1, name: 'A', position: Offset.zero),
+            2: GraphNodeData(
+              characterId: 2,
+              name: 'B',
+              position: Offset(30, 0),
+            ),
+          },
+          allCharacters: const [],
+          allEdges: const [],
+        ),
+      );
+      final top = geometry.orderedNodes.last;
+      final below = geometry.orderedNodes.first;
+      expect(top.bounds.contains(below.center), isTrue);
+
+      final hits = SceneHitTester.hitTestAll(
+        geometry: geometry,
+        worldPos: below.center,
+        scale: 1,
+      );
+      expect(hits.map((h) => h.nodeId), [top.characterId, below.characterId]);
+    });
+
     test(
       'staggered-height parents avoid card intersections and emit parent anchors & directional label',
       () {

@@ -192,6 +192,7 @@ class SafeZipSession {
   ) async {
     final inputStream = InputFileStream(filePath);
     try {
+      _checkDirectory(inputStream);
       int seenEntries = 0;
       final archive = ZipDecoder().decodeStream(
         inputStream,
@@ -232,6 +233,39 @@ class SafeZipSession {
       throw FormatException('$archiveLabel已损坏或不完整，请换一份完整的文件重试（${e.message}）');
     } finally {
       await inputStream.close();
+    }
+  }
+
+  /// Applies the limits to the entry list alone, without touching any content.
+  ///
+  /// [ZipDecoder] reads the target of a symbolic link into memory before it
+  /// calls back, so links have to be rejected before it runs.
+  void _checkDirectory(InputStream input) {
+    final heldByteOrder = input.byteOrder;
+    input.byteOrder = ByteOrder.littleEndian;
+    try {
+      var count = 0;
+      final headers = ZipDirectory().headers(input, verify: true, files: false);
+      for (final header in headers) {
+        if (++count > maxFileCount) {
+          throw ZipSecurityException(
+            '$archiveLabel文件数量超出安全限制 ($count > $maxFileCount)',
+          );
+        }
+        if ((header.externalFileAttributes >> 16) & 0xf000 == 0xa000) {
+          throw ZipSecurityException(
+            '安全拦截：$archiveLabel包含禁止的符号链接 [${header.filename}]',
+          );
+        }
+        if (header.uncompressedSize < 0 ||
+            header.uncompressedSize > maxSingleFileBytes) {
+          throw ZipSecurityException(_singleLimitMsg(header.filename));
+        }
+      }
+    } on RangeError {
+      throw FormatException('$archiveLabel已损坏或不完整，请换一份完整的文件重试');
+    } finally {
+      input.byteOrder = heldByteOrder;
     }
   }
 

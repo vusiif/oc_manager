@@ -223,6 +223,10 @@ class SceneHitTester {
     candidates.sort((a, b) {
       final pCmp = a.effectivePriority.compareTo(b.effectivePriority);
       if (pCmp != 0) return pCmp;
+      // Of overlapping cards, the one drawn on top is the one the user sees.
+      if (a.kind == HitTargetKind.node && b.kind == HitTargetKind.node) {
+        return a.stableOrderKey.compareTo(b.stableOrderKey);
+      }
       final dCmp = a.distanceWorld.compareTo(b.distanceWorld);
       if (dCmp != 0) return dCmp;
       return a.stableOrderKey.compareTo(b.stableOrderKey);

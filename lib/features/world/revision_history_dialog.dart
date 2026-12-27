@@ -5,6 +5,7 @@ import '../../core/history/diff/character_revision_diff.dart';
 import '../../core/history/diff/lore_revision_diff.dart';
 import '../../core/history/models/character_snapshot.dart';
 import '../../core/history/models/lore_snapshot.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../data/database/daos/revision_dao.dart';
 import '../../providers/character_provider.dart';
@@ -100,10 +101,32 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
     return null;
   }
 
+  /// Runs [action] and shows why it failed, for example on a locked world.
+  Future<bool> _guarded(Future<void> Function() action) async {
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e is WorldLockedException ? '$e' : '操作失败：$e'),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+      return false;
+    }
+  }
+
   Future<void> _createSnapshot() async {
     final result = await showCreateSnapshotDialog(context);
     if (result == null || !mounted) return;
 
+    await _guarded(() => _recordSnapshot(result));
+  }
+
+  Future<void> _recordSnapshot(SnapshotDialogResult result) async {
     final actions = ref.read(revisionActionsProvider);
     final customTitle = result.title;
     final customNote = result.note;
@@ -174,14 +197,16 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
     );
 
     if (confirmed == true && mounted) {
-      await ref
-          .read(revisionActionsProvider)
-          .deleteRevision(
-            revision.id,
-            entityType: widget.entityType,
-            entityId: widget.entityId,
-          );
-      if (_selectedRevision?.id == revision.id) {
+      final deleted = await _guarded(
+        () => ref
+            .read(revisionActionsProvider)
+            .deleteRevision(
+              revision.id,
+              entityType: widget.entityType,
+              entityId: widget.entityId,
+            ),
+      );
+      if (deleted && mounted && _selectedRevision?.id == revision.id) {
         setState(() => _selectedRevision = null);
       }
     }
@@ -189,14 +214,16 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
 
   Future<void> _toggleMilestone(EntityRevision revision) async {
     final isMilestone = RevisionDao.isMilestoneContent(revision.content);
-    await ref
-        .read(revisionActionsProvider)
-        .toggleMilestone(
-          revisionId: revision.id,
-          isMilestone: !isMilestone,
-          entityType: widget.entityType,
-          entityId: widget.entityId,
-        );
+    await _guarded(
+      () => ref
+          .read(revisionActionsProvider)
+          .toggleMilestone(
+            revisionId: revision.id,
+            isMilestone: !isMilestone,
+            entityType: widget.entityType,
+            entityId: widget.entityId,
+          ),
+    );
   }
 
   Future<void> _restoreCharacter(EntityRevision revision) async {

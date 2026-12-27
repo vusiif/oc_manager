@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/design/components/oc_avatar.dart';
+import '../../../../core/design/components/oc_draggable.dart';
 import '../../../../core/design/design_tokens.dart';
 import '../../../../data/database/app_database.dart';
 import '../../domain/editor_state.dart';
@@ -266,7 +267,7 @@ class _CharacterLibraryPanelState extends State<CharacterLibraryPanel> {
                                   return row;
                                 }
 
-                                return Draggable<Character>(
+                                return OcDraggable<Character>(
                                   data: character,
                                   feedback: Material(
                                     elevation: 4,

@@ -889,26 +889,12 @@ class RelationEditorController implements RelationControllerHost {
     final transformed = transformSession != null
         ? transformSession(current.session)
         : current.session;
-    final validSelected =
-        (overrideSelectedNodeIds ?? transformed.selectedNodeIds)
-            .where(nextDoc.nodes.containsKey)
-            .toSet();
-    final existingEdgeIds = {for (final e in nextDoc.allEdges) e.relationId};
-    final validEdgeIds = transformed.selectedEdgeIds
-        .where(existingEdgeIds.contains)
-        .toSet();
-    final currentFamilyKey = transformed.selectedFamilyGroupKey;
-    final hasFamilyKey =
-        currentFamilyKey != null &&
-        nextDoc.allEdges.any((e) => e.relationGroupId == currentFamilyKey);
 
     renderNotifier.value = current.copyWith(
       document: nextDoc,
-      session: transformed.copyWith(
-        selectedNodeIds: validSelected,
-        selectedEdgeIds: validEdgeIds,
-        clearSelectedFamilyGroup: !hasFamilyKey,
-        isReadOnly: nextDoc.isWorldLocked,
+      session: _sessionFor(
+        nextDoc,
+        transformed.copyWith(selectedNodeIds: overrideSelectedNodeIds),
       ),
       transient: current.transient.kind == EditorInteractionKind.idle
           ? current.transient.copyWith(
@@ -916,6 +902,29 @@ class RelationEditorController implements RelationControllerHost {
               aliasPositionOverrides: const {},
             )
           : current.transient,
+    );
+  }
+
+  /// Drops everything from [session] that no longer exists in [doc].
+  EditorSessionState _sessionFor(
+    GraphDocument doc,
+    EditorSessionState session,
+  ) {
+    final edgeIds = {for (final e in doc.allEdges) e.relationId};
+    final familyKey = session.selectedFamilyGroupKey;
+    final hasFamilyKey =
+        familyKey != null &&
+        doc.allEdges.any((e) => e.relationGroupId == familyKey);
+    return session.copyWith(
+      selectedNodeIds: session.selectedNodeIds
+          .where(doc.nodes.containsKey)
+          .toSet(),
+      selectedEdgeIds: session.selectedEdgeIds.where(edgeIds.contains).toSet(),
+      clearSelectedFamilyGroup: !hasFamilyKey,
+      clearPendingConnectSource: !doc.nodes.containsKey(
+        session.pendingConnectSourceNodeId,
+      ),
+      isReadOnly: doc.isWorldLocked,
     );
   }
 
@@ -950,14 +959,29 @@ class RelationEditorController implements RelationControllerHost {
     }
 
     try {
-      final targetCanvasId = _canvasId > 0 ? _canvasId : null;
-      final refreshed = await repository.loadDocument(
-        worldId: _worldId,
-        canvasId: targetCanvasId,
-        workspaceMode: workspaceMode,
-      );
       final canvases = await repository.listCanvases(
         _worldId,
+        workspaceMode: workspaceMode,
+      );
+      if (_isDisposed || gen != _sessionGeneration) return;
+      if (_internalWriteDepth > 0) {
+        _pendingExternalReload = true;
+        return;
+      }
+      final canvasExists = canvases.any((c) => c.id == _canvasId);
+      if (_canvasId > 0 && !canvasExists && canvases.isNotEmpty) {
+        final fallback =
+            canvases.where((c) => c.isDefault).firstOrNull ?? canvases.first;
+        await switchCanvas(fallback.id);
+        if (!_isDisposed && _canvasId == fallback.id) {
+          onFeedback?.call('当前画布已被删除，已切换到「${fallback.name}」', isError: false);
+        }
+        return;
+      }
+
+      final refreshed = await repository.loadDocument(
+        worldId: _worldId,
+        canvasId: canvasExists ? _canvasId : null,
         workspaceMode: workspaceMode,
       );
       if (_isDisposed || gen != _sessionGeneration) return;
@@ -976,9 +1000,6 @@ class RelationEditorController implements RelationControllerHost {
       }
 
       final afterCancel = renderNotifier.value;
-      final validSelected = afterCancel.session.selectedNodeIds
-          .where(refreshed.nodes.containsKey)
-          .toSet();
 
       // Rebinding resets the viewport debounce and the undo history, so only
       // do it when the session identity or lock state actually changed.
@@ -1009,10 +1030,7 @@ class RelationEditorController implements RelationControllerHost {
         document: refreshed.copyWith(
           revision: afterCancel.document.revision + 1,
         ),
-        session: afterCancel.session.copyWith(
-          selectedNodeIds: validSelected,
-          isReadOnly: refreshed.isWorldLocked,
-        ),
+        session: _sessionFor(refreshed, afterCancel.session),
       );
     } catch (_) {
       // Ignore transient external sync read errors (e.g. world deleted mid-close).

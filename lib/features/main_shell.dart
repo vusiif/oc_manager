@@ -226,6 +226,17 @@ class _MainShellState extends ConsumerState<MainShell> {
     return PopupMenuButton<String>(
       tooltip: '更多功能',
       itemBuilder: (context) => [
+        if (isCompact) ...const [
+          PopupMenuItem(
+            value: 'command_palette',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.terminal_rounded),
+              title: Text('命令面板'),
+            ),
+          ),
+          PopupMenuDivider(),
+        ],
         if (isCompact && _selectedWorldId != null) ...[
           const PopupMenuItem(
             value: 'graph',
@@ -305,6 +316,8 @@ class _MainShellState extends ConsumerState<MainShell> {
       ],
       onSelected: (value) {
         switch (value) {
+          case 'command_palette':
+            showCommandPalette(context);
           case 'graph':
             if (_selectedWorldId != null) {
               context.push('/world/$_selectedWorldId/graph');

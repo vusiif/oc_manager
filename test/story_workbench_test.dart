@@ -10,6 +10,8 @@ import 'package:oc_manager/features/story/story_workbench_page.dart';
 import 'package:oc_manager/features/story/story_work_dialog.dart';
 import 'package:oc_manager/features/story/story_chapter_dialog.dart';
 import 'package:oc_manager/features/story/story_scene_dialog.dart';
+import 'package:oc_manager/features/story/story_chapter_outline_panel.dart';
+import 'package:oc_manager/features/story/story_scene_flow_panel.dart';
 
 void main() {
   late AppDatabase db;
@@ -437,6 +439,51 @@ void main() {
       },
     );
 
+    testWidgets('UI-H7: back leaves the scenes before it leaves the page', (
+      tester,
+    ) async {
+      final workId = await db.storyDao.createWork(
+        StoryWorksCompanion.insert(worldId: 1, title: '北伐'),
+      );
+      await db.storyDao.createChapter(
+        StoryChaptersCompanion.insert(workId: workId, title: '冰封海岸'),
+      );
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            navigatorKey: navigator,
+            home: const Scaffold(body: Text('首页')),
+          ),
+        ),
+      );
+      navigator.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const StoryWorkbenchPage(worldId: 1),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('冰封海岸'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StorySceneFlowPanel), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(StorySceneFlowPanel), findsNothing);
+      expect(find.byType(StoryChapterOutlinePanel), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('首页'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 100));
+    });
+
     testWidgets('StoryWorkDialog creates a new work successfully', (
       tester,
     ) async {
@@ -567,6 +614,10 @@ void main() {
 
       int? createdSceneId;
 
+      // Tall enough for the whole form, whose lower part is built lazily.
+      tester.view.physicalSize = const Size(1280, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [databaseProvider.overrideWithValue(db)],

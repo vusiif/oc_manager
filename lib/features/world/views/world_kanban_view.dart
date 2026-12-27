@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/character_status.dart';
 import '../../../core/design/components/oc_avatar.dart';
+import '../../../core/design/components/oc_draggable.dart';
 import '../../../core/services/world_lock_guard.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
@@ -818,7 +819,7 @@ class _DraggableKanbanCard extends ConsumerWidget {
       ),
     );
 
-    return Draggable<Character>(
+    return OcDraggable<Character>(
       data: character,
       feedback: Material(
         elevation: 6,

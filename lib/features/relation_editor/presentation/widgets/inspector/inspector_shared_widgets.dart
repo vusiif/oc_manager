@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../../core/constants/character_status.dart';
 import '../../../../../core/design/design_tokens.dart';
 import '../../../analysis/pedigree_alias_planner.dart';
 import '../../../analysis/pedigree_analyzer.dart';
@@ -502,16 +503,13 @@ class InspectorFilterSection extends StatelessWidget {
               onSelected: (_) =>
                   onUpdateFilter(filter.copyWith(clearStatus: true)),
             ),
-            ChoiceChip(
-              label: const Text('正式', style: TextStyle(fontSize: 12)),
-              selected: filter.status == 0,
-              onSelected: (_) => onUpdateFilter(filter.copyWith(status: 0)),
-            ),
-            ChoiceChip(
-              label: const Text('草稿', style: TextStyle(fontSize: 12)),
-              selected: filter.status == 1,
-              onSelected: (_) => onUpdateFilter(filter.copyWith(status: 1)),
-            ),
+            for (final status in CharacterCreationStatus.all)
+              ChoiceChip(
+                label: Text(status.label, style: const TextStyle(fontSize: 12)),
+                selected: filter.status == status.code,
+                onSelected: (_) =>
+                    onUpdateFilter(filter.copyWith(status: status.code)),
+              ),
           ],
         ),
       ],

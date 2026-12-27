@@ -3,6 +3,7 @@ import 'chronicle_event_edit_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/timeline_provider.dart';
 import '../../providers/world_provider.dart';
@@ -468,7 +469,19 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
           FilledButton(
             onPressed: () async {
               Navigator.of(ctx).pop();
-              await ref.read(timelineActionsProvider).deleteEvent(event.id);
+              try {
+                await ref.read(timelineActionsProvider).deleteEvent(event.id);
+              } catch (e) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      e is WorldLockedException ? '$e' : '删除纪事失败：$e',
+                    ),
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                );
+              }
             },
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             child: const Text('确认删除'),

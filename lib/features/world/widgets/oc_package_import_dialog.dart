@@ -490,6 +490,8 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
   Future<void> _handleImport() async {
     if (_selectedFilePath == null) return;
 
+    // Outlives this dialog, which may be closed before the import finishes.
+    final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _isImporting = true);
 
     try {
@@ -501,21 +503,21 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
       );
 
       // Invalidate all affected providers
-      ref.invalidate(worldsProvider);
+      container.invalidate(worldsProvider);
       final targetId = widget.targetWorldId;
       if (targetId != null) {
-        ref.invalidate(worldByIdProvider(targetId));
-        ref.invalidate(charactersByWorldProvider(targetId));
-        ref.invalidate(groupsByWorldProvider(targetId));
-        ref.invalidate(unassignedCharactersByWorldProvider(targetId));
-        ref.invalidate(relationsByWorldProvider(targetId));
-        ref.invalidate(loreEntitiesByWorldProvider(targetId));
-        ref.invalidate(loreEntitiesByTypeProvider);
-        ref.invalidate(worldLoreRelationsProvider(targetId));
-        ref.invalidate(worldLoreEntityRelationsProvider(targetId));
-        ref.invalidate(worldTimelineEventsProvider(targetId));
-        ref.invalidate(canvasesByWorldProvider(targetId));
-        ref.invalidate(worksByWorldProvider(targetId));
+        container.invalidate(worldByIdProvider(targetId));
+        container.invalidate(charactersByWorldProvider(targetId));
+        container.invalidate(groupsByWorldProvider(targetId));
+        container.invalidate(unassignedCharactersByWorldProvider(targetId));
+        container.invalidate(relationsByWorldProvider(targetId));
+        container.invalidate(loreEntitiesByWorldProvider(targetId));
+        container.invalidate(loreEntitiesByTypeProvider);
+        container.invalidate(worldLoreRelationsProvider(targetId));
+        container.invalidate(worldLoreEntityRelationsProvider(targetId));
+        container.invalidate(worldTimelineEventsProvider(targetId));
+        container.invalidate(canvasesByWorldProvider(targetId));
+        container.invalidate(worksByWorldProvider(targetId));
       }
 
       if (mounted) {

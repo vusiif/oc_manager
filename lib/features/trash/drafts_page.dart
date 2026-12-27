@@ -85,7 +85,7 @@ class _DraftsPageState extends ConsumerState<DraftsPage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '创建人物时选择"草稿"状态会出现在这里',
+                    '创建人物时选择"构思草稿"状态会出现在这里',
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                   ),
                 ],
