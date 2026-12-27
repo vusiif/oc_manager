@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../core/storage/image_storage_service.dart';
+import '../../core/util/lore_tags.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/lore_provider.dart';
@@ -80,7 +81,13 @@ class _LoreEntityDialogState extends ConsumerState<LoreEntityDialog> {
     _nameController = TextEditingController(text: e?.name ?? '');
     _summaryController = TextEditingController(text: e?.summary ?? '');
     _contentController = TextEditingController(text: e?.content ?? '');
-    _tagsController = TextEditingController(text: e?.tags ?? '');
+    final rawTags = e?.tags ?? '';
+    _tagsController = TextEditingController(
+      // Repair tags that 2.3.0 and earlier stored as a JSON array.
+      text: rawTags.startsWith('[')
+          ? formatLoreTags(parseLoreTags(rawTags))
+          : rawTags,
+    );
     _coverImagePath = e?.coverImagePath;
     _selectedParentId = e?.parentId;
 

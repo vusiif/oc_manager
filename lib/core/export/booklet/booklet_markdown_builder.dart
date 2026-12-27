@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../data/database/app_database.dart';
 import '../../storage/image_storage_service.dart';
+import '../../util/lore_tags.dart';
 import '../booklet_export_service.dart';
 import 'booklet_export_helpers.dart';
 
@@ -358,7 +359,7 @@ Future<void> exportMarkdownZipBooklet({
         loreSb.writeln();
       }
       if (lore.tags.isNotEmpty) {
-        loreSb.writeln('**标签：** ${lore.tags}');
+        loreSb.writeln('**标签：** ${parseLoreTags(lore.tags).join('，')}');
         loreSb.writeln();
       }
       if (loreStem !=

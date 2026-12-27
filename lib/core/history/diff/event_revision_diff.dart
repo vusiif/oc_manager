@@ -37,6 +37,24 @@ class EventRevisionDiffEngine {
     required EventSnapshot base,
     required EventSnapshot current,
   }) {
+    // Plain-text snapshots only recorded the description; everything else is
+    // unknown rather than empty, and must not show up as a difference.
+    if (base.schemaVersion == 0) {
+      base = EventSnapshot(
+        schemaVersion: 0,
+        source: base.source,
+        isMilestone: base.isMilestone,
+        note: base.note,
+        title: current.title,
+        year: current.year,
+        category: current.category,
+        description: base.description,
+        importance: current.importance,
+        characterId: current.characterId,
+        timestamp: base.timestamp,
+      );
+    }
+
     final diffs = <FieldDiffItem>[];
 
     void compareField(

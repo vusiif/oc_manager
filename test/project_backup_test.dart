@@ -701,5 +701,89 @@ void main() {
         }
       },
     );
+
+    test(
+      'DATA-01: a media file in use neither undoes a finished restore nor loses old media',
+      () async {
+        final liveDbFile = File(p.join(tempDir.path, 'oc_manager.db'));
+        if (liveDbFile.existsSync()) liveDbFile.deleteSync();
+        final images = ImageStorageService.instance;
+        final baseDir = await images.getBaseDir();
+        Map<String, String> media() => {
+          for (final f in baseDir.listSync(recursive: true).whereType<File>())
+            p.relative(f.path, from: baseDir.path): f.readAsStringSync(),
+        };
+        Future<void> addImages(String content, int firstId) async {
+          final src = File(p.join(tempDir.path, 'src_in_use.png'))
+            ..writeAsStringSync(content);
+          for (var i = 0; i < 4; i++) {
+            await images.saveAvatarImage(
+              sourcePath: src.path,
+              characterId: firstId + i,
+            );
+          }
+        }
+
+        baseDir.deleteSync(recursive: true);
+        baseDir.createSync(recursive: true);
+        await addImages('NEW', 1);
+        final newMedia = media();
+        final bundle = p.join(tempDir.path, 'in_use.zip');
+        await backupService.exportFullProjectBundle(bundle);
+
+        baseDir.deleteSync(recursive: true);
+        baseDir.createSync(recursive: true);
+        await addImages('OLD', 11);
+        final oldMedia = media();
+
+        // 1. An old picture is open from the start. Windows refuses to move it,
+        // so the restore fails and every old picture must still be there.
+        // Elsewhere the restore succeeds.
+        final held = File(p.join(baseDir.path, oldMedia.keys.last)).openSync();
+        var restored = true;
+        try {
+          await backupService.restoreBackup(backupPath: bundle);
+        } on FileSystemException {
+          restored = false;
+        } finally {
+          held.closeSync();
+        }
+        expect(media(), equals(restored ? newMedia : oldMedia));
+
+        // 2. An old picture is opened only while cleaning up afterwards: the
+        // restore is already complete and must stay so.
+        final db2 = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db2.close);
+        baseDir.deleteSync(recursive: true);
+        baseDir.createSync(recursive: true);
+        await addImages('OLD', 11);
+        RandomAccessFile? late;
+        try {
+          final result = await ProjectBackupService(db2).restoreBackup(
+            backupPath: bundle,
+            onBeforeCommit: () async {
+              final rollback = baseDir.parent
+                  .listSync()
+                  .whereType<Directory>()
+                  .where(
+                    (d) => p
+                        .basename(d.path)
+                        .startsWith('.oc_media_rollback_bak_'),
+                  )
+                  .last;
+              late = rollback
+                  .listSync(recursive: true)
+                  .whereType<File>()
+                  .last
+                  .openSync();
+            },
+          );
+          expect(result.restoredMediaFiles, equals(newMedia.length));
+        } finally {
+          late?.closeSync();
+        }
+        expect(media(), equals(newMedia));
+      },
+    );
   });
 }

@@ -6,6 +6,7 @@ import '../../providers/character_provider.dart';
 import '../../providers/lore_provider.dart';
 import '../../providers/revision_provider.dart';
 import '../../core/services/world_lock_guard.dart';
+import '../../core/util/lore_tags.dart';
 import '../../core/util/wiki_link_parser.dart';
 import 'lore_cover_image.dart';
 import 'lore_entity_dialog.dart';
@@ -93,11 +94,7 @@ class LoreEntityDetailDialog extends ConsumerWidget {
       } catch (_) {}
     }
 
-    final tags = entity.tags
-        .split(RegExp(r'[,，]'))
-        .map((t) => t.trim())
-        .where((t) => t.isNotEmpty)
-        .toList();
+    final tags = parseLoreTags(entity.tags);
 
     final isCompactScreen = MediaQuery.sizeOf(context).width < 720;
 

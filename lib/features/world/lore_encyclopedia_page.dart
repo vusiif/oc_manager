@@ -5,6 +5,7 @@ import '../../data/database/app_database.dart';
 import '../../providers/world_provider.dart';
 import '../../providers/lore_provider.dart';
 import '../../core/design/components/empty_state.dart';
+import '../../core/util/lore_tags.dart';
 import 'lore_entity_dialog.dart';
 import 'lore_entity_detail_dialog.dart';
 import 'lore_cover_image.dart';
@@ -307,12 +308,7 @@ class _LoreEntityCardState extends State<_LoreEntityCard> {
     final entity = widget.entity;
     final typeConfig = LoreEntityType.fromKey(entity.entityType);
 
-    final tags = entity.tags
-        .split(RegExp(r'[,，]'))
-        .map((t) => t.trim())
-        .where((t) => t.isNotEmpty)
-        .take(3)
-        .toList();
+    final tags = parseLoreTags(entity.tags).take(3).toList();
 
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),

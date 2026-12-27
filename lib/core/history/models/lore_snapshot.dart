@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../../../data/database/app_database.dart';
+import '../../util/lore_tags.dart';
 
 /// 世界观百科实体（地点、组织、物品、种族、能力规则等）版本历史快照模型 (HISTORY-004)
 class LoreSnapshot {
@@ -41,32 +42,6 @@ class LoreSnapshot {
     bool isMilestone = false,
     String? note,
   }) {
-    // 解析 tags：同时支持 JSON 数组与逗号/中文逗号/顿号/换行分隔的字符串
-    List<String> parsedTags = [];
-    final rawTags = entity.tags.trim();
-    if (rawTags.isNotEmpty) {
-      bool parsedAsJsonList = false;
-      if (rawTags.startsWith('[')) {
-        try {
-          final dynamic decoded = jsonDecode(rawTags);
-          if (decoded is List) {
-            parsedTags = decoded
-                .map((e) => e?.toString().trim() ?? '')
-                .where((e) => e.isNotEmpty)
-                .toList();
-            parsedAsJsonList = true;
-          }
-        } catch (_) {}
-      }
-      if (!parsedAsJsonList) {
-        parsedTags = rawTags
-            .split(RegExp(r'[,，、\r\n]+'))
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
-      }
-    }
-
     // 解析 customFields
     Map<String, String> parsedFields = {};
     if (entity.customFields.trim().isNotEmpty) {
@@ -94,7 +69,7 @@ class LoreSnapshot {
       coverImagePath: entity.coverImagePath,
       parentId: entity.parentId,
       customFields: parsedFields,
-      tags: parsedTags,
+      tags: parseLoreTags(entity.tags),
       timestamp: DateTime.now(),
     );
   }

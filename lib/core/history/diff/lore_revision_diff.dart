@@ -114,6 +114,19 @@ class LoreRevisionDiffEngine {
     required LoreSnapshot base,
     required LoreSnapshot current,
   }) {
+    // Plain-text snapshots only recorded the content; everything else is
+    // unknown rather than empty, and must not show up as a difference.
+    if (base.schemaVersion == 0) {
+      base = current.copyWith(
+        schemaVersion: 0,
+        source: base.source,
+        isMilestone: base.isMilestone,
+        note: base.note,
+        content: base.content,
+        timestamp: base.timestamp,
+      );
+    }
+
     // 1. 比对基本信息 (名称、类别、封面图、层级归属)
     final basicDiffs = <FieldDiffItem>[];
 

@@ -12,6 +12,9 @@ class CharacterSnapshot {
   final String? avatarPath;
   final String description;
   final Map<String, String> customFields;
+
+  /// Field name -> field type. Empty in snapshots written up to 2.3.0.
+  final Map<String, String> customFieldTypes;
   final List<String> tags;
   final DateTime timestamp;
 
@@ -26,6 +29,7 @@ class CharacterSnapshot {
     this.avatarPath,
     required this.description,
     this.customFields = const {},
+    this.customFieldTypes = const {},
     this.tags = const [],
     required this.timestamp,
   });
@@ -44,6 +48,7 @@ class CharacterSnapshot {
       'avatarPath': avatarPath,
       'description': description,
       'customFields': customFields,
+      'customFieldTypes': customFieldTypes,
       'tags': tags,
       'timestamp': timestamp.toIso8601String(),
     };
@@ -91,6 +96,17 @@ class CharacterSnapshot {
             }
           }
 
+          final customFieldTypes = <String, String>{};
+          final rawFieldTypes = decoded['customFieldTypes'];
+          if (rawFieldTypes is Map) {
+            for (final entry in rawFieldTypes.entries) {
+              final type = entry.value;
+              if (type is String && type.isNotEmpty) {
+                customFieldTypes[entry.key.toString()] = type;
+              }
+            }
+          }
+
           final tags = <String>[];
           if (rawTags is List) {
             for (final item in rawTags) {
@@ -111,6 +127,7 @@ class CharacterSnapshot {
             avatarPath: rawAvatarPath is String ? rawAvatarPath : null,
             description: rawDescription is String ? rawDescription : '',
             customFields: customFields,
+            customFieldTypes: customFieldTypes,
             tags: tags,
             timestamp: rawTimestamp is String
                 ? (DateTime.tryParse(rawTimestamp) ??
@@ -146,6 +163,7 @@ class CharacterSnapshot {
     String? avatarPath,
     String? description,
     Map<String, String>? customFields,
+    Map<String, String>? customFieldTypes,
     List<String>? tags,
     DateTime? timestamp,
   }) {
@@ -160,6 +178,7 @@ class CharacterSnapshot {
       avatarPath: avatarPath ?? this.avatarPath,
       description: description ?? this.description,
       customFields: customFields ?? this.customFields,
+      customFieldTypes: customFieldTypes ?? this.customFieldTypes,
       tags: tags ?? this.tags,
       timestamp: timestamp ?? this.timestamp,
     );

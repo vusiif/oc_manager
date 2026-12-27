@@ -648,30 +648,22 @@ class ProjectBackupService {
             await mediaRollbackDir.delete(recursive: true);
           }
           if (await baseDir.exists()) {
-            await _moveDirectory(baseDir, mediaRollbackDir);
+            final copied = await _renameOrCopyDirectory(
+              baseDir,
+              mediaRollbackDir,
+            );
+            // From here on the rollback folder is complete, even if removing
+            // the original below fails halfway.
             mediaMovedToBackup = true;
+            if (copied) await baseDir.delete(recursive: true);
           }
-          await _moveDirectory(stagedMediaDir, baseDir);
+          // A copied staging folder is removed together with [stagingDir].
+          await _renameOrCopyDirectory(stagedMediaDir, baseDir);
         }
 
         if (onBeforeCommit != null) {
           await onBeforeCommit();
         }
-
-        // 6. Commit succeeded: clean up rollback points
-        if (hasDbRollback && await rollbackBakFile.exists()) {
-          await rollbackBakFile.delete();
-        }
-        if (await mediaRollbackDir.exists()) {
-          await mediaRollbackDir.delete(recursive: true);
-        }
-
-        return RestoreResult(
-          type: inspection.type,
-          restoredWorlds: inspection.worldCount,
-          restoredCharacters: inspection.characterCount,
-          restoredMediaFiles: extractedMediaCount,
-        );
       } catch (e) {
         // Rollback DB: only delete rollbackBakFile after copy back to dbFile succeeds
         if (dbSwapped && hasDbRollback && await rollbackBakFile.exists()) {
@@ -687,16 +679,31 @@ class ProjectBackupService {
 
         // Rollback Media
         if (mediaMovedToBackup && await mediaRollbackDir.exists()) {
-          try {
-            if (await baseDir.exists()) {
-              await baseDir.delete(recursive: true);
-            }
-            await _moveDirectory(mediaRollbackDir, baseDir);
-          } catch (_) {}
+          await _deleteDirectoryBestEffort(baseDir);
+          await _restoreMediaFromRollback(mediaRollbackDir, baseDir);
         }
 
         rethrow;
       }
+
+      // 6. Committed. Removing the rollback points must stay outside the block
+      // above: a file in use here would otherwise undo a finished restore with
+      // rollback data that is already partly deleted.
+      try {
+        if (hasDbRollback && await rollbackBakFile.exists()) {
+          await rollbackBakFile.delete();
+        }
+      } on FileSystemException {
+        // Overwritten by the next restore.
+      }
+      await _deleteDirectoryBestEffort(mediaRollbackDir);
+
+      return RestoreResult(
+        type: inspection.type,
+        restoredWorlds: inspection.worldCount,
+        restoredCharacters: inspection.characterCount,
+        restoredMediaFiles: extractedMediaCount,
+      );
     } finally {
       try {
         if (stagingDir.existsSync()) {
@@ -721,14 +728,91 @@ class ProjectBackupService {
     }
   }
 
-  static Future<void> _moveDirectory(Directory source, Directory target) async {
+  /// Moves [source] to [target], which must not exist yet.
+  ///
+  /// Falls back to a copy for cross-volume moves or Windows directory locks and
+  /// then returns `true`: [source] is untouched and left for the caller to
+  /// delete. If the copy fails, the partial [target] is removed.
+  static Future<bool> _renameOrCopyDirectory(
+    Directory source,
+    Directory target,
+  ) async {
     try {
       await source.rename(target.path);
+      return false;
+    } on FileSystemException {
+      try {
+        await _copyDirectoryRecursive(source, target);
+      } catch (_) {
+        await _deleteDirectoryBestEffort(target);
+        rethrow;
+      }
+      return true;
+    }
+  }
+
+  /// Puts the old media back into [baseDir], which may still hold files that
+  /// could not be deleted. [rollbackDir] is kept if any file fails, so manual
+  /// recovery remains possible.
+  static Future<void> _restoreMediaFromRollback(
+    Directory rollbackDir,
+    Directory baseDir,
+  ) async {
+    try {
+      if (!await baseDir.exists()) {
+        await rollbackDir.rename(baseDir.path);
+        return;
+      }
+    } on FileSystemException {
+      // Fall through to copying file by file.
+    }
+
+    var complete = true;
+    try {
+      await for (final entity in rollbackDir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is! File) continue;
+        final target = File(
+          p.join(baseDir.path, p.relative(entity.path, from: rollbackDir.path)),
+        );
+        try {
+          await target.parent.create(recursive: true);
+          await entity.copy(target.path);
+        } on FileSystemException {
+          complete = false;
+        }
+      }
+    } on FileSystemException {
+      complete = false;
+    }
+    if (complete) await _deleteDirectoryBestEffort(rollbackDir);
+  }
+
+  /// Deletes as much of [dir] as possible, skipping files that are in use.
+  static Future<void> _deleteDirectoryBestEffort(Directory dir) async {
+    try {
+      if (!await dir.exists()) return;
+      await dir.delete(recursive: true);
       return;
     } on FileSystemException {
-      // Fallback for cross-volume moves or transient Windows directory locks
-      await _copyDirectoryRecursive(source, target);
-      await source.delete(recursive: true);
+      // Something is in use: remove the rest one by one.
+    }
+    try {
+      final entities = await dir
+          .list(recursive: true, followLinks: false)
+          .toList();
+      for (final entity in entities.reversed) {
+        try {
+          await entity.delete();
+        } on FileSystemException {
+          // In use, or a folder that still holds such a file.
+        }
+      }
+      await dir.delete();
+    } on FileSystemException {
+      // Leftovers do no harm.
     }
   }
 
