@@ -13,7 +13,7 @@ final themeModeProvider = AsyncNotifierProvider<ThemeModeNotifier, ThemeMode>(
 class ThemeModeNotifier extends AsyncNotifier<ThemeMode> {
   @override
   Future<ThemeMode> build() async {
-    final value = await ref.read(settingsDaoProvider).getValue('theme_mode');
+    final value = await ref.watch(settingsDaoProvider).getValue('theme_mode');
     switch (value) {
       case 'light':
         return ThemeMode.light;
@@ -34,7 +34,7 @@ class ThemeModeNotifier extends AsyncNotifier<ThemeMode> {
 final basicInfoFieldsProvider = FutureProvider<List<BasicInfoField>>((
   ref,
 ) async {
-  final dao = ref.read(settingsDaoProvider);
+  final dao = ref.watch(settingsDaoProvider);
   await dao.initDefaultFields();
   return dao.getBasicInfoFields();
 });

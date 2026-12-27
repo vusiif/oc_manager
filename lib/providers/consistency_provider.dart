@@ -30,69 +30,113 @@ Map<String, RuleConfig> createDefaultRuleConfigs() => {
   for (final id in kDefaultEnabledRuleIds) id: const RuleConfig(enabled: true),
 };
 
-/// 规则偏好配置管理 (CONSIST-006: 规则启停与严重度定制持久化)
-class WorldRuleConfigsNotifier extends Notifier<Map<String, RuleConfig>> {
-  WorldRuleConfigsNotifier(this.worldId);
+/// A per-world map kept in the settings table.
+///
+/// Changes show at once. Those made before the saved map is loaded are applied
+/// to it afterwards, so they neither get lost nor replace the rest of it.
+abstract class _PersistedMapNotifier<V> extends Notifier<Map<String, V>> {
+  _PersistedMapNotifier(this.worldId);
 
   final int worldId;
   late ConsistencyConfigService _service;
-  bool _hasLocalMutation = false;
+  late Future<void> _loading;
+  // Null once the saved map is loaded.
+  List<Map<String, V> Function(Map<String, V>)>? _earlyChanges;
   Future<void> _pendingPersist = Future<void>.value();
 
+  Map<String, V> get _defaults;
+  Future<Map<String, V>> _load(ConsistencyConfigService service);
+  Future<void> _save(ConsistencyConfigService service, Map<String, V> value);
+
   @override
-  Map<String, RuleConfig> build() {
+  Map<String, V> build() {
     // Riverpod keeps this instance across rebuilds, so reset per-build fields.
-    _service = ref.watch(consistencyConfigServiceProvider);
-    _hasLocalMutation = false;
-    _loadFromDisk(ref, _service);
-    return createDefaultRuleConfigs();
+    final service = _service = ref.watch(consistencyConfigServiceProvider);
+    final early = _earlyChanges = [];
+    _loading = _loadFromDisk(ref, service, early);
+    return _defaults;
   }
 
-  Future<void> _loadFromDisk(Ref ref, ConsistencyConfigService service) async {
-    final saved = await service.loadRuleConfigs(worldId);
-    if (!ref.mounted || _hasLocalMutation) return;
-    if (saved.isNotEmpty) {
-      state = createDefaultRuleConfigs()..addAll(saved);
+  Future<void> _loadFromDisk(
+    Ref ref,
+    ConsistencyConfigService service,
+    List<Map<String, V> Function(Map<String, V>)> early,
+  ) async {
+    var value = {..._defaults, ...await _load(service)};
+    for (final change in early) {
+      value = change(value);
+    }
+    if (ref.mounted) {
+      _earlyChanges = null;
+      state = value;
+    }
+    if (early.isNotEmpty) _persist(service, value);
+  }
+
+  void _change(Map<String, V> Function(Map<String, V> current) change) {
+    state = change(state);
+    final early = _earlyChanges;
+    if (early != null) {
+      early.add(change);
+    } else {
+      _persist(_service, state);
     }
   }
 
-  void toggleRule(String ruleId) {
-    _hasLocalMutation = true;
-    final current = state[ruleId] ?? const RuleConfig(enabled: true);
-    final updated = Map<String, RuleConfig>.from(state);
-    updated[ruleId] = current.copyWith(enabled: !current.enabled);
-    state = updated;
-    _persist();
-  }
-
-  void setRuleSeverity(String ruleId, IssueSeverity? customSeverity) {
-    _hasLocalMutation = true;
-    final current = state[ruleId] ?? const RuleConfig(enabled: true);
-    final updated = Map<String, RuleConfig>.from(state);
-    updated[ruleId] = current.copyWith(
-      customSeverity: customSeverity,
-      clearCustomSeverity: customSeverity == null,
-    );
-    state = updated;
-    _persist();
-  }
-
-  void resetDefaults() {
-    _hasLocalMutation = true;
-    state = createDefaultRuleConfigs();
-    _persist();
-  }
-
-  void _persist() {
-    final service = _service;
-    final snapshot = Map<String, RuleConfig>.from(state);
+  void _persist(ConsistencyConfigService service, Map<String, V> value) {
     _pendingPersist = _pendingPersist
         .catchError((_) {})
-        .then((_) => service.saveRuleConfigs(worldId, snapshot));
+        .then((_) => _save(service, value));
   }
 
   /// Wait until all queued persistence writes have completed.
-  Future<void> waitForPendingWrites() => _pendingPersist;
+  Future<void> waitForPendingWrites() async {
+    await _loading;
+    await _pendingPersist;
+  }
+}
+
+/// 规则偏好配置管理 (CONSIST-006: 规则启停与严重度定制持久化)
+class WorldRuleConfigsNotifier extends _PersistedMapNotifier<RuleConfig> {
+  WorldRuleConfigsNotifier(super.worldId);
+
+  @override
+  Map<String, RuleConfig> get _defaults => createDefaultRuleConfigs();
+
+  @override
+  Future<Map<String, RuleConfig>> _load(ConsistencyConfigService service) =>
+      service.loadRuleConfigs(worldId);
+
+  @override
+  Future<void> _save(
+    ConsistencyConfigService service,
+    Map<String, RuleConfig> value,
+  ) => service.saveRuleConfigs(worldId, value);
+
+  void _changeRule(String ruleId, RuleConfig Function(RuleConfig) change) =>
+      _change(
+        (configs) => {
+          ...configs,
+          ruleId: change(configs[ruleId] ?? const RuleConfig(enabled: true)),
+        },
+      );
+
+  void toggleRule(String ruleId) {
+    // Decided by what the user saw, also if the saved value differs.
+    final enabled = !(state[ruleId]?.enabled ?? true);
+    _changeRule(ruleId, (config) => config.copyWith(enabled: enabled));
+  }
+
+  void setRuleSeverity(String ruleId, IssueSeverity? customSeverity) =>
+      _changeRule(
+        ruleId,
+        (config) => config.copyWith(
+          customSeverity: customSeverity,
+          clearCustomSeverity: customSeverity == null,
+        ),
+      );
+
+  void resetDefaults() => _change((_) => createDefaultRuleConfigs());
 }
 
 final worldRuleConfigsProvider =
@@ -115,64 +159,35 @@ final worldEnabledRulesProvider = Provider.family<Set<String>, int>((
 });
 
 /// 维护世界观维度 Issue 的忽略/解决状态 (CONSIST-005 & CONSIST-006: 数据库持久化)
-class IssueStatusNotifier extends Notifier<Map<String, IssueHandlingStatus>> {
-  IssueStatusNotifier(this.worldId);
-
-  final int worldId;
-  late ConsistencyConfigService _service;
-  bool _hasLocalMutation = false;
-  Future<void> _pendingPersist = Future<void>.value();
+class IssueStatusNotifier extends _PersistedMapNotifier<IssueHandlingStatus> {
+  IssueStatusNotifier(super.worldId);
 
   @override
-  Map<String, IssueHandlingStatus> build() {
-    // Riverpod keeps this instance across rebuilds, so reset per-build fields.
-    _service = ref.watch(consistencyConfigServiceProvider);
-    _hasLocalMutation = false;
-    _loadFromDisk(ref, _service);
-    return {};
-  }
+  Map<String, IssueHandlingStatus> get _defaults => const {};
 
-  Future<void> _loadFromDisk(Ref ref, ConsistencyConfigService service) async {
-    final saved = await service.loadIssueStatuses(worldId);
-    if (!ref.mounted || _hasLocalMutation) return;
-    if (saved.isNotEmpty) {
-      state = saved;
-    }
-  }
+  @override
+  Future<Map<String, IssueHandlingStatus>> _load(
+    ConsistencyConfigService service,
+  ) => service.loadIssueStatuses(worldId);
 
-  void setStatus(String issueId, IssueHandlingStatus status) {
-    _hasLocalMutation = true;
-    if (status == IssueHandlingStatus.active) {
-      final updated = Map<String, IssueHandlingStatus>.from(state)
-        ..remove(issueId);
-      state = updated;
-    } else {
-      state = {...state, issueId: status};
-    }
-    _persist();
-  }
+  @override
+  Future<void> _save(
+    ConsistencyConfigService service,
+    Map<String, IssueHandlingStatus> value,
+  ) => service.saveIssueStatuses(worldId, value);
+
+  void setStatus(String issueId, IssueHandlingStatus status) => _change(
+    (statuses) => status == IssueHandlingStatus.active
+        ? ({...statuses}..remove(issueId))
+        : {...statuses, issueId: status},
+  );
 
   void ignore(String issueId) =>
       setStatus(issueId, IssueHandlingStatus.ignored);
   void resolve(String issueId) =>
       setStatus(issueId, IssueHandlingStatus.resolved);
   void reset(String issueId) => setStatus(issueId, IssueHandlingStatus.active);
-  void clearAll() {
-    _hasLocalMutation = true;
-    state = {};
-    _persist();
-  }
-
-  void _persist() {
-    final service = _service;
-    final snapshot = Map<String, IssueHandlingStatus>.from(state);
-    _pendingPersist = _pendingPersist
-        .catchError((_) {})
-        .then((_) => service.saveIssueStatuses(worldId, snapshot));
-  }
-
-  /// Wait until all queued persistence writes have completed.
-  Future<void> waitForPendingWrites() => _pendingPersist;
+  void clearAll() => _change((_) => const {});
 }
 
 final worldIssueStatusProvider =

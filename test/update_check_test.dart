@@ -277,7 +277,10 @@ void main() {
     test('a replayed old file loses against the newer one', () async {
       serve(official, await sealed(_content(sequence: 50, version: '3.0.0')));
       serve(github, await sealed(_content(sequence: 200)));
-      expect(await service().checkNow(), isA<UpdateAvailable>());
+      final update = await service().checkNow() as UpdateAvailable;
+      expect('${update.manifest.version}', '3.1.0');
+      // It cannot have the new installer either.
+      expect(update.officialReachable, isFalse);
 
       // Once a newer file was seen, the old one no longer counts as an answer.
       responses.remove(github);

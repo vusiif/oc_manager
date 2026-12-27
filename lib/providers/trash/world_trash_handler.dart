@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../core/services/world_lock_guard.dart';
+import '../../core/services/canvas_filter_remapper.dart';
 import '../../data/database/app_database.dart';
 import 'world_lore_trash_helper.dart';
 import 'world_story_trash_helper.dart';
@@ -297,23 +298,43 @@ class WorldTrashHandler {
     onInvalidate(world.id);
   }
 
-  String _remapSceneCharacterIds(String rawJson, Map<int, int> charIdMap) {
+  /// Maps an id of the snapshot to its restored counterpart.
+  ///
+  /// An id the snapshot does not cover belongs to something that had been
+  /// deleted on its own before. It is kept, so that restoring that later finds
+  /// its references again, unless something else uses the id by now.
+  Future<int?> _mapId(Map<int, int> idMap, TableInfo table, int oldId) async {
+    final mapped = idMap[oldId];
+    if (mapped != null) return mapped;
+    final taken = await db
+        .customSelect(
+          'SELECT 1 FROM "${table.actualTableName}" WHERE id = ?',
+          variables: [Variable.withInt(oldId)],
+        )
+        .get();
+    return taken.isEmpty ? oldId : null;
+  }
+
+  Future<String> _remapSceneCharacterIds(
+    String rawJson,
+    Map<int, int> charIdMap,
+  ) async {
+    final Object? decoded;
     try {
-      final dynamic decoded = jsonDecode(rawJson);
-      if (decoded is List) {
-        final remapped = <dynamic>[];
-        for (final item in decoded) {
-          final parsedId = int.tryParse(item.toString());
-          if (parsedId != null && charIdMap.containsKey(parsedId)) {
-            remapped.add(charIdMap[parsedId]!);
-          } else {
-            remapped.add(item);
-          }
-        }
-        return jsonEncode(remapped);
-      }
-    } catch (_) {}
-    return rawJson;
+      decoded = jsonDecode(rawJson);
+    } on FormatException {
+      return rawJson;
+    }
+    if (decoded is! List) return rawJson;
+    final remapped = <dynamic>[];
+    for (final item in decoded) {
+      final oldId = int.tryParse('$item');
+      final mapped = oldId == null
+          ? item
+          : await _mapId(charIdMap, db.characters, oldId);
+      if (mapped != null) remapped.add(mapped);
+    }
+    return jsonEncode(remapped);
   }
 
   /// 恢复世界观（检测主键冲突：无冲突时保留原主键以完全向后兼容，冲突时分配新主键并完整重映射所有引用）
@@ -519,24 +540,10 @@ class WorldTrashHandler {
       for (final r in relationsData) {
         final rm = r as Map<String, dynamic>;
         final oldRelId = rm['id'] as int;
-        final mappedFromId =
-            charIdMap[rm['fromCharacterId'] as int] ??
-            (rm['fromCharacterId'] as int);
-        final mappedToId =
-            charIdMap[rm['toCharacterId'] as int] ??
-            (rm['toCharacterId'] as int);
-
-        final fromExists =
-            (await (db.select(
-              db.characters,
-            )..where((c) => c.id.equals(mappedFromId))).getSingleOrNull()) !=
-            null;
-        final toExists =
-            (await (db.select(
-              db.characters,
-            )..where((c) => c.id.equals(mappedToId))).getSingleOrNull()) !=
-            null;
-        if (!fromExists || !toExists) continue;
+        // An unmapped id may by now belong to a character of another world.
+        final mappedFromId = charIdMap[rm['fromCharacterId'] as int];
+        final mappedToId = charIdMap[rm['toCharacterId'] as int];
+        if (mappedFromId == null || mappedToId == null) continue;
 
         final collides =
             (await (db.select(
@@ -582,7 +589,13 @@ class WorldTrashHandler {
                 viewportX: Value((cm['viewportX'] as num?)?.toDouble() ?? 0.0),
                 viewportY: Value((cm['viewportY'] as num?)?.toDouble() ?? 0.0),
                 zoomScale: Value((cm['zoomScale'] as num?)?.toDouble() ?? 1.0),
-                filterConfig: Value(cm['filterConfig'] as String?),
+                filterConfig: Value(
+                  remapCanvasFilterConfig(
+                    cm['filterConfig'] as String?,
+                    groupIdMap,
+                    charIdMap,
+                  ),
+                ),
                 createdAt: Value(DateTime.parse(cm['createdAt'] as String)),
                 updatedAt: Value(DateTime.parse(cm['updatedAt'] as String)),
               ),
@@ -593,18 +606,11 @@ class WorldTrashHandler {
       // 5. 恢复布局
       for (final l in layoutsData) {
         final lm = l as Map<String, dynamic>;
-        final rawCharId = lm['characterId'] as int;
-        final mappedCharId = charIdMap[rawCharId] ?? rawCharId;
+        final mappedCharId = charIdMap[lm['characterId'] as int];
         final rawCanvasId = lm['canvasId'] as int?;
-        final mappedCanvasId = rawCanvasId != null
-            ? (canvasIdMap[rawCanvasId] ?? rawCanvasId)
-            : null;
-        if (mappedCanvasId != null) {
-          final canvasExists = await db.canvasDao.getCanvasById(mappedCanvasId);
-          if (canvasExists == null || canvasExists.worldId != restoredWorldId) {
-            continue;
-          }
-        }
+        final mappedCanvasId = canvasIdMap[rawCanvasId];
+        if (mappedCharId == null) continue;
+        if (rawCanvasId != null && mappedCanvasId == null) continue;
         await db.trashDao.saveLayout(
           GraphLayoutsCompanion(
             characterId: Value(mappedCharId),
@@ -772,16 +778,28 @@ class WorldTrashHandler {
         final rm = rev as Map<String, dynamic>;
         final entityType = rm['entityType'] as String;
         final oldEntityId = rm['entityId'] as int;
-        final int mappedEntityId;
+        final int? mappedEntityId;
         switch (entityType) {
           case 'character':
-            mappedEntityId = charIdMap[oldEntityId] ?? oldEntityId;
+            mappedEntityId = await _mapId(
+              charIdMap,
+              db.characters,
+              oldEntityId,
+            );
             break;
           case 'lore':
-            mappedEntityId = loreIdMap[oldEntityId] ?? oldEntityId;
+            mappedEntityId = await _mapId(
+              loreIdMap,
+              db.loreEntities,
+              oldEntityId,
+            );
             break;
           case 'event':
-            mappedEntityId = eventIdMap[oldEntityId] ?? oldEntityId;
+            mappedEntityId = await _mapId(
+              eventIdMap,
+              db.timelineEvents,
+              oldEntityId,
+            );
             break;
           case 'world':
             mappedEntityId = restoredWorldId;
@@ -790,6 +808,7 @@ class WorldTrashHandler {
             mappedEntityId = oldEntityId;
             break;
         }
+        if (mappedEntityId == null) continue;
         final oldRevId = rm['id'] as int?;
         final collides = oldRevId == null
             ? true
@@ -883,7 +902,7 @@ class WorldTrashHandler {
             final mappedPovId = rawPovId != null ? charIdMap[rawPovId] : null;
             final rawLocId = scm['locationId'] as int?;
             final mappedLocId = rawLocId != null ? loreIdMap[rawLocId] : null;
-            final remappedCharacterIds = _remapSceneCharacterIds(
+            final remappedCharacterIds = await _remapSceneCharacterIds(
               scm['characterIds'] as String? ?? '[]',
               charIdMap,
             );

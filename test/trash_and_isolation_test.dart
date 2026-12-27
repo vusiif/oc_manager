@@ -25,6 +25,114 @@ void main() {
     await db.close();
   });
 
+  test(
+    'DATA-04: a world restored next to reused ids keeps to itself',
+    () async {
+      Future<int> world(String name) =>
+          db.into(db.worlds).insert(WorldsCompanion.insert(name: name));
+      Future<int> character(int worldId, String name, {int? id}) => db
+          .into(db.characters)
+          .insert(
+            CharactersCompanion.insert(
+              id: Value.absentIfNull(id),
+              worldId: worldId,
+              name: name,
+            ),
+          );
+
+      final worldId = await world('旧世界');
+      final hero = await character(worldId, '主角');
+      const erased = 900;
+      const trashed = 5000;
+      final groupId = await db
+          .into(db.groups)
+          .insert(GroupsCompanion.insert(worldId: worldId, name: '王国'));
+      await db
+          .into(db.graphCanvases)
+          .insert(
+            GraphCanvasesCompanion.insert(
+              worldId: worldId,
+              name: '主画布',
+              filterConfig: Value(
+                jsonEncode({
+                  'selectedGroupId': groupId,
+                  'aliasPositions': {
+                    'alias_$hero': [1, 2],
+                  },
+                }),
+              ),
+            ),
+          );
+      final workId = await db.storyDao.createWork(
+        StoryWorksCompanion.insert(worldId: worldId, title: '作品'),
+      );
+      final chapterId = await db.storyDao.createChapter(
+        StoryChaptersCompanion.insert(workId: workId, title: '章'),
+      );
+      await db.storyDao.createScene(
+        StoryScenesCompanion.insert(
+          chapterId: chapterId,
+          title: '场景',
+          characterIds: Value('[$hero,$erased,$trashed]'),
+        ),
+      );
+      await db
+          .into(db.entityRevisions)
+          .insert(
+            EntityRevisionsCompanion.insert(
+              worldId: worldId,
+              entityType: 'character',
+              entityId: erased,
+              title: const Value('旧快照'),
+              content: '{}',
+            ),
+          );
+
+      final actions = container.read(trashActionsProvider);
+      await actions.deleteWorld(await db.worldDao.getWorldById(worldId));
+
+      // Everything the old world used is taken by another one now.
+      final other = await world('新世界');
+      await character(other, '路人甲', id: hero);
+      await character(other, '路人乙', id: erased);
+      await db
+          .into(db.groups)
+          .insert(
+            GroupsCompanion.insert(
+              id: Value(groupId),
+              worldId: other,
+              name: '别的阵营',
+            ),
+          );
+      await actions.restoreWorld((await db.trashDao.getAllTrash()).single);
+
+      final restored = (await db.worldDao.getAllWorlds()).singleWhere(
+        (w) => w.name == '旧世界',
+      );
+      final newHero = (await db.characterDao.getCharactersByWorld(
+        restored.id,
+      )).single.id;
+      final newGroup =
+          (await db.groupDao.watchGroupsByWorld(restored.id).first).single.id;
+      expect(newHero, isNot(hero));
+      expect(newGroup, isNot(groupId));
+
+      final scene = (await db.select(db.storyScenes).get()).single;
+      expect(jsonDecode(scene.characterIds), [newHero, trashed]);
+      final canvas = (await db.select(db.graphCanvases).get()).singleWhere(
+        (c) => c.worldId == restored.id,
+      );
+      expect(jsonDecode(canvas.filterConfig!), {
+        'selectedGroupId': newGroup,
+        'aliasPositions': {
+          'alias_$newHero': [1, 2],
+        },
+      });
+      // It would show up in the history of a character of the other world.
+      expect(await db.select(db.entityRevisions).get(), isEmpty);
+    },
+  );
+
   group('World Isolation Tests (B-02)', () {
     test('Cross-world character group assignment should be rejected', () async {
       // 1. 创建世界观 1 与分组 1

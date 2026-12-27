@@ -110,6 +110,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Restoring a backup replaces the database.
+    ref.listen(databaseProvider, (_, _) async {
+      _selectedWorldId = null;
+      await _loadWorlds();
+      if (mounted) await _executeSearch();
+    });
     return Scaffold(
       appBar: AppBar(
         title: Semantics(

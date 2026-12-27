@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:oc_manager/data/database/app_database.dart';
+import '../../util/wiki_link_parser.dart';
 import '../consistency_models.dart';
 import '../consistency_rule.dart';
 import '../timeline_date_parser.dart';
@@ -134,8 +135,13 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
     // 预解析角色的生卒年（保留纪元信息以便跨纪元保护）
     final birthParsedMap = <int, ParsedYearResult>{};
     final deathParsedMap = <int, ParsedYearResult>{};
+    final eventsByCharacter = <int, List<TimelineEvent>>{};
+    for (final event in context.events) {
+      final charId = event.characterId;
+      if (charId != null) (eventsByCharacter[charId] ??= []).add(event);
+    }
     for (final char in context.characters) {
-      final charEvents = context.events.where((e) => e.characterId == char.id);
+      final charEvents = eventsByCharacter[char.id] ?? const <TimelineEvent>[];
       for (final ev in charEvents) {
         final parsed = TimelineDateParser.parseYear(ev.year);
         if (!parsed.hasExactYear) continue;
@@ -209,37 +215,31 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
 
           final parsed = TimelineDateParser.parseYear(scene.timelineTime);
           if (!parsed.hasExactYear) continue;
+          // 回忆/倒叙不属于主线：自身不检查，也不作为后续场景的比较基准
+          if (_isFlashback(scene, chapter)) continue;
 
           if (prevTimedScene != null &&
               prevParsed != null &&
               parsed.isComparableWith(prevParsed)) {
             if (parsed.year! < prevParsed.year!) {
-              // 出现时间倒流，检查是否为合法回忆/倒叙
-              final isFlashbackCur = _isFlashback(scene, chapter);
-              final isFlashbackPrev = _isFlashback(
-                prevTimedScene,
-                chaptersMap[prevTimedScene.chapterId],
+              issues.add(
+                ConsistencyIssue(
+                  id: 'story_timeline_inverted_${scene.id}_${prevTimedScene.id}',
+                  ruleId: ruleId,
+                  category: category,
+                  severity: IssueSeverity.warning,
+                  title: '分镜场景时序发生倒错',
+                  description:
+                      '在作品《${work.title}》中，场景《${scene.title}》排在《${prevTimedScene.title}》之后，但发生时间(${scene.timelineTime})早于前序场景(${prevTimedScene.timelineTime})，疑似时间顺序倒错或缺少“回忆/倒叙”标记。',
+                  suggestion:
+                      '若该场景为插叙、昔日往事或倒叙片段，请在场景标题、分卷名或分镜要点中包含“回忆/倒叙”字样；否则请调整场景在大纲中的前后顺序。',
+                  evidence:
+                      '前序场景: 《${prevTimedScene.title}》(时间: ${prevTimedScene.timelineTime}) -> 本场景: 《${scene.title}》(时间: ${scene.timelineTime})',
+                  targetType: 'story',
+                  targetId: scene.id,
+                  targetName: '《${work.title}》${scene.title}',
+                ),
               );
-              if (!isFlashbackCur && !isFlashbackPrev) {
-                issues.add(
-                  ConsistencyIssue(
-                    id: 'story_timeline_inverted_${scene.id}_${prevTimedScene.id}',
-                    ruleId: ruleId,
-                    category: category,
-                    severity: IssueSeverity.warning,
-                    title: '分镜场景时序发生倒错',
-                    description:
-                        '在作品《${work.title}》中，场景《${scene.title}》排在《${prevTimedScene.title}》之后，但发生时间(${scene.timelineTime})早于前序场景(${prevTimedScene.timelineTime})，疑似时间顺序倒错或缺少“回忆/倒叙”标记。',
-                    suggestion:
-                        '若该场景为插叙、昔日往事或倒叙片段，请在场景标题、分卷名或分镜要点中包含“回忆/倒叙”字样；否则请调整场景在大纲中的前后顺序。',
-                    evidence:
-                        '前序场景: 《${prevTimedScene.title}》(时间: ${prevTimedScene.timelineTime}) -> 本场景: 《${scene.title}》(时间: ${scene.timelineTime})',
-                    targetType: 'story',
-                    targetId: scene.id,
-                    targetName: '《${work.title}》${scene.title}',
-                  ),
-                );
-              }
             }
           }
 
@@ -332,16 +332,15 @@ class StoryTimelineConsistencyRule extends ConsistencyRule {
         final sceneParsed = TimelineDateParser.parseYear(scene.timelineTime);
         if (!sceneParsed.hasExactYear) continue;
 
-        // 提取场景文本中匹配的编年史大事件
-        final fullText = '${scene.title} ${scene.summary} ${scene.content}';
-        for (final entry in eventTitleMap.entries) {
-          final eventTitle = entry.key;
-          final matchingEvents = entry.value;
-
-          // 匹配 [[事件]] 或场景标题精确与事件同名
-          final isMentioned =
-              fullText.contains('[[$eventTitle]]') || scene.title == eventTitle;
-          if (!isMentioned) continue;
+        // 匹配 [[事件]]、[[事件|别名]] 或场景标题精确与事件同名
+        final mentionedTitles = {
+          scene.title.trim(),
+          for (final text in [scene.title, scene.summary, scene.content])
+            ...WikiLinkParser.extractTargetNames(text),
+        };
+        for (final eventTitle in mentionedTitles) {
+          final matchingEvents = eventTitleMap[eventTitle];
+          if (matchingEvents == null) continue;
 
           final comparableEvents = <(TimelineEvent, ParsedYearResult)>[];
           bool hasYearMatch = false;
