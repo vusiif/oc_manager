@@ -23,8 +23,12 @@ actual=$("$apksigner" verify --print-certs "$output" | tr -d '\r' |
   sed -n 's/.*certificate SHA-256 digest: //p' | sort -u)
 [ "$actual" = "$expected" ] || fail "signed with $actual, expected $expected"
 
+"$tools/zipalign" -c -p 4 "$output" || fail "the APK is not aligned"
+
 info=$("$tools/aapt2" dump badging "$output" | tr -d '\r')
 grep -q "^package: name='io.github.vusiif.ocmanager' " <<< "$info" || fail "wrong package name"
 grep -q "^package: .* versionName='$version' " <<< "$info" || fail "version is not $version"
+build=$(tr -d '\r' < pubspec.yaml | sed -n 's/^version: .*+\([0-9]*\)$/\1/p')
+grep -q "^package: .* versionCode='$build' " <<< "$info" || fail "build number is not $build"
 ! grep -q '^application-debuggable' <<< "$info" || fail "the APK is debuggable"
 echo "signed $output with $actual"

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../data/database/daos/settings_dao.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/world_provider.dart';
@@ -163,15 +164,28 @@ class RecentItemsLogic {
 class RecentItemsNotifier extends Notifier<List<RecentItem>> {
   static const _settingsKey = 'recent_items_v1';
 
+  late Future<void> _loaded;
+
   @override
   List<RecentItem> build() {
-    _load(ref);
+    _loaded = _load(ref, ref.watch(settingsDaoProvider));
     return const [];
   }
 
-  Future<void> _load(Ref ref) async {
+  /// Applies [change] to the saved items. Before they are loaded, a change
+  /// would be lost or, worse, overwrite all of them.
+  Future<void> _update(
+    List<RecentItem> Function(List<RecentItem> items) change,
+  ) async {
+    await _loaded;
+    if (!ref.mounted) return;
+    state = change(state);
+    await _persist();
+  }
+
+  Future<void> _load(Ref ref, SettingsDao dao) async {
     try {
-      final raw = await ref.read(settingsDaoProvider).getValue(_settingsKey);
+      final raw = await dao.getValue(_settingsKey);
       if (!ref.mounted) return;
       state = RecentItemsLogic.decode(raw);
     } catch (_) {}
@@ -189,18 +203,15 @@ class RecentItemsNotifier extends Notifier<List<RecentItem>> {
     required int worldId,
     required String worldName,
   }) async {
-    state = RecentItemsLogic.upsertItem(
-      state,
-      RecentItem(
-        type: RecentItemType.world,
-        id: worldId,
-        worldId: worldId,
-        title: worldName,
-        subtitle: '世界观',
-        accessedAt: DateTime.now(),
-      ),
+    final item = RecentItem(
+      type: RecentItemType.world,
+      id: worldId,
+      worldId: worldId,
+      title: worldName,
+      subtitle: '世界观',
+      accessedAt: DateTime.now(),
     );
-    await _persist();
+    await _update((items) => RecentItemsLogic.upsertItem(items, item));
   }
 
   Future<void> recordCharacter({
@@ -209,33 +220,29 @@ class RecentItemsNotifier extends Notifier<List<RecentItem>> {
     required String characterName,
     String worldName = '',
   }) async {
-    state = RecentItemsLogic.upsertItem(
-      state,
-      RecentItem(
-        type: RecentItemType.character,
-        id: characterId,
-        worldId: worldId,
-        title: characterName,
-        subtitle: worldName.isNotEmpty ? worldName : '人物档案',
-        accessedAt: DateTime.now(),
-      ),
+    final item = RecentItem(
+      type: RecentItemType.character,
+      id: characterId,
+      worldId: worldId,
+      title: characterName,
+      subtitle: worldName.isNotEmpty ? worldName : '人物档案',
+      accessedAt: DateTime.now(),
     );
-    await _persist();
+    await _update((items) => RecentItemsLogic.upsertItem(items, item));
   }
 
   Future<void> togglePin(String uniqueKey) async {
-    state = RecentItemsLogic.togglePin(state, uniqueKey);
-    await _persist();
+    await _update((items) => RecentItemsLogic.togglePin(items, uniqueKey));
   }
 
   Future<void> removeItem(String uniqueKey) async {
-    state = state.where((e) => e.uniqueKey != uniqueKey).toList();
-    await _persist();
+    await _update(
+      (items) => items.where((e) => e.uniqueKey != uniqueKey).toList(),
+    );
   }
 
   Future<void> clearUnpinned() async {
-    state = state.where((e) => e.isPinned).toList();
-    await _persist();
+    await _update((items) => items.where((e) => e.isPinned).toList());
   }
 
   /// Resolves world name from provider and records access.

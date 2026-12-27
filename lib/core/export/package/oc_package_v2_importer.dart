@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../../data/database/app_database.dart';
+import '../../services/canvas_filter_remapper.dart';
 import '../models/export_bundle.dart';
 
 class PackageV2ImportCounts {
@@ -21,11 +22,6 @@ class PackageV2ImportCounts {
 class OcPackageV2Importer {
   static const int _inClauseChunkSize = 450;
 
-  static final RegExp _unionAliasKeyPattern = RegExp(
-    r'^alias_(\d+)_u_(\d+(?:_\d+)*)$',
-  );
-  static final RegExp _genericAliasKeyPattern = RegExp(r'^alias_(\d+)(_.*)?$');
-
   final AppDatabase db;
 
   OcPackageV2Importer(this.db);
@@ -37,93 +33,6 @@ class OcPackageV2Importer {
   static double? _asDouble(Object? value) => (value as num?)?.toDouble();
 
   static bool? _asBool(Object? value) => value is bool ? value : null;
-
-  static String? _remapAliasPositionKey(
-    String key,
-    Map<int, int> oldCharIdToNew,
-  ) {
-    final unionMatch = _unionAliasKeyPattern.firstMatch(key);
-    if (unionMatch != null) {
-      final oldCharId = int.tryParse(unionMatch.group(1)!);
-      final newCharId = oldCharId != null ? oldCharIdToNew[oldCharId] : null;
-      if (newCharId == null) return null;
-
-      final rawParents = unionMatch.group(2)!.split('_');
-      final mappedParents = <int>[];
-      for (final token in rawParents) {
-        final oldPid = int.tryParse(token);
-        final newPid = oldPid != null ? oldCharIdToNew[oldPid] : null;
-        if (newPid == null) return null;
-        mappedParents.add(newPid);
-      }
-      mappedParents.sort();
-      return 'alias_${newCharId}_u_${mappedParents.join('_')}';
-    }
-
-    final genericMatch = _genericAliasKeyPattern.firstMatch(key);
-    if (genericMatch != null) {
-      final oldCharId = int.tryParse(genericMatch.group(1)!);
-      final newCharId = oldCharId != null ? oldCharIdToNew[oldCharId] : null;
-      if (newCharId == null) return null;
-      final suffix = genericMatch.group(2) ?? '';
-      return 'alias_$newCharId$suffix';
-    }
-
-    return null;
-  }
-
-  static String? _remapFilterConfig(
-    String? rawFilterConfig,
-    Map<int, int> oldGroupIdToNew,
-    Map<int, int> oldCharIdToNew,
-  ) {
-    if (rawFilterConfig == null || rawFilterConfig.trim().isEmpty) {
-      return null;
-    }
-    try {
-      final decoded = jsonDecode(rawFilterConfig);
-      if (decoded is! Map<String, dynamic>) {
-        return null;
-      }
-      final remapped = Map<String, dynamic>.from(decoded);
-
-      if (remapped.containsKey('selectedGroupId')) {
-        final oldGid = _asInt(remapped['selectedGroupId']);
-        final newGid = oldGid != null ? oldGroupIdToNew[oldGid] : null;
-        if (newGid != null) {
-          remapped['selectedGroupId'] = newGid;
-        } else {
-          remapped.remove('selectedGroupId');
-        }
-      }
-
-      if (remapped.containsKey('aliasPositions')) {
-        final rawAliases = remapped['aliasPositions'];
-        if (rawAliases is Map) {
-          final mappedAliases = <String, dynamic>{};
-          for (final entry in rawAliases.entries) {
-            final key = entry.key?.toString();
-            if (key == null || key.isEmpty) continue;
-            final mappedKey = _remapAliasPositionKey(key, oldCharIdToNew);
-            if (mappedKey != null) {
-              mappedAliases[mappedKey] = entry.value;
-            }
-          }
-          if (mappedAliases.isNotEmpty) {
-            remapped['aliasPositions'] = mappedAliases;
-          } else {
-            remapped.remove('aliasPositions');
-          }
-        } else {
-          remapped.remove('aliasPositions');
-        }
-      }
-
-      return remapped.isEmpty ? null : jsonEncode(remapped);
-    } catch (_) {
-      return null;
-    }
-  }
 
   Future<void> _deleteInChunks(
     Iterable<int> ids,
@@ -462,7 +371,7 @@ class OcPackageV2Importer {
         final rawName =
             _asString(cvJson['name']) ??
             (canvasType == 'family' ? '家谱画布' : '关系画布');
-        final remappedFilterConfig = _remapFilterConfig(
+        final remappedFilterConfig = remapCanvasFilterConfig(
           _asString(cvJson['filterConfig']),
           oldGroupIdToNew,
           oldCharIdToNew,

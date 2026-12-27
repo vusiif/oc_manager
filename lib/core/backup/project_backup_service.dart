@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
@@ -105,27 +106,13 @@ class ProjectBackupService {
   /// Space reserved for `manifest.json`, which is written last.
   static const _manifestReserveBytes = 64 * 1024;
 
-  /// Large bundles are unpacked synchronously entry by entry; yielding after
-  /// this many bytes keeps the UI responsive.
-  static const _yieldIntervalBytes = 8 * 1024 * 1024;
-
-  SafeZipSession _newZipSession() => SafeZipSession(
-    maxFileCount: limits.maxFileCount,
-    maxSingleFileBytes: limits.maxSingleFileBytes,
-    maxTotalBytes: limits.maxTotalBytes,
-    archiveLabel: '备份包',
-  );
-
-  static Future<void> Function() _uiYielder(SafeZipSession session) {
-    var lastBytes = 0;
-    return () async {
-      if (session.totalDecompressedBytes - lastBytes < _yieldIntervalBytes) {
-        return;
-      }
-      lastBytes = session.totalDecompressedBytes;
-      await Future<void>.delayed(Duration.zero);
-    };
-  }
+  static SafeZipSession _newZipSession(ProjectBackupLimits limits) =>
+      SafeZipSession(
+        maxFileCount: limits.maxFileCount,
+        maxSingleFileBytes: limits.maxSingleFileBytes,
+        maxTotalBytes: limits.maxTotalBytes,
+        archiveLabel: '备份包',
+      );
 
   /// Rejects a project that [_newZipSession] would refuse to read back.
   void _assertExportable(File databaseFile, List<(File, String)> mediaFiles) {
@@ -294,7 +281,22 @@ class ProjectBackupService {
 
   /// Inspects a backup file (either .db or .zip) and verifies its integrity
   /// without ever mutating the inspected file.
-  Future<BackupInspectionResult> inspectBackup(String filePath) async {
+  Future<BackupInspectionResult> inspectBackup(String filePath) =>
+      _inspectInBackground(filePath, limits);
+
+  // Static, so that the closure sent to the isolate cannot capture the service
+  // and its database connection.
+  static Future<BackupInspectionResult> _inspectInBackground(
+    String filePath,
+    ProjectBackupLimits limits, {
+    bool verifyContents = true,
+  }) => Isolate.run(() => _inspect(filePath, limits, verifyContents));
+
+  static Future<BackupInspectionResult> _inspect(
+    String filePath,
+    ProjectBackupLimits limits,
+    bool verifyContents,
+  ) async {
     final file = File(filePath);
     if (!await file.exists()) {
       throw Exception('备份文件不存在: $filePath');
@@ -314,11 +316,16 @@ class ProjectBackupService {
       return _inspectDatabaseSnapshot(file, fileLength);
     } else {
       // Treat as zip / project bundle
-      return await _inspectProjectBundle(file, fileLength);
+      return await _inspectProjectBundle(
+        file,
+        fileLength,
+        limits,
+        verifyContents,
+      );
     }
   }
 
-  void _assertRequiredCoreTables(sqlite.Database rawDb) {
+  static void _assertRequiredCoreTables(sqlite.Database rawDb) {
     final rows = rawDb.select(
       "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('worlds', 'characters');",
     );
@@ -337,7 +344,10 @@ class ProjectBackupService {
 
   /// Opens [file] strictly READ-ONLY via sqlite3 so inspection NEVER runs
   /// Drift `onUpgrade` or modifies the user's backup `.db` file.
-  BackupInspectionResult _inspectDatabaseSnapshot(File file, int fileLength) {
+  static BackupInspectionResult _inspectDatabaseSnapshot(
+    File file,
+    int fileLength,
+  ) {
     final rawDb = sqlite.sqlite3.open(
       file.path,
       mode: sqlite.OpenMode.readOnly,
@@ -383,7 +393,7 @@ class ProjectBackupService {
 
   /// Validates a staged or restored SQLite database file strictly READ-ONLY,
   /// returning its `PRAGMA user_version`.
-  int _validateDatabaseFileReadOnly(File file) {
+  static int _validateDatabaseFileReadOnly(File file, int supportedVersion) {
     final rawDb = sqlite.sqlite3.open(
       file.path,
       mode: sqlite.OpenMode.readOnly,
@@ -403,9 +413,9 @@ class ProjectBackupService {
       final actualSchemaVersion = versionRows.isNotEmpty
           ? (versionRows.first.values.first as num?)?.toInt() ?? 0
           : 0;
-      if (actualSchemaVersion > db.schemaVersion) {
+      if (actualSchemaVersion > supportedVersion) {
         throw Exception(
-          '备份数据库版本 (v$actualSchemaVersion) 高于当前应用支持版本 (v${db.schemaVersion})，无法恢复',
+          '备份数据库版本 (v$actualSchemaVersion) 高于当前应用支持版本 (v$supportedVersion)，无法恢复',
         );
       }
 
@@ -415,12 +425,13 @@ class ProjectBackupService {
     }
   }
 
-  Future<BackupInspectionResult> _inspectProjectBundle(
+  static Future<BackupInspectionResult> _inspectProjectBundle(
     File file,
     int fileLength,
+    ProjectBackupLimits limits,
+    bool verifyContents,
   ) async {
-    final zipSession = _newZipSession();
-    final yieldToUi = _uiYielder(zipSession);
+    final zipSession = _newZipSession(limits);
 
     late Uint8List manifestBytes;
 
@@ -438,10 +449,9 @@ class ProjectBackupService {
       Uint8List? extractedManifest;
       for (final f in archive.files) {
         if (f.isDirectory) continue;
-        await yieldToUi();
         if (f.name == 'manifest.json' && extractedManifest == null) {
           extractedManifest = zipSession.readEntryBytes(f);
-        } else {
+        } else if (verifyContents) {
           zipSession.verifyEntryActualSize(f);
         }
       }
@@ -482,13 +492,126 @@ class ProjectBackupService {
     );
   }
 
+  static Future<void> _validateInBackground(String path, int version) =>
+      Isolate.run(() => _validateDatabaseFileReadOnly(File(path), version));
+
+  /// Unpacks and verifies a bundle away from the UI, which even a single large
+  /// entry would otherwise freeze. Returns the number of media files.
+  static Future<int> _stageBundleInBackground({
+    required String backupPath,
+    required String stagedDbPath,
+    required String stagedMediaPath,
+    required String? expectedChecksum,
+    required int supportedVersion,
+    required ProjectBackupLimits limits,
+  }) => Isolate.run(
+    () => _stageBundle(
+      backupPath: backupPath,
+      stagedDbPath: stagedDbPath,
+      stagedMediaPath: stagedMediaPath,
+      expectedChecksum: expectedChecksum,
+      supportedVersion: supportedVersion,
+      limits: limits,
+    ),
+  );
+
+  static Future<int> _stageBundle({
+    required String backupPath,
+    required String stagedDbPath,
+    required String stagedMediaPath,
+    required String? expectedChecksum,
+    required int supportedVersion,
+    required ProjectBackupLimits limits,
+  }) async {
+    final stagedDbFile = File(stagedDbPath);
+    final stagedMediaDir = await Directory(
+      stagedMediaPath,
+    ).create(recursive: true);
+    var mediaCount = 0;
+    final canonicalStagedMedia = p.canonicalize(stagedMediaDir.path);
+
+    final zipSession = _newZipSession(limits);
+
+    bool foundDb = false;
+
+    await zipSession.openAndRun(backupPath, (archive) async {
+      if (archive.findFile('database.db') == null) {
+        throw Exception('备份包中未找到 database.db');
+      }
+
+      for (final f in archive.files) {
+        if (f.isDirectory) continue;
+
+        if (f.name == 'database.db') {
+          zipSession.extractEntryToFile(f, stagedDbFile.path);
+          foundDb = true;
+          continue;
+        }
+
+        if (f.name.startsWith('media/') && !f.name.endsWith('/')) {
+          final relPath = f.name.substring('media/'.length).trim();
+          if (relPath.isEmpty) continue;
+
+          final normalizedRel = relPath.replaceAll(r'\', '/');
+          if (p.isAbsolute(relPath) ||
+              normalizedRel.startsWith('/') ||
+              normalizedRel.split('/').any((seg) => seg == '..')) {
+            throw Exception('安全拦截：检测到非法路径穿越攻击 (Path Traversal: $relPath)');
+          }
+
+          final ext = p.extension(normalizedRel).toLowerCase();
+          if (!allowedBackupMediaExtensions.contains(ext)) {
+            throw Exception('安全拦截：备份包包含非法媒体文件扩展名 [$ext]');
+          }
+
+          final targetStagedPath = p.join(stagedMediaDir.path, normalizedRel);
+          final canonicalTarget = p.canonicalize(targetStagedPath);
+          if (!p.isWithin(canonicalStagedMedia, canonicalTarget)) {
+            throw Exception('安全拦截：检测到非法路径穿越攻击 (Path Traversal: $relPath)');
+          }
+
+          zipSession.extractEntryToFile(f, canonicalTarget);
+          mediaCount++;
+        } else {
+          zipSession.verifyEntryActualSize(f);
+        }
+      }
+    });
+
+    if (!foundDb || !await stagedDbFile.exists()) {
+      throw Exception('备份包中未找到 database.db');
+    }
+
+    // Require non-empty SHA-256 checksum in manifest.json and verify staged database.db
+    final checksum = expectedChecksum?.trim();
+    if (checksum == null || checksum.isEmpty) {
+      throw const FormatException(
+        '无效的项目备份包：manifest.json 缺少必需的 databaseSha256 校验和',
+      );
+    }
+    final actualDigest = await sha256.bind(stagedDbFile.openRead()).first;
+    if (actualDigest.toString().toLowerCase() != checksum.toLowerCase()) {
+      throw Exception('安全拦截：备份包数据库 SHA-256 校验和不匹配，文件可能已损坏或被篡改');
+    }
+
+    // Validate staged DB integrity & actual schema version strictly read-only
+    _validateDatabaseFileReadOnly(stagedDbFile, supportedVersion);
+    return mediaCount;
+  }
+
   /// Restores database and/or project media using staging extraction, integrity
   /// & checksum verification, WAL-safe rollback snapshot, and atomic dual swap.
   Future<RestoreResult> restoreBackup({
     required String backupPath,
     @visibleForTesting Future<void> Function()? onBeforeCommit,
   }) async {
-    final inspection = await inspectBackup(backupPath);
+    // Staging below reads and verifies every entry, so unpacking all of them
+    // here as well would only double the work.
+    final inspection = await _inspectInBackground(
+      backupPath,
+      limits,
+      verifyContents: false,
+    );
 
     if (inspection.schemaVersion > db.schemaVersion) {
       throw Exception(
@@ -526,83 +649,16 @@ class ProjectBackupService {
       // 1. Stage & validate everything BEFORE touching live DB or media
       if (inspection.type == BackupType.databaseOnly) {
         await File(backupPath).copy(stagedDbFile.path);
-        _validateDatabaseFileReadOnly(stagedDbFile);
+        await _validateInBackground(stagedDbFile.path, db.schemaVersion);
       } else {
-        await stagedMediaDir.create(recursive: true);
-        final canonicalStagedMedia = p.canonicalize(stagedMediaDir.path);
-
-        final zipSession = _newZipSession();
-        final yieldToUi = _uiYielder(zipSession);
-
-        bool foundDb = false;
-
-        await zipSession.openAndRun(backupPath, (archive) async {
-          if (archive.findFile('database.db') == null) {
-            throw Exception('备份包中未找到 database.db');
-          }
-
-          for (final f in archive.files) {
-            if (f.isDirectory) continue;
-            await yieldToUi();
-
-            if (f.name == 'database.db') {
-              zipSession.extractEntryToFile(f, stagedDbFile.path);
-              foundDb = true;
-              continue;
-            }
-
-            if (f.name.startsWith('media/') && !f.name.endsWith('/')) {
-              final relPath = f.name.substring('media/'.length).trim();
-              if (relPath.isEmpty) continue;
-
-              final normalizedRel = relPath.replaceAll(r'\', '/');
-              if (p.isAbsolute(relPath) ||
-                  normalizedRel.startsWith('/') ||
-                  normalizedRel.split('/').any((seg) => seg == '..')) {
-                throw Exception('安全拦截：检测到非法路径穿越攻击 (Path Traversal: $relPath)');
-              }
-
-              final ext = p.extension(normalizedRel).toLowerCase();
-              if (!allowedBackupMediaExtensions.contains(ext)) {
-                throw Exception('安全拦截：备份包包含非法媒体文件扩展名 [$ext]');
-              }
-
-              final targetStagedPath = p.join(
-                stagedMediaDir.path,
-                normalizedRel,
-              );
-              final canonicalTarget = p.canonicalize(targetStagedPath);
-              if (!p.isWithin(canonicalStagedMedia, canonicalTarget)) {
-                throw Exception('安全拦截：检测到非法路径穿越攻击 (Path Traversal: $relPath)');
-              }
-
-              zipSession.extractEntryToFile(f, canonicalTarget);
-              extractedMediaCount++;
-            } else {
-              zipSession.verifyEntryActualSize(f);
-            }
-          }
-        });
-
-        if (!foundDb || !await stagedDbFile.exists()) {
-          throw Exception('备份包中未找到 database.db');
-        }
-
-        // Require non-empty SHA-256 checksum in manifest.json and verify staged database.db
-        final expectedChecksum = inspection.checksum?.trim();
-        if (expectedChecksum == null || expectedChecksum.isEmpty) {
-          throw const FormatException(
-            '无效的项目备份包：manifest.json 缺少必需的 databaseSha256 校验和',
-          );
-        }
-        final actualDigest = await sha256.bind(stagedDbFile.openRead()).first;
-        if (actualDigest.toString().toLowerCase() !=
-            expectedChecksum.toLowerCase()) {
-          throw Exception('安全拦截：备份包数据库 SHA-256 校验和不匹配，文件可能已损坏或被篡改');
-        }
-
-        // Validate staged DB integrity & actual schema version strictly read-only
-        _validateDatabaseFileReadOnly(stagedDbFile);
+        extractedMediaCount = await _stageBundleInBackground(
+          backupPath: backupPath,
+          stagedDbPath: stagedDbFile.path,
+          stagedMediaPath: stagedMediaDir.path,
+          expectedChecksum: inspection.checksum,
+          supportedVersion: db.schemaVersion,
+          limits: limits,
+        );
       }
 
       // 2. Create consistent WAL-flushed rollback snapshot BEFORE closing db
@@ -640,7 +696,7 @@ class ProjectBackupService {
         await stagedDbFile.copy(dbFile.path);
 
         // Verify swapped DB read-only
-        _validateDatabaseFileReadOnly(dbFile);
+        await _validateInBackground(dbFile.path, db.schemaVersion);
 
         // 5. Swap media directory atomically (keeping old media backup until commit)
         if (inspection.type == BackupType.fullProject) {

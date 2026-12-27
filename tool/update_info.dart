@@ -3,7 +3,7 @@
 //
 //   dart run tool/update_info.dart keygen <private key file>
 //   dart run tool/update_info.dart check-key <private key file>
-//   dart run tool/update_info.dart sign <private key file> <content.json> <latest.json>
+//   dart run tool/update_info.dart sign <private key file> <content.json> <latest.json> [published latest.json]
 //   dart run tool/update_info.dart verify <latest.json>
 import 'dart:convert';
 import 'dart:io';
@@ -27,6 +27,14 @@ Future<void> main(List<String> args) async {
         stdout.writeln('私钥完好，应用接受它的签名。');
       case ['sign', final keyPath, final contentPath, final outputPath]:
         await _sign(keyPath, contentPath, outputPath);
+      case [
+        'sign',
+        final keyPath,
+        final contentPath,
+        final outputPath,
+        final publishedPath,
+      ]:
+        await _sign(keyPath, contentPath, outputPath, publishedPath);
       case ['verify', final path]:
         await _verify(File(path).readAsStringSync());
       default:
@@ -34,7 +42,7 @@ Future<void> main(List<String> args) async {
           '用法：\n'
           '  keygen <私钥文件>\n'
           '  check-key <私钥文件>\n'
-          '  sign <私钥文件> <内容.json> <latest.json>\n'
+          '  sign <私钥文件> <内容.json> <latest.json> [已发布的 latest.json]\n'
           '  verify <latest.json>',
         );
     }
@@ -115,7 +123,19 @@ Future<SimpleKeyPair> _readAcceptedKey(String path) async {
   return key;
 }
 
-Future<void> _sign(String keyPath, String contentPath, String output) async {
+/// Explains why apps that know [published] would ignore [next], if they would.
+String? staleSequenceProblem(UpdateManifest next, UpdateManifest published) =>
+    next.sequence > published.sequence
+    ? null
+    : '新序号 ${next.sequence} 不高于已发布的 ${published.sequence}，应用会忽略它。'
+          '请检查电脑时间是否正确。';
+
+Future<void> _sign(
+  String keyPath,
+  String contentPath,
+  String output, [
+  String? publishedPath,
+]) async {
   final key = await _readAcceptedKey(keyPath);
 
   final Object? content;
@@ -131,7 +151,18 @@ Future<void> _sign(String keyPath, String contentPath, String output) async {
   content['sequence'] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
   final payload = utf8.encode(jsonEncode(content));
-  UpdateManifest.parse(payload);
+  final manifest = UpdateManifest.parse(payload);
+  final published = publishedPath ?? output;
+  if (publishedPath != null || File(published).existsSync()) {
+    final problem = staleSequenceProblem(
+      manifest,
+      await SignedUpdateFile.open(
+        File(published).readAsStringSync(),
+        publicKeys: kUpdatePublicKeys,
+      ),
+    );
+    if (problem != null) throw _Failure(problem);
+  }
   final text = await SignedUpdateFile.seal(payload, keys: [key]);
   if (utf8.encode(text).length > maxUpdateInfoBytes) {
     throw const _Failure('更新信息过大，请缩短更新说明。');

@@ -11,7 +11,8 @@ class UpdateAvailable extends UpdateCheckResult {
   final UpdateManifest manifest;
   final UpdateDownload download;
 
-  /// Whether the official server answered; if not, GitHub is offered first.
+  /// Whether the official server knows this version. If it is down or still
+  /// serves an older file, GitHub is offered first.
   final bool officialReachable;
 
   const UpdateAvailable({
@@ -159,7 +160,8 @@ class UpdateService {
     return UpdateAvailable(
       manifest: newest,
       download: download,
-      officialReachable: official is UpdateManifest,
+      officialReachable:
+          official is UpdateManifest && official.sequence == newest.sequence,
     );
   }
 

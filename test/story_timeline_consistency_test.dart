@@ -51,6 +51,92 @@ void main() {
       updatedAt: DateTime.now(),
     );
 
+    StoryScene scene(
+      int id,
+      String title,
+      String time, {
+      String content = '',
+    }) => StoryScene(
+      id: id,
+      chapterId: 1,
+      title: title,
+      summary: '',
+      content: content,
+      timelineTime: time,
+      locationName: '',
+      povCharacterId: null,
+      characterIds: '[]',
+      sortOrder: id,
+      mood: '',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    );
+
+    Future<List<String>> issueIds(
+      List<StoryScene> scenes, {
+      List<TimelineEvent> events = const [],
+    }) async => [
+      for (final issue in await rule.evaluate(
+        ConsistencyContext(
+          worldId: 1,
+          characters: [testChar],
+          relations: [],
+          events: events,
+          lores: [],
+          galleries: [],
+          works: [testWork],
+          chapters: [testChapter1],
+          scenes: scenes,
+        ),
+      ))
+        issue.id,
+    ];
+
+    test('CORE-04: a flashback does not hide a later step back', () async {
+      final flashback = scene(2, '回忆：童年', '2010年');
+      expect(
+        await issueIds([
+          scene(1, '决战', '2030年'),
+          flashback,
+          scene(3, '归途', '2020年'),
+        ]),
+        ['story_timeline_inverted_3_1'],
+      );
+      expect(
+        await issueIds([
+          scene(1, '决战', '2030年'),
+          flashback,
+          scene(3, '归途', '2031年'),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('CORE-04: links with a display name count as mentions', () async {
+      final event = TimelineEvent(
+        id: 7,
+        worldId: 1,
+        characterId: null,
+        year: '1000年',
+        sortOrder: 0,
+        title: '圣城陷落',
+        description: '',
+        category: 'war',
+        importance: 1,
+        createdAt: DateTime(2026),
+      );
+      expect(
+        await issueIds(
+          [
+            scene(1, '城破', '1005年', content: '[[圣城陷落|那场浩劫]]之日'),
+            scene(2, '追思', '1006年', content: '圣城陷落那年'),
+          ],
+          events: [event],
+        ),
+        ['story_event_mismatch_1_7'],
+      );
+    });
+
     test('Rule metadata matches STORY-004 requirements', () {
       expect(rule.ruleId, equals('RULE_STORY_TIMELINE'));
       expect(rule.category, equals(IssueCategory.story));

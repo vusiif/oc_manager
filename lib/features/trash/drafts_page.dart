@@ -49,6 +49,8 @@ class _DraftsPageState extends ConsumerState<DraftsPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Restoring a backup replaces the database.
+    ref.listen(databaseProvider, (_, _) => _refreshDrafts());
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('草稿箱')),

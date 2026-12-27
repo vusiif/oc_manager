@@ -20,24 +20,21 @@ final charactersByGroupProvider = FutureProvider.family<List<Character>, int>((
   ref,
   groupId,
 ) async {
-  final characterIds = await ref
-      .read(groupDaoProvider)
-      .getCharacterIdsByGroup(groupId);
+  final groupDao = ref.watch(groupDaoProvider);
+  final characterDao = ref.watch(characterDaoProvider);
+  final characterIds = await groupDao.getCharacterIdsByGroup(groupId);
   if (characterIds.isEmpty) return [];
-  final allChars = await ref
-      .read(characterDaoProvider)
-      .getCharactersByIds(characterIds);
-  return allChars;
+  return characterDao.getCharactersByIds(characterIds);
 });
 
 // 获取世界观下未加入任何分组的人物列表
 final unassignedCharactersByWorldProvider =
     FutureProvider.family<List<Character>, int>((ref, worldId) async {
-      final ungroupedIds = await ref
-          .read(groupDaoProvider)
-          .getUngroupedCharacterIds(worldId);
+      final groupDao = ref.watch(groupDaoProvider);
+      final characterDao = ref.watch(characterDaoProvider);
+      final ungroupedIds = await groupDao.getUngroupedCharacterIds(worldId);
       if (ungroupedIds.isEmpty) return [];
-      return ref.read(characterDaoProvider).getCharactersByIds(ungroupedIds);
+      return characterDao.getCharactersByIds(ungroupedIds);
     });
 
 // 获取人物所属的分组 ID 列表
@@ -45,7 +42,7 @@ final characterGroupIdsProvider = FutureProvider.family<List<int>, int>((
   ref,
   characterId,
 ) async {
-  return ref.read(groupDaoProvider).getGroupIdsByCharacter(characterId);
+  return ref.watch(groupDaoProvider).getGroupIdsByCharacter(characterId);
 });
 
 final groupActionsProvider = Provider((ref) => GroupActions(ref));
