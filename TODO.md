@@ -223,7 +223,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
 -   [-] **UPDATE-001：检查更新并前往下载**（代码与测试已完成，位于 `lib/core/update/`、`lib/features/update/` 与 `tool/update_info.dart`，通过 `test/update_check_test.dart`、`test/update_ui_test.dart` 验证）
     -   **剩余**：建立 GitHub `update-info` 分支与服务器目录；在 Windows 和 Android 上用真实服务器实测；随 3.0.0 修改 README 各语言版。
     -   主、备公钥已填入 `update_config.dart`，由测试检查；私钥由维护者离线保管。
-    -   更新信息地址为 `https://ocmanager.07211011.xyz/oc-manager/v1/latest.json`（境外服务器）；同一份文件也放在 GitHub 仓库的专用分支，作为备用来源。
+    -   更新信息地址为 `https://ocmanager.icelolly.org/oc-manager/v1/latest.json`（境外服务器）；同一份文件也放在 GitHub 仓库的专用分支，作为备用来源。
     -   更新信息用 Ed25519 签名，应用内置主、备两把公钥。私钥由维护者离线保管，不放服务器或 GitHub。
     -   更新信息包含版本号、更新说明、各平台下载地址、文件大小、SHA-256、递增序号和当前官方域名。应用验签后才采用新域名并记住，因此换域名不需要发新版。
     -   启动时自动检查，默认开启，每天最多一次；首次启动先显示一次说明并可当场关闭，设置里提供开关与“立即检查”。

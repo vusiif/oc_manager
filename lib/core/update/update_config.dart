@@ -6,7 +6,7 @@ library;
 const String kUpdateAppId = 'io.github.vusiif.ocmanager';
 
 /// Official host used until signed update information names another one.
-const String kDefaultUpdateHost = 'ocmanager.07211011.xyz';
+const String kDefaultUpdateHost = 'ocmanager.icelolly.org';
 
 const String kUpdateInfoPath = '/oc-manager/v1/latest.json';
 
