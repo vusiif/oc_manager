@@ -90,6 +90,19 @@ abstract class GraphRepository {
     int status = 0,
   });
 
+  /// Deletes a character created by a quick action, unless it was edited or is
+  /// used elsewhere by now. Returns whether it is gone.
+  Future<bool> removeCharacterIfUntouched({
+    required int worldId,
+    required Character character,
+  });
+
+  /// Puts [character] back under its original id if it no longer exists.
+  Future<void> restoreCharacter({
+    required int worldId,
+    required Character character,
+  });
+
   Future<GraphCanvas> createCanvas({
     required int worldId,
     required String name,
@@ -549,6 +562,31 @@ class DriftGraphRepository implements GraphRepository {
       ),
     );
     return _db.characterDao.getCharacterById(id);
+  }
+
+  @override
+  Future<bool> removeCharacterIfUntouched({
+    required int worldId,
+    required Character character,
+  }) async {
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    return _db.characterDao.deleteIfUntouched(character);
+  }
+
+  @override
+  Future<void> restoreCharacter({
+    required int worldId,
+    required Character character,
+  }) async {
+    await WorldLockGuard.assertUnlocked(_db, worldId);
+    await _db.transaction(() async {
+      final existing = await _db.characterDao.getCharactersByIds([
+        character.id,
+      ]);
+      if (existing.isEmpty) {
+        await _db.characterDao.createCharacter(character.toCompanion(false));
+      }
+    });
   }
 
   @override

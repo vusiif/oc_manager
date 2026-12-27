@@ -514,7 +514,6 @@ void main() {
         expect(aliceIds, contains('relation_conflict_101_102'));
         expect(aliceIds, contains('media_gallery_missing_10'));
         expect(aliceIds, contains('timeline_event_after_death_3'));
-        expect(aliceIds, contains('timeline_alive_with_death_event_101'));
         expect(
           aliceIds.any((id) => id.startsWith('story_char_posthumous_101_')),
           isTrue,

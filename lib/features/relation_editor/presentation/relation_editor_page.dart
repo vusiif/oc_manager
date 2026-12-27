@@ -171,6 +171,17 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
     }
   }
 
+  /// Brings the shortcuts back after a text field had the focus.
+  ///
+  /// Deferred, because a text field reacts to the same pointer event after the
+  /// canvas does and hands the focus to the route, out of reach of
+  /// [_keyboardFocusNode].
+  void _reclaimKeyboardFocus() {
+    scheduleMicrotask(() {
+      if (mounted) _keyboardFocusNode.requestFocus();
+    });
+  }
+
   void _onKeyboardFocusChanged() {
     if (!_keyboardFocusNode.hasFocus) {
       _resetModifiersAndInteraction();
@@ -545,6 +556,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
                                         interactionController:
                                             _controller.interactionController,
                                         avatarCache: _avatarCache,
+                                        onPointerDown: _reclaimKeyboardFocus,
                                         onCharacterDropped: (c, worldPos) =>
                                             unawaited(
                                               _controller.placeCharacter(

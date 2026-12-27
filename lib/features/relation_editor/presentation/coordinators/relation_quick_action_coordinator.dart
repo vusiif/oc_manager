@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/database/app_database.dart' show Character;
 import '../../application/relation_editor_controller.dart';
 import '../../domain/graph_document.dart';
 import '../../domain/pedigree_gender_rules.dart';
@@ -286,6 +287,7 @@ class RelationQuickActionCoordinator {
     );
     if (!isMounted() || result == null) return;
 
+    final newCharacters = <Character>[];
     final parentIds = <int>[...result.selectedExistingIds];
     if (result.newCharacter != null) {
       final created = await controller.createCharacterInWorld(
@@ -293,6 +295,7 @@ class RelationQuickActionCoordinator {
         gender: result.newCharacter!.gender,
       );
       if (!isMounted() || created == null) return;
+      newCharacters.add(created);
       parentIds.add(created.id);
     }
     if (parentIds.isEmpty) return;
@@ -310,6 +313,7 @@ class RelationQuickActionCoordinator {
         : '亲子';
 
     await controller.quickAddParents(
+      newCharacters: newCharacters,
       childId: childId,
       parentIds: parentIds,
       relationType: singleType,
@@ -340,6 +344,7 @@ class RelationQuickActionCoordinator {
     );
     if (!isMounted() || result == null) return;
 
+    final newCharacters = <Character>[];
     int? spouseId = result.selectedExistingIds.firstOrNull;
     if (result.newCharacter != null) {
       final created = await controller.createCharacterInWorld(
@@ -347,11 +352,13 @@ class RelationQuickActionCoordinator {
         gender: result.newCharacter!.gender,
       );
       if (!isMounted() || created == null) return;
+      newCharacters.add(created);
       spouseId = created.id;
     }
     if (spouseId == null || spouseId == characterId) return;
 
     await controller.quickAddSpouse(
+      newCharacters: newCharacters,
       characterId: characterId,
       spouseId: spouseId,
       relationType: '配偶',
@@ -387,6 +394,7 @@ class RelationQuickActionCoordinator {
     );
     if (!isMounted() || result == null) return;
 
+    final newCharacters = <Character>[];
     final childIds = <int>[...result.selectedExistingIds];
     if (result.newCharacter != null) {
       final created = await controller.createCharacterInWorld(
@@ -394,6 +402,7 @@ class RelationQuickActionCoordinator {
         gender: result.newCharacter!.gender,
       );
       if (!isMounted() || created == null) return;
+      newCharacters.add(created);
       childIds.add(created.id);
     }
     if (childIds.isEmpty) return;
@@ -412,6 +421,7 @@ class RelationQuickActionCoordinator {
         : '亲子';
 
     await controller.quickAddChildren(
+      newCharacters: newCharacters,
       parentIds: allParents,
       childIds: childIds,
       relationType: singleType,

@@ -396,7 +396,9 @@ class RelationEditorController implements RelationControllerHost {
     String? note,
     bool allowSelfLoop = false,
     bool alsoCreateSpouse = false,
+    List<Character> newCharacters = const [],
   }) => _pedigreeCoordinator.quickAddParents(
+    newCharacters: newCharacters,
     childId: childId,
     parentIds: parentIds,
     relationType: relationType,
@@ -411,7 +413,9 @@ class RelationEditorController implements RelationControllerHost {
     String relationType = '亲子',
     String? note,
     bool allowSelfLoop = false,
+    List<Character> newCharacters = const [],
   }) => _pedigreeCoordinator.quickAddChildren(
+    newCharacters: newCharacters,
     parentIds: parentIds,
     childIds: childIds,
     relationType: relationType,
@@ -463,7 +467,9 @@ class RelationEditorController implements RelationControllerHost {
     required int spouseId,
     String relationType = '配偶',
     String? note,
+    List<Character> newCharacters = const [],
   }) => _pedigreeCoordinator.quickAddSpouse(
+    newCharacters: newCharacters,
     characterId: characterId,
     spouseId: spouseId,
     relationType: relationType,
@@ -739,14 +745,16 @@ class RelationEditorController implements RelationControllerHost {
     final gen = _sessionGeneration;
 
     return runInternalWrite(() async {
+      String? notice;
       final result = await commandEngine.undo(
         sessionGeneration: gen,
         readDocument: () => renderNotifier.value.document,
-        onCommitWithCommand: (nextDoc, cmd) => _commitDocumentUpdate(
-          nextDoc,
-          transformSession: cmd.revertOnSession,
-        ),
+        onCommitWithCommand: (nextDoc, cmd) {
+          notice = cmd.undoNotice;
+          _commitDocumentUpdate(nextDoc, transformSession: cmd.revertOnSession);
+        },
       );
+      if (notice != null) onFeedback?.call(notice!, isError: false);
       if (!result.succeeded && !result.skippedNoOp && !result.staleSession) {
         onFeedback?.call(
           '撤销失败：${result.message ?? result.error}',

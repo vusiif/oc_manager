@@ -12,8 +12,7 @@ class TimelineLifespanRule extends ConsistencyRule {
   String get name => '时间轴与生卒年生死区检查';
 
   @override
-  String get description =>
-      '诊断生卒年份时序颠倒、生平事件超出生死区间、存活状态与死亡事件冲突，以及凡人极端寿命提示。数据不足或模糊时不武断判断。';
+  String get description => '诊断生卒年份时序颠倒、生平事件超出生死区间，以及凡人极端寿命提示。数据不足或模糊时不武断判断。';
 
   @override
   IssueCategory get category => IssueCategory.timeline;
@@ -76,7 +75,6 @@ class TimelineLifespanRule extends ConsistencyRule {
 
       ParsedYearResult? birthParsed;
       ParsedYearResult? deathParsed;
-      TimelineEvent? deathEvent;
       final parsedEvents = <(TimelineEvent, ParsedYearResult)>[];
 
       for (final ev in charEvents) {
@@ -111,7 +109,6 @@ class TimelineLifespanRule extends ConsistencyRule {
                 (parsed.isComparableWith(deathParsed) &&
                     evYear > deathParsed.year!))) {
           deathParsed = parsed;
-          deathEvent = ev;
         }
       }
 
@@ -222,28 +219,7 @@ class TimelineLifespanRule extends ConsistencyRule {
         }
       }
 
-      // 检查 4：角色状态为正常/存活 (status == 0)，但在编年史中有确凿逝世事件 (逻辑警告 Warning)
-      if (char.status == 0 && deathEvent != null) {
-        issues.add(
-          ConsistencyIssue(
-            id: 'timeline_alive_with_death_event_${char.id}',
-            ruleId: ruleId,
-            category: category,
-            severity: IssueSeverity.warning,
-            title: '存活状态与死亡事件矛盾',
-            description:
-                '角色 “${char.name}” 当前人设状态标记为正常/存活，但编年史中记录了确凿逝世事件 “${deathEvent.title}”。',
-            suggestion: '若该角色已在故事线中阵亡，建议将人设状态修改为“已故”；若属于假死或失踪，建议在事件或人设中补充说明。',
-            evidence:
-                '角色人设状态: 存活, 编年事件: “${deathEvent.title}” (${deathEvent.year})',
-            targetType: 'character',
-            targetId: char.id,
-            targetName: char.name,
-          ),
-        );
-      }
-
-      // 检查 5：超常生存周期/事件跨度友好提示 (设定建议 Info，仅限同纪元可比年份)
+      // 检查 4：超常生存周期/事件跨度友好提示 (设定建议 Info，仅限同纪元可比年份)
       if (birthParsed != null) {
         int? endYear;
         if (deathParsed != null && birthParsed.isComparableWith(deathParsed)) {

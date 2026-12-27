@@ -206,6 +206,9 @@ class PedigreeActionCoordinator {
 
   /// Auto-places any unplaced parents above [childId], creates the family group
   /// (and optional spouse edge) in one atomic undoable command.
+  ///
+  /// [newCharacters] were created for this action: they are undone with it and
+  /// discarded if it fails.
   Future<CommandResult> quickAddParents({
     required int childId,
     required List<int> parentIds,
@@ -213,6 +216,28 @@ class PedigreeActionCoordinator {
     String? note,
     bool allowSelfLoop = false,
     bool alsoCreateSpouse = false,
+    List<Character> newCharacters = const [],
+  }) => _discardOnFailure(
+    newCharacters,
+    () => _quickAddParents(
+      childId: childId,
+      parentIds: parentIds,
+      relationType: relationType,
+      note: note,
+      allowSelfLoop: allowSelfLoop,
+      alsoCreateSpouse: alsoCreateSpouse,
+      newCharacters: newCharacters,
+    ),
+  );
+
+  Future<CommandResult> _quickAddParents({
+    required int childId,
+    required List<int> parentIds,
+    required String relationType,
+    required String? note,
+    required bool allowSelfLoop,
+    required bool alsoCreateSpouse,
+    required List<Character> newCharacters,
   }) async {
     if (_host.isDisposed || !_host.ensureWritableCanvas()) {
       return const CommandResult.noOp();
@@ -221,6 +246,7 @@ class PedigreeActionCoordinator {
     final anchor = doc.nodes[childId]?.position ?? const Offset(600.0, 260.0);
 
     final subCommands = <GraphCommand>[
+      ..._createdCharacterCommands(newCharacters),
       ..._buildAutoPlaceCommands(
         doc: doc,
         characterIds: parentIds,
@@ -280,12 +306,35 @@ class PedigreeActionCoordinator {
 
   /// Auto-places any unplaced children below [parentIds] and creates the family
   /// group in one atomic undoable command.
+  ///
+  /// [newCharacters] were created for this action: they are undone with it and
+  /// discarded if it fails.
   Future<CommandResult> quickAddChildren({
     required List<int> parentIds,
     required List<int> childIds,
     String relationType = '亲子',
     String? note,
     bool allowSelfLoop = false,
+    List<Character> newCharacters = const [],
+  }) => _discardOnFailure(
+    newCharacters,
+    () => _quickAddChildren(
+      parentIds: parentIds,
+      childIds: childIds,
+      relationType: relationType,
+      note: note,
+      allowSelfLoop: allowSelfLoop,
+      newCharacters: newCharacters,
+    ),
+  );
+
+  Future<CommandResult> _quickAddChildren({
+    required List<int> parentIds,
+    required List<int> childIds,
+    required String relationType,
+    required String? note,
+    required bool allowSelfLoop,
+    required List<Character> newCharacters,
   }) async {
     if (_host.isDisposed || !_host.ensureWritableCanvas()) {
       return const CommandResult.noOp();
@@ -301,6 +350,7 @@ class PedigreeActionCoordinator {
               placedParentPositions.length.toDouble();
 
     final subCommands = <GraphCommand>[
+      ..._createdCharacterCommands(newCharacters),
       ..._buildAutoPlaceCommands(
         doc: doc,
         characterIds: childIds,
@@ -349,11 +399,32 @@ class PedigreeActionCoordinator {
 
   /// Auto-places an unplaced spouse beside [characterId] and creates the spouse
   /// relation in one atomic undoable command.
+  ///
+  /// [newCharacters] were created for this action: they are undone with it and
+  /// discarded if it fails.
   Future<CommandResult> quickAddSpouse({
     required int characterId,
     required int spouseId,
     String relationType = '配偶',
     String? note,
+    List<Character> newCharacters = const [],
+  }) => _discardOnFailure(
+    newCharacters,
+    () => _quickAddSpouse(
+      characterId: characterId,
+      spouseId: spouseId,
+      relationType: relationType,
+      note: note,
+      newCharacters: newCharacters,
+    ),
+  );
+
+  Future<CommandResult> _quickAddSpouse({
+    required int characterId,
+    required int spouseId,
+    required String relationType,
+    required String? note,
+    required List<Character> newCharacters,
   }) async {
     if (_host.isDisposed || !_host.ensureWritableCanvas()) {
       return const CommandResult.noOp();
@@ -363,6 +434,7 @@ class PedigreeActionCoordinator {
         doc.nodes[characterId]?.position ?? const Offset(600.0, 260.0);
 
     final subCommands = <GraphCommand>[
+      ..._createdCharacterCommands(newCharacters),
       ..._buildAutoPlaceCommands(
         doc: doc,
         characterIds: [spouseId],
@@ -405,6 +477,52 @@ class PedigreeActionCoordinator {
     return res;
   }
 
+  List<GraphCommand> _createdCharacterCommands(List<Character> characters) => [
+    for (final character in characters)
+      CreatedCharacterCommand(
+        worldId: _host.worldId,
+        canvasId: _host.canvasId,
+        character: character,
+      ),
+  ];
+
+  /// Runs [action] and, if it does not succeed, removes the [created]
+  /// characters again so that no unconnected character is left behind.
+  Future<CommandResult> _discardOnFailure(
+    List<Character> created,
+    Future<CommandResult> Function() action,
+  ) async {
+    final result = await action();
+    if (result.succeeded || created.isEmpty) return result;
+
+    final removedIds = <int>{};
+    for (final character in created) {
+      try {
+        final removed = await _host.runInternalWrite(
+          () => _host.repository.removeCharacterIfUntouched(
+            worldId: character.worldId,
+            character: character,
+          ),
+        );
+        if (removed) removedIds.add(character.id);
+      } catch (_) {
+        // The failure of [action] was already reported; keep the character.
+      }
+    }
+    if (_host.isDisposed || removedIds.isEmpty) return result;
+    final latest = _host.renderNotifier.value;
+    _host.renderNotifier.value = latest.copyWith(
+      document: latest.document.copyWith(
+        allCharacters: [
+          for (final c in latest.document.allCharacters)
+            if (!removedIds.contains(c.id)) c,
+        ],
+        revision: latest.document.revision + 1,
+      ),
+    );
+    return result;
+  }
+
   /// Creates a new character in the world database and refreshes
   /// `document.allCharacters` without placing it on the canvas yet, so callers
   /// can combine placement and relation creation into a single undoable step.
@@ -418,15 +536,23 @@ class PedigreeActionCoordinator {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) return null;
 
-    final created = await _host.runInternalWrite(
-      () => _host.repository.createCharacter(
-        worldId: _host.worldId,
-        name: trimmedName,
-        gender: gender.trim(),
-        avatarPath: avatarPath,
-        status: status,
-      ),
-    );
+    final Character created;
+    try {
+      created = await _host.runInternalWrite(
+        () => _host.repository.createCharacter(
+          worldId: _host.worldId,
+          name: trimmedName,
+          gender: gender.trim(),
+          avatarPath: avatarPath,
+          status: status,
+        ),
+      );
+    } catch (e) {
+      if (!_host.isDisposed) {
+        _host.reportFeedback('创建人物失败：$e', isError: true);
+      }
+      return null;
+    }
     if (_host.isDisposed) return null;
 
     final latest = _host.renderNotifier.value;
@@ -466,22 +592,31 @@ class PedigreeActionCoordinator {
       existingPositions: latest.document.nodes.values.map((n) => n.position),
     ).first;
 
-    await _host.dispatchCommand(
-      PlaceNodeCommand(
-        worldId: _host.worldId,
-        canvasId: _host.canvasId,
-        node: GraphNodeData(
-          characterId: created.id,
-          name: created.name,
-          gender: created.gender,
-          avatarPath: created.avatarPath,
-          status: created.status,
-          position: pos,
+    final command = CompositeGraphCommand(
+      worldId: _host.worldId,
+      canvasId: _host.canvasId,
+      label: '新建人物「${created.name}」',
+      commands: [
+        ..._createdCharacterCommands([created]),
+        PlaceNodeCommand(
+          worldId: _host.worldId,
+          canvasId: _host.canvasId,
+          node: GraphNodeData(
+            characterId: created.id,
+            name: created.name,
+            gender: created.gender,
+            avatarPath: created.avatarPath,
+            status: created.status,
+            position: pos,
+          ),
         ),
-      ),
-      selectIdsAfterCommit: {created.id},
+      ],
     );
-    return created;
+    final res = await _discardOnFailure(
+      [created],
+      () => _host.dispatchCommand(command, selectIdsAfterCommit: {created.id}),
+    );
+    return res.succeeded ? created : null;
   }
 
   /// Creates a distinct gendered form node sharing the character's identity
@@ -528,6 +663,7 @@ class PedigreeActionCoordinator {
       canvasId: _host.canvasId,
       label: '生成性转形态「${created.name}」',
       commands: [
+        ..._createdCharacterCommands([created]),
         PlaceNodeCommand(
           worldId: _host.worldId,
           canvasId: _host.canvasId,
@@ -551,12 +687,14 @@ class PedigreeActionCoordinator {
       ],
     );
 
-    final res = await _host.dispatchCommand(
-      composite,
-      selectIdsAfterCommit: {created.id},
+    final res = await _discardOnFailure(
+      [created],
+      () =>
+          _host.dispatchCommand(composite, selectIdsAfterCommit: {created.id}),
     );
+    if (!res.succeeded) return null;
 
-    if (res.succeeded && !_host.isDisposed) {
+    if (!_host.isDisposed) {
       final afterRel = _host.renderNotifier.value;
       _host.renderNotifier.value = afterRel.copyWith(
         session: afterRel.session.copyWith(

@@ -429,5 +429,191 @@ void main() {
         expect(controller.document.allEdges.length, equals(initialEdgeCount));
       },
     );
+
+    group('RE-03: characters created by a quick action', () {
+      late List<String> feedback;
+
+      setUp(() async {
+        feedback = [];
+        controller.dispose();
+        controller = RelationEditorController(
+          repository: repo,
+          viewportSaveDebounce: const Duration(milliseconds: 20),
+          onFeedback: (message, {bool isError = false}) =>
+              feedback.add(message),
+        );
+        await controller.initialize(
+          worldId: ids.worldId,
+          canvasId: ids.defaultCanvasId,
+        );
+      });
+
+      Future<Character?> stored(int id) async =>
+          (await db.characterDao.getCharactersByIds([id])).firstOrNull;
+      bool listed(int id) =>
+          controller.document.allCharacters.any((c) => c.id == id);
+
+      Future<Character> addNewSpouse() async {
+        final created = (await controller.createCharacterInWorld(
+          name: '新配偶',
+          gender: '女',
+        ))!;
+        final res = await controller.quickAddSpouse(
+          characterId: ids.charA,
+          spouseId: created.id,
+          newCharacters: [created],
+        );
+        expect(res.succeeded, isTrue);
+        return created;
+      }
+
+      test('undo removes them and redo brings back the same one', () async {
+        final edges = controller.document.allEdges.length;
+        final created = await addNewSpouse();
+        expect(controller.commandEngine.undoCount, 1);
+
+        await controller.undo();
+        expect(await stored(created.id), isNull);
+        expect(listed(created.id), isFalse);
+        expect(controller.document.nodes.containsKey(created.id), isFalse);
+        expect(controller.document.allEdges.length, edges);
+        expect(feedback, isEmpty);
+
+        await controller.redo();
+        expect(await stored(created.id), created);
+        expect(listed(created.id), isTrue);
+        expect(controller.document.nodes.containsKey(created.id), isTrue);
+        expect(controller.document.allEdges.length, edges + 1);
+
+        await controller.undo();
+        expect(await stored(created.id), isNull);
+      });
+
+      test('parents, children and genderbend forms are undone too', () async {
+        final parent = (await controller.createCharacterInWorld(
+          name: '新父',
+          gender: '男',
+        ))!;
+        await controller.quickAddParents(
+          childId: ids.charA,
+          parentIds: [parent.id],
+          newCharacters: [parent],
+        );
+        final child = (await controller.createCharacterInWorld(
+          name: '新子',
+          gender: '男',
+        ))!;
+        await controller.quickAddChildren(
+          parentIds: [ids.charA],
+          childIds: [child.id],
+          newCharacters: [child],
+        );
+        final form = (await controller.createGenderbendForm(
+          sourceCharacterId: ids.charA,
+          targetGender: '男',
+        ))!;
+        expect(controller.commandEngine.undoCount, 3);
+
+        for (final character in [form, child, parent]) {
+          expect(await stored(character.id), isNotNull);
+          expect((await controller.undo()).succeeded, isTrue);
+          expect(await stored(character.id), isNull);
+        }
+      });
+
+      test('an edited character is kept and the user is told', () async {
+        final created = await addNewSpouse();
+        await db.characterDao.updatePartial(
+          created.id,
+          const CharactersCompanion(description: drift.Value('写了小传')),
+        );
+
+        expect((await controller.undo()).succeeded, isTrue);
+        expect((await stored(created.id))!.description, '写了小传');
+        expect(listed(created.id), isTrue);
+        expect(controller.document.nodes.containsKey(created.id), isFalse);
+        expect(feedback.single, contains('予以保留'));
+
+        expect((await controller.redo()).succeeded, isTrue);
+        expect((await stored(created.id))!.description, '写了小传');
+      });
+
+      test('a character used elsewhere is kept', () async {
+        final uses = <String, Future<void> Function(int id)>{
+          'custom field': (id) => db
+              .into(db.characterFields)
+              .insert(
+                CharacterFieldsCompanion.insert(
+                  characterId: id,
+                  fieldName: 'f',
+                  fieldType: 'text',
+                ),
+              ),
+          'timeline event': (id) => db
+              .into(db.timelineEvents)
+              .insert(
+                TimelineEventsCompanion.insert(
+                  worldId: ids.worldId,
+                  characterId: drift.Value(id),
+                  year: '1',
+                  title: 't',
+                ),
+              ),
+          'scene cast': (id) async {
+            final work = await db
+                .into(db.storyWorks)
+                .insert(
+                  StoryWorksCompanion.insert(worldId: ids.worldId, title: 'w'),
+                );
+            final chapter = await db
+                .into(db.storyChapters)
+                .insert(
+                  StoryChaptersCompanion.insert(workId: work, title: 'c'),
+                );
+            await db
+                .into(db.storyScenes)
+                .insert(
+                  StoryScenesCompanion.insert(
+                    chapterId: chapter,
+                    title: 's',
+                    characterIds: drift.Value('[$id]'),
+                  ),
+                );
+          },
+        };
+        for (final MapEntry(key: name, value: use) in uses.entries) {
+          final created = await addNewSpouse();
+          await use(created.id);
+          expect((await controller.undo()).succeeded, isTrue, reason: name);
+          expect(await stored(created.id), isNotNull, reason: name);
+        }
+      });
+
+      test('they are discarded when the action fails', () async {
+        final created = (await controller.createCharacterInWorld(
+          name: '新父',
+          gender: '男',
+        ))!;
+        final res = await controller.quickAddParents(
+          childId: ids.charA,
+          parentIds: [created.id],
+          relationType: ' ',
+          newCharacters: [created],
+        );
+        expect(res.succeeded, isFalse);
+        expect(await stored(created.id), isNull);
+        expect(listed(created.id), isFalse);
+        expect(controller.document.nodes.containsKey(created.id), isFalse);
+      });
+
+      test('a failed creation is reported instead of thrown', () async {
+        final created = await controller.createCharacterInWorld(
+          name: '名' * 101,
+          gender: '',
+        );
+        expect(created, isNull);
+        expect(feedback.single, contains('创建人物失败'));
+      });
+    });
   });
 }

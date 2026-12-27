@@ -227,49 +227,64 @@ void main() {
       expect(issues.any((i) => i.id.contains('after_death')), isFalse);
     });
 
-    test(
-      'detects living status conflict when death event exists in chronicle',
-      () async {
-        final char = createChar(
-          id: 1,
-          name: '存活的逝者',
-          status: 0,
-        ); // status 0 = living
-        final events = [
-          createEvent(
-            id: 1,
-            charId: 1,
-            year: '1000',
-            title: '诞生',
-            category: 'birth',
+    test('a death event is no conflict with any creation status', () async {
+      // The status tracks how finished a character is, not whether they live.
+      for (final status in [0, 1, 2, 3]) {
+        final issues = await rule.evaluate(
+          ConsistencyContext(
+            worldId: 1,
+            characters: [createChar(id: 1, name: '骑士', status: status)],
+            relations: [],
+            events: [
+              createEvent(
+                id: 1,
+                charId: 1,
+                year: '1000',
+                title: '诞生',
+                category: 'birth',
+              ),
+              createEvent(
+                id: 2,
+                charId: 1,
+                year: '1070',
+                title: '终战阵亡',
+                category: 'death',
+              ),
+            ],
+            lores: [],
+            galleries: [],
           ),
-          createEvent(
-            id: 2,
-            charId: 1,
-            year: '1070',
-            title: '终战阵亡',
-            category: 'death',
-          ),
-        ];
-
-        final context = ConsistencyContext(
-          worldId: 1,
-          characters: [char],
-          relations: [],
-          events: events,
-          lores: [],
-          galleries: [],
         );
+        expect(issues, isEmpty, reason: 'status $status');
+      }
+    });
 
-        final issues = await rule.evaluate(context);
-        final statusConflict = issues.firstWhere(
-          (i) => i.id.contains('alive_with_death_event'),
+    test('full dates are years, not ranges', () {
+      for (final (raw, year) in [
+        ('1024-05-12', 1024),
+        ('1024-5-2', 1024),
+        ('星历 1024-05-12', 1024),
+        ('-500-03-01', -500),
+      ]) {
+        final parsed = TimelineDateParser.parseYear(raw);
+        expect(parsed.hasExactYear, isTrue, reason: raw);
+        expect(parsed.year, year, reason: raw);
+      }
+      expect(TimelineDateParser.parseYear('星历 1024-05-12').era, '星历');
+      for (final raw in [
+        '1000-1050',
+        '1000 - 1050年',
+        '1024-05-12至1025-01-01',
+        '1024-13-40',
+        '约1024-05-12',
+      ]) {
+        expect(
+          TimelineDateParser.parseYear(raw).hasExactYear,
+          isFalse,
+          reason: raw,
         );
-        expect(statusConflict.severity, equals(IssueSeverity.warning));
-        expect(statusConflict.title, contains('存活状态与死亡事件矛盾'));
-        expect(statusConflict.suggestion, contains('建议将人设状态修改为“已故”'));
-      },
-    );
+      }
+    });
 
     test(
       'gives info hint on extreme lifespan for mortals while ignoring immortal keywords',

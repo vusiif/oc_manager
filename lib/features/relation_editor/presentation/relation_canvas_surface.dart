@@ -20,6 +20,10 @@ class RelationCanvasSurface extends StatefulWidget {
   final InteractionController interactionController;
   final AvatarImageCache? avatarCache;
   final void Function(Character character, Offset worldPos)? onCharacterDropped;
+
+  /// Called on every pointer down, before the interaction is handled. The
+  /// canvas does not take keyboard focus by itself.
+  final VoidCallback? onPointerDown;
   final VoidCallback? onWidgetBuild;
   final VoidCallback? onCanvasPaint;
 
@@ -29,6 +33,7 @@ class RelationCanvasSurface extends StatefulWidget {
     required this.interactionController,
     this.avatarCache,
     this.onCharacterDropped,
+    this.onPointerDown,
     this.onWidgetBuild,
     this.onCanvasPaint,
   });
@@ -75,7 +80,10 @@ class _RelationCanvasSurfaceState extends State<RelationCanvasSurface> {
               .handleLongPressAt(details.localPosition),
           child: Listener(
             behavior: HitTestBehavior.opaque,
-            onPointerDown: widget.interactionController.onPointerDown,
+            onPointerDown: (event) {
+              widget.onPointerDown?.call();
+              widget.interactionController.onPointerDown(event);
+            },
             onPointerMove: widget.interactionController.onPointerMove,
             onPointerUp: widget.interactionController.onPointerUp,
             onPointerCancel: widget.interactionController.onPointerCancel,

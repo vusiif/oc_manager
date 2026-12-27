@@ -73,6 +73,11 @@ class TimelineDateParser {
   /// 年份区间表达（如 "1000-1050", "1000~1050", "1000至1050"）
   static final RegExp _rangeRegex = RegExp(r'\d+\s*[-~～—–至到]\s*\d+');
 
+  /// 完整的年-月-日（如 "1024-05-12"），连字符不表示区间
+  static final RegExp _isoDateRegex = RegExp(
+    r'(?<!\d)(\d+)-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])(?![\d-])',
+  );
+
   /// 世纪表达（如 "19世纪", "21st century"）
   static final RegExp _centuryRegex = RegExp(
     r'(\d+\s*世纪|\d+(?:st|nd|rd|th)\s*century)',
@@ -117,7 +122,11 @@ class TimelineDateParser {
       );
     }
 
-    final clean = raw.trim();
+    // 完整日期只取年份；两个日期之间仍会被识别为区间
+    final clean = raw.trim().replaceAllMapped(
+      _isoDateRegex,
+      (m) => m.group(1)!,
+    );
 
     // 1. 检查是否命中模糊/留白前缀或关键词（无需强制 ASCII 空格，例如 "上古3年"）
     for (final kw in _ambiguousKeywords) {
