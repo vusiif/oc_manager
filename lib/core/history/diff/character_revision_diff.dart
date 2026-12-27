@@ -123,6 +123,19 @@ class CharacterRevisionDiffEngine {
     required CharacterSnapshot base,
     required CharacterSnapshot current,
   }) {
+    // Plain-text snapshots only recorded the description; everything else is
+    // unknown rather than empty, and must not show up as a difference.
+    if (base.schemaVersion == 0) {
+      base = current.copyWith(
+        schemaVersion: 0,
+        source: base.source,
+        isMilestone: base.isMilestone,
+        note: base.note,
+        description: base.description,
+        timestamp: base.timestamp,
+      );
+    }
+
     // 1. 基本字段比对 (姓名、性别、年龄、立绘)
     final basicDiffs = <FieldDiffItem>[
       _compareField(

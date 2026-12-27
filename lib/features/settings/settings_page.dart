@@ -12,6 +12,7 @@ import '../../data/database/app_database.dart';
 import '../../core/backup/project_backup_service.dart';
 import '../../core/constants/app_version.dart';
 import '../../core/services/export_file_saver.dart';
+import '../../core/storage/temp_cache_cleaner.dart';
 import '../update/update_settings_section.dart';
 import '../world/oc_package_dialogs.dart';
 
@@ -151,17 +152,17 @@ class SettingsPage extends ConsumerWidget {
   void _showClearCacheDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('清理缓存'),
-        content: const Text('确定要清理缓存吗？这不会删除您的数据。'),
+        content: const Text('将清理本应用留下的临时文件，不会删除您的数据。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('取消'),
           ),
           TextButton(
             onPressed: () async {
-              Navigator.pop(context);
+              Navigator.pop(dialogContext);
               await _clearCache(context);
             },
             child: const Text('确定'),
@@ -173,27 +174,27 @@ class SettingsPage extends ConsumerWidget {
 
   Future<void> _clearCache(BuildContext context) async {
     try {
-      final tempDir = await getTemporaryDirectory();
-      int fileCount = 0;
-      int totalSize = 0;
-
-      if (await tempDir.exists()) {
-        final files = tempDir.listSync(recursive: true);
-        for (final entity in files) {
-          if (entity is File) {
-            totalSize += await entity.length();
-            await entity.delete();
-            fileCount++;
-          }
-        }
-      }
+      // On desktop `getTemporaryDirectory()` is shared with other programs, so
+      // only mobile, where it is private to the app, may be emptied.
+      final result = await cleanAppTempCache(
+        systemTemp: Directory.systemTemp,
+        privateCacheDir: Platform.isAndroid || Platform.isIOS
+            ? await getTemporaryDirectory()
+            : null,
+      );
 
       if (context.mounted) {
+        final totalSize = result.totalBytes;
+        final skipped = result.skippedCount > 0
+            ? '，${result.skippedCount} 个正在使用，已跳过'
+            : '';
         final sizeStr = totalSize > 1024 * 1024
             ? '${(totalSize / 1024 / 1024).toStringAsFixed(1)} MB'
             : '${(totalSize / 1024).toStringAsFixed(1)} KB';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已清理 $fileCount 个文件，释放 $sizeStr')),
+          SnackBar(
+            content: Text('已清理 ${result.fileCount} 个文件，释放 $sizeStr$skipped'),
+          ),
         );
       }
     } catch (e) {

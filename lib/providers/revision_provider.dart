@@ -8,6 +8,7 @@ import '../core/history/diff/character_revision_diff.dart';
 import '../core/history/models/lore_snapshot.dart';
 import '../core/history/diff/lore_revision_diff.dart';
 import '../core/history/models/event_snapshot.dart';
+import '../core/util/lore_tags.dart';
 import 'database_provider.dart';
 import 'character_provider.dart';
 import 'lore_provider.dart';
@@ -81,6 +82,7 @@ class RevisionActions {
       avatarPath: character.avatarPath,
       description: character.description,
       customFields: customFields,
+      customFieldTypes: {for (final f in fields) f.fieldName: f.fieldType},
       tags: tagNames,
       timestamp: DateTime.now(),
     );
@@ -202,7 +204,10 @@ class RevisionActions {
       var updatedChar = currentCharacter;
 
       // 2.1 还原基本信息 (姓名、性别、立绘等)
-      if (options.restoreBasicInfo) {
+      // 旧版纯文本快照 (schemaVersion 0) 只记录了小传，不含可信的姓名与立绘
+      final restoreBasicInfo =
+          options.restoreBasicInfo && targetSnapshot.schemaVersion > 0;
+      if (restoreBasicInfo) {
         updatedChar = updatedChar.copyWith(
           name: targetSnapshot.name.isNotEmpty
               ? targetSnapshot.name
@@ -220,7 +225,7 @@ class RevisionActions {
       }
 
       // 写入人物表更新
-      if (options.restoreBasicInfo || options.restoreDescription) {
+      if (restoreBasicInfo || options.restoreDescription) {
         await db.characterDao.updateCharacter(
           CharactersCompanion(
             id: drift.Value(updatedChar.id),
@@ -240,13 +245,24 @@ class RevisionActions {
 
       // 2.3 还原自定义字段
       if (options.restoreCustomFields && targetSnapshot.schemaVersion > 0) {
+        // Snapshots written up to 2.3.0 have no field types: keep the type the
+        // field has now.
+        final currentTypes = {
+          for (final f in await db.characterDao.getCharacterFields(
+            currentCharacter.id,
+          ))
+            f.fieldName: f.fieldType,
+        };
         await db.characterDao.deleteAllCharacterFields(currentCharacter.id);
         for (final entry in targetSnapshot.customFields.entries) {
           await db.characterDao.createCharacterField(
             CharacterFieldsCompanion.insert(
               characterId: currentCharacter.id,
               fieldName: entry.key,
-              fieldType: 'text',
+              fieldType:
+                  targetSnapshot.customFieldTypes[entry.key] ??
+                  currentTypes[entry.key] ??
+                  'text',
               value: drift.Value(entry.value),
             ),
           );
@@ -405,6 +421,21 @@ class RevisionActions {
     );
   }
 
+  /// Whether a snapshot's parent can still be used: it may have been deleted
+  /// since, or have become a descendant of [lore].
+  Future<bool> _isUsableLoreParent(
+    AppDatabase db, {
+    required LoreEntity lore,
+    required int? parentId,
+  }) async {
+    if (parentId == null) return true;
+    if (parentId == lore.id) return false;
+    final parent = await db.loreDao.getEntityById(parentId);
+    if (parent == null || parent.worldId != lore.worldId) return false;
+    final ancestors = await db.loreDao.getAncestors(parentId);
+    return ancestors.every((e) => e.id != lore.id);
+  }
+
   /// 选择性安全恢复百科实体设定 (HISTORY-004)
   Future<bool> restoreLoreSelective({
     required int revisionId,
@@ -447,7 +478,13 @@ class RevisionActions {
       }
       restoredType = targetSnapshot.entityType;
       restoredCover = targetSnapshot.coverImagePath;
-      restoredParentId = targetSnapshot.parentId;
+      if (await _isUsableLoreParent(
+        db,
+        lore: currentLore,
+        parentId: targetSnapshot.parentId,
+      )) {
+        restoredParentId = targetSnapshot.parentId;
+      }
     }
 
     if (options.restoreSummary && targetSnapshot.schemaVersion > 0) {
@@ -463,7 +500,7 @@ class RevisionActions {
     }
 
     if (options.restoreTags && targetSnapshot.schemaVersion > 0) {
-      restoredTags = jsonEncode(targetSnapshot.tags);
+      restoredTags = formatLoreTags(targetSnapshot.tags);
     }
 
     final trimmedName = restoredName.trim();
@@ -499,6 +536,7 @@ class RevisionActions {
           coverImagePath: drift.Value(restoredCover),
           tags: drift.Value(restoredTags.trim()),
           customFields: drift.Value(restoredCustomFields),
+          createdAt: drift.Value(currentLore.createdAt),
           updatedAt: drift.Value(DateTime.now()),
         ),
       );
@@ -612,15 +650,28 @@ class RevisionActions {
       defaultTimestamp: targetRev.createdAt,
     );
 
-    final restoredYear = targetSnapshot.year.isNotEmpty
+    // 旧版纯文本快照 (schemaVersion 0) 只记录了描述
+    final hasFields = targetSnapshot.schemaVersion > 0;
+    final restoredYear = hasFields && targetSnapshot.year.trim().isNotEmpty
         ? targetSnapshot.year
         : currentEvent.year;
-    final restoredTitle = targetSnapshot.title.isNotEmpty
+    final restoredTitle = hasFields && targetSnapshot.title.trim().isNotEmpty
         ? targetSnapshot.title
         : currentEvent.title;
-    final restoredCharacterId = targetSnapshot.schemaVersion > 0
-        ? targetSnapshot.characterId
-        : currentEvent.characterId;
+    var restoredCharacterId = currentEvent.characterId;
+    if (hasFields) {
+      final snapshotCharacterId = targetSnapshot.characterId;
+      final character = snapshotCharacterId == null
+          ? null
+          : await (db.select(db.characters)
+                  ..where((t) => t.id.equals(snapshotCharacterId)))
+                .getSingleOrNull();
+      // The character may have been deleted since; keep the current link then.
+      if (snapshotCharacterId == null ||
+          character?.worldId == currentEvent.worldId) {
+        restoredCharacterId = snapshotCharacterId;
+      }
+    }
 
     await db.transaction(() async {
       // 1. 回滚前备份
@@ -647,8 +698,15 @@ class RevisionActions {
           sortOrder: drift.Value(currentEvent.sortOrder),
           title: drift.Value(restoredTitle.trim()),
           description: drift.Value(targetSnapshot.description.trim()),
-          category: drift.Value(targetSnapshot.category),
-          importance: drift.Value(targetSnapshot.importance.clamp(1, 3)),
+          category: drift.Value(
+            hasFields ? targetSnapshot.category : currentEvent.category,
+          ),
+          importance: drift.Value(
+            hasFields
+                ? targetSnapshot.importance.clamp(1, 3)
+                : currentEvent.importance,
+          ),
+          createdAt: drift.Value(currentEvent.createdAt),
         ),
       );
     });
