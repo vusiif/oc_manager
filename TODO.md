@@ -103,7 +103,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   规则逻辑独立于 Widget，可单元测试。（完成：`test/consistency_rule_engine_test.dart` 纯内存 5/5 全绿）
 -   [x] **CONSIST-002：时间与年龄检查**
     -   检查出生/死亡时间与事件参与时间。（完成：`TimelineLifespanRule` 检查出生前、逝世后事件时序，放行纪念与前尘事件）
-    -   检查死亡后仍参与后续事件等明显矛盾。（完成：`status == 0` 存活状态与死亡事件矛盾报警）
+    -   检查死亡后仍参与后续事件等明显矛盾。（完成：逝世后事件报警；人物状态表示创作进度而非生死，不参与判断）
     -   数据不足、日期模糊时不得武断判断。（完成：`TimelineDateParser` 识别太古/未知等模糊留白，安全避让）
     -   验收：单测 `test/consistency_timeline_age_test.dart` 9/9 全绿。
 -   [x] **CONSIST-003：关系与引用检查**（已完成，位于 `lib/core/consistency/rules/relation_integrity_rule.dart` 与 `wiki_link_integrity_rule.dart`，涵盖自关联自环、失效幽灵端点、成对重复冗余关系、孤立家谱分组、断裂双链以及跨世界观越界双链引用诊断，通过 `test/consistency_relation_reference_test.dart` 验证）

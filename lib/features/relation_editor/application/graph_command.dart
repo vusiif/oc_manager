@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show mapEquals;
 
+import '../../../data/database/app_database.dart' show Character;
 import '../domain/editor_state.dart';
 import '../domain/graph_document.dart';
 import '../domain/relation_constants.dart'
@@ -22,6 +23,9 @@ abstract class GraphCommand {
   });
 
   bool get isNoOp => false;
+
+  /// Something the user should know after this command was undone.
+  String? get undoNotice => null;
 
   Future<void> execute(GraphRepository repo);
 
@@ -106,6 +110,60 @@ class MoveNodesCommand extends GraphCommand {
       }
     }
     return doc.copyWith(nodes: updated, revision: doc.revision + 1);
+  }
+}
+
+/// Makes a character that was just created for a quick action part of its
+/// history step.
+///
+/// The character already exists when the command first runs, because the other
+/// steps need its id. Undo deletes it again, unless it was edited or is used
+/// elsewhere by then.
+class CreatedCharacterCommand extends GraphCommand {
+  final Character character;
+  bool _keptOnUndo = false;
+
+  CreatedCharacterCommand({
+    required super.worldId,
+    required super.canvasId,
+    required this.character,
+  }) : super(label: '创建人物「${character.name}」');
+
+  @override
+  String? get undoNotice =>
+      _keptOnUndo ? '已撤销。人物「${character.name}」已被编辑或用在别处，予以保留' : null;
+
+  @override
+  Future<void> execute(GraphRepository repo) =>
+      repo.restoreCharacter(worldId: worldId, character: character);
+
+  @override
+  Future<void> undo(GraphRepository repo) async {
+    _keptOnUndo = !await repo.removeCharacterIfUntouched(
+      worldId: worldId,
+      character: character,
+    );
+  }
+
+  @override
+  GraphDocument applyToDocument(GraphDocument doc) {
+    if (doc.allCharacters.any((c) => c.id == character.id)) return doc;
+    return doc.copyWith(
+      allCharacters: [...doc.allCharacters, character],
+      revision: doc.revision + 1,
+    );
+  }
+
+  @override
+  GraphDocument revertOnDocument(GraphDocument doc) {
+    if (_keptOnUndo) return doc;
+    return doc.copyWith(
+      allCharacters: [
+        for (final c in doc.allCharacters)
+          if (c.id != character.id) c,
+      ],
+      revision: doc.revision + 1,
+    );
   }
 }
 
@@ -589,6 +647,12 @@ class CompositeGraphCommand extends GraphCommand {
 
   @override
   bool get isNoOp => commands.isEmpty;
+
+  @override
+  String? get undoNotice {
+    final notices = [for (final cmd in commands) ?cmd.undoNotice];
+    return notices.isEmpty ? null : notices.join('\n');
+  }
 
   @override
   Future<void> execute(GraphRepository repo) async {

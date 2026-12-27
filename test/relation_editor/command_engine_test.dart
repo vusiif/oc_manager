@@ -160,6 +160,19 @@ class _FaultyGraphRepository implements GraphRepository {
   );
 
   @override
+  Future<bool> removeCharacterIfUntouched({
+    required int worldId,
+    required Character character,
+  }) =>
+      inner.removeCharacterIfUntouched(worldId: worldId, character: character);
+
+  @override
+  Future<void> restoreCharacter({
+    required int worldId,
+    required Character character,
+  }) => inner.restoreCharacter(worldId: worldId, character: character);
+
+  @override
   Future<List<GraphEdgeData>> createFamilyGroup({
     required int worldId,
     required List<int> parentIds,

@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +96,49 @@ void main() {
         await tester.pump();
         await tester.tap(find.text('标准卡片'));
         await tester.pump();
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
+      },
+    );
+
+    testWidgets(
+      'RE-04: clicking the canvas after searching brings shortcuts back',
+      (tester) async {
+        await setViewportSize(tester, const Size(1280, 800));
+        final ids = await RelationEditorFixtures.seedStandardWorld(db);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [databaseProvider.overrideWithValue(db)],
+            child: MaterialApp(home: RelationEditorPage(worldId: ids.worldId)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final surface = find.byType(RelationCanvasSurface);
+        EditorToolMode mode() => tester
+            .widget<RelationCanvasSurface>(surface)
+            .renderNotifier
+            .value
+            .session
+            .toolMode;
+
+        await tester.tap(
+          find.descendant(
+            of: find.byType(CharacterLibraryPanel),
+            matching: find.byType(TextField),
+          ),
+        );
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+        expect(mode(), EditorToolMode.select, reason: 'typing in the field');
+
+        await tester.tapAt(
+          tester.getCenter(surface) + const Offset(0, 180),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+        expect(mode(), EditorToolMode.pan);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));

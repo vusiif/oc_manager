@@ -76,6 +76,52 @@ class CharacterDao extends DatabaseAccessor<AppDatabase>
   Future<int> deleteCharacter(int id) =>
       (delete(characters)..where((t) => t.id.equals(id))).go();
 
+  /// Deletes the character only if it is still exactly [original] and nothing
+  /// else refers to it. Returns whether it is gone.
+  Future<bool> deleteIfUntouched(Character original) => transaction(() async {
+    final id = original.id;
+    final current = await (select(
+      characters,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    if (current == null) return true;
+    if (current != original) return false;
+
+    Future<bool> exists(String sql) async => (await customSelect(
+      '$sql LIMIT 1',
+      variables: [Variable.withInt(id)],
+    ).get()).isNotEmpty;
+
+    // Ask the schema, so that tables added later are covered as well.
+    for (final table in db.allTables) {
+      final name = table.actualTableName;
+      final keys = await customSelect('PRAGMA foreign_key_list("$name")').get();
+      for (final key in keys) {
+        if (key.data['table'] != characters.actualTableName) continue;
+        if (await exists(
+          'SELECT 1 FROM "$name" WHERE "${key.data['from']}" = ?',
+        )) {
+          return false;
+        }
+      }
+    }
+    // References without a foreign key.
+    if (await exists('SELECT 1 FROM graph_layouts WHERE character_id = ?') ||
+        await exists(
+          "SELECT 1 FROM entity_revisions "
+          "WHERE entity_type = 'character' AND entity_id = ?",
+        ) ||
+        await exists(
+          "SELECT 1 FROM story_scenes "
+          "WHERE character_ids GLOB '*[0-9]*' AND EXISTS ("
+          "SELECT 1 FROM json_each(CASE WHEN json_valid(character_ids) "
+          "THEN character_ids ELSE '[]' END) WHERE value = ?)",
+        )) {
+      return false;
+    }
+    await deleteCharacter(id);
+    return true;
+  });
+
   Future<List<CharacterField>> getCharacterFields(int characterId) => (select(
     characterFields,
   )..where((t) => t.characterId.equals(characterId))).get();
