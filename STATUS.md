@@ -9,15 +9,24 @@
 
 | 维度 | 当前指标 / 状态 | 说明 |
 | :--- | :--- | :--- |
-| **应用版本** | `v2.3.0+7` | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
+| **应用版本** | `v2.3.0+7`（已发布，3.0.0 开发中） | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **509 / 509 项全部通过 (100%)** | 包含 2026-12-24 Helium 全量审查整改专项回归（Batch A–D，新增 69 项覆盖回收站模板外键/30天自动清理/备份回滚/锁守卫/`.ocpkg`重映射/Relation Studio 同步与交互/窄屏与 XSS 安全测试）、全链路性能优化专项（OPT-01 ~ OPT-06）、Relation Studio 2.0 双图（113 项）与全库核心回归 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（374 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **593 / 593 项全部通过 (100%)** | 2026-12-29 实测，覆盖备份上限、检查更新、发版与签名工具、审查修复、全链路性能优化、Relation Studio 2.0 双图与全库回归 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（398 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2026-12-27 ~ 2026-12-29] 3.0.0 前期能力、审查修复与界面原型（Schema 保持 v17）
+- **完整项目包上限放宽（MIGRATE-001，PR #8）**：[`project_backup_service.dart`](lib/core/backup/project_backup_service.dart) 导出与恢复共用 `ProjectBackupLimits`（50000 文件、单文件 500 MB、总量 4000 MB），超限时导出前拒绝。验证：`test/project_backup_limits_test.dart` 通过。
+- **检查更新（UPDATE-001，PR #9 / PR #14）**：新增 `lib/core/update/`、`lib/features/update/` 与 `tool/update_info.dart`，支持 Ed25519 双公钥验签、官方源 `https://icelolly.org/ocmanager/v1/latest.json` 与 GitHub `update-info` 备用源、首次启动提示与每日一次检查。验证：`test/update_check_test.dart`、`test/update_ui_test.dart`、`test/update_info_tool_test.dart` 通过。剩余：建立 `update-info` 分支、部署签好的 `latest.json` 并双端实测。
+- **Android 正式包名与签名配置（RELEASE-002，PR #9）**：包名改为 `io.github.vusiif.ocmanager`，缺少正式签名时 release 构建失败；证书指纹记录于 `android/release-certificate.sha256`，Windows `AppId` 固定为 `OC Manager`，补充 [`docs/安卓搬家说明.md`](docs/安卓搬家说明.md)。验证：`test/release_identity_test.dart` 通过。剩余：换新应用图标、从 v2.3.0 实机演练搬家与 Windows 覆盖升级。
+- **CI 发布流程（RELEASE-001，PR #9）**：新增 [`.github/workflows/release.yml`](.github/workflows/release.yml)、`tool/release.dart` 与 `tool/sign_apk.sh`，由版本标签触发双端构建、人工批准签名与草稿 Release。验证：`test/release_tool_test.dart` 通过。剩余：维护者在 GitHub 建立 `release` 环境并试跑构建与正式标签发版。
+- **审查问题修复（PR #10～#13）**：修复恢复备份/版本历史/缓存清理导致的数据丢失、持久化状态竞态、一致性规则误报、关系图撤销与触屏长按拖动、压缩包安全校验与窄屏导航等。验证：`test/data_loss_regression_test.dart`、`test/persisted_state_race_test.dart`、`test/touch_and_error_feedback_test.dart`、`test/zip_stream_guard_test.dart` 等全部通过。
+- **3.0 界面原型与后续规划（PR #14）**：新增交互原型 [`prototype/ui-3.0.html`](prototype/ui-3.0.html)，并在 [`TODO.md`](TODO.md) 登记 3.0 界面重构（UI-001）、3.1 头像生成器（AVATAR-001）与 4.0 AI 剧情推演（AI-004）。剩余：执行 UI-001 重构及随 3.0.0 同步更新用户文档与截图。
+- **当前验证基线（2026-12-29）**：`dart format --output=none --set-exit-if-changed lib test tool`（398 文件 0 变更）、`flutter analyze` 0 问题、`flutter test` 593 / 593 通过。
 
 ### [2026-12-26] 阶段 BK：README 重写与多语言版本
 - **README**：改为面向普通用户的中文介绍，附界面截图；新增繁中、英、日、韩四个版本（`docs/readme/`）。

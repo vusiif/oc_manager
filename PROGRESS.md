@@ -5,7 +5,9 @@
 - 平台：Windows + Android
 - GitHub：https://github.com/vusiif/oc_manager
 
-## 当前版本：v2.3.0 (家族谱系图、Relation Studio 2.0、界面改版与数据安全整改)
+## 当前版本
+- **已发布版本**：`v2.3.0+7`（家族谱系图、Relation Studio 2.0、界面改版与数据安全整改）
+- **开发中版本**：`3.0.0`（已完成备份上限放宽、检查更新代码、Android 正式签名与包名配置、CI 发版流程与审查修复；界面重构、真实备份迁移演练与发版前实测进行中，最新进度与测试数量见 [`STATUS.md`](STATUS.md)）
 
 ---
 
@@ -14,7 +16,7 @@
 - **无限动态画布与手势互斥锁**：关系图谱解除物理视口限制（`constrained: false`），引入 `_isNodeInteracting` 手势互斥锁彻底解决平移抢夺；三级 LOD (`full`, `medium`, `overview`) 全部支持桌面右键与触屏长按，平移缩放无边界限制。
 - **全工程单文件行数合规**：严格执行模块化拆分，保持高内聚低耦合；核心列表已全面虚拟化/分页。
 - **资源安全与无泄漏生命周期**：移除已 EOL 的 `sqlite3_flutter_libs` 直连 `sqlite3` 3.x；补齐世界观只读防误改锁与回收站/导出包全量百科与故事线覆盖。
-- **自动化测试套件**：全量 **509 项测试用例全部 100% 绿色通过**，`dart format` 0 变更（374 个文件），`flutter analyze` 保持 **0 issues**。
+- **自动化测试套件**：当前测试总数、静态分析与格式化状态以 [`STATUS.md`](STATUS.md) 实时实测记录为准。
 
 ### Helium 全量审查整改闭环 (2026-12-24 · Batch A–D · 零 Schema 变更)
 - [x] **Batch A（P0 热修与回收站自动清理）**：补全世界观专属模板外键快照清理、`trashActionsProvider` 随 `databaseProvider` 重建与恢复后路由重置、启动幂等 30 天过期回收站自动清理、`ProjectBackupService` 回滚顺序/SHA-256/核心表/流式打包加固、`AndroidManifest.xml` 关闭自动备份、修复命令面板 pop 竞态、知识网络空筛选死循环与拖拽重绘、以及 4 处下拉框断言崩溃；
@@ -209,7 +211,7 @@
 - [x] Windows 安装包（Inno Setup）
 - [x] Android APK
 - [x] GitHub Release v1.0.0
-- [x] 全套自动化测试用例通过（已持续演进至 **507/507 passed**）
+- [x] 全套自动化测试用例通过（当前数量见 [`STATUS.md`](STATUS.md)）
 
 ---
 
