@@ -1,1 +1,2 @@
 *.zip binary
+test/fixtures/backup_v2.3.0/expected.json text eol=lf

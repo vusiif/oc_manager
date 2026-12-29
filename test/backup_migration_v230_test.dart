@@ -420,13 +420,118 @@ void main() {
             db.characters,
           )..where((c) => c.id.equals(55))).getSingleOrNull();
           expect(restoredChar55, isNotNull);
-          expect(restoredChar55!.name, equals('待还原的失踪旅人'));
+          expect(restoredChar55!.worldId, equals(3));
+          expect(restoredChar55.name, equals('待还原的失踪旅人'));
+          expect(restoredChar55.gender, equals('男'));
+          expect(restoredChar55.description, equals('用于验证人物从回收站还原。'));
+          expect(restoredChar55.status, equals(1));
+          expect(restoredChar55.isFavorite, isTrue);
+          expect(restoredChar55.isPinned, isFalse);
+
+          // Verify restored character's fields, relations, tags, groups, and layout
+          final char55Fields = await db.characterDao.getCharacterFields(55);
+          expect(char55Fields.length, equals(1));
+          expect(char55Fields.single.fieldName, equals('失踪地点'));
+          expect(char55Fields.single.fieldType, equals('text'));
+          expect(char55Fields.single.value, equals('北境雾海'));
+
+          final char55Relations =
+              await (db.select(db.relations)..where(
+                    (r) =>
+                        r.fromCharacterId.equals(55) |
+                        r.toCharacterId.equals(55),
+                  ))
+                  .get();
+          expect(char55Relations.length, equals(1));
+          expect(char55Relations.single.fromCharacterId, equals(55));
+          expect(char55Relations.single.toCharacterId, equals(10));
+          expect(char55Relations.single.relationType, equals('同乡'));
+          expect(char55Relations.single.isBidirectional, isTrue);
+          expect(char55Relations.single.note, equals('失踪前留下信物'));
+          expect(char55Relations.single.relationGroupId, isNull);
+
+          final char55Tags = await (db.select(
+            db.characterTags,
+          )..where((t) => t.characterId.equals(55))).get();
+          expect(char55Tags.map((t) => t.tagId), equals([4]));
+
+          final char55Groups = await db.groupDao.getGroupIdsByCharacter(55);
+          expect(char55Groups, equals([6]));
+
+          final char55Layouts = await (db.select(
+            db.graphLayouts,
+          )..where((l) => l.characterId.equals(55))).get();
+          expect(char55Layouts.length, equals(1));
+          expect(char55Layouts.single.worldId, equals(3));
+          expect(char55Layouts.single.canvasId, equals(5));
+          expect(char55Layouts.single.x, equals(-320.5));
+          expect(char55Layouts.single.y, equals(90.25));
 
           final restoredWorld22 = await (db.select(
             db.worlds,
           )..where((w) => w.id.equals(22))).getSingleOrNull();
           expect(restoredWorld22, isNotNull);
           expect(restoredWorld22!.name, equals('已归入回收站的旧界'));
+          expect(restoredWorld22.description, equals('用于验证世界观回收站快照还原'));
+          expect(restoredWorld22.isLocked, isFalse);
+
+          // Verify restored world's characters, groups, canvases, layouts, timeline, and lore
+          final world22Chars = await db.characterDao.getCharactersByWorld(22);
+          expect(world22Chars.length, equals(1));
+          expect(world22Chars.single.id, equals(77));
+          expect(world22Chars.single.name, equals('旧界住民'));
+          expect(world22Chars.single.gender, equals('女'));
+          expect(world22Chars.single.description, equals('随世界观一起进入回收站。'));
+          expect(world22Chars.single.status, equals(0));
+
+          final world22Groups = await (db.select(
+            db.groups,
+          )..where((g) => g.worldId.equals(22))).get();
+          expect(world22Groups.length, equals(1));
+          expect(world22Groups.single.id, equals(23));
+          expect(world22Groups.single.name, equals('旧界分组'));
+          expect(world22Groups.single.sortOrder, equals(0));
+          expect(await db.groupDao.getGroupIdsByCharacter(77), equals([23]));
+
+          final world22Canvases = await (db.select(
+            db.graphCanvases,
+          )..where((c) => c.worldId.equals(22))).get();
+          expect(world22Canvases.length, equals(1));
+          expect(world22Canvases.single.id, equals(24));
+          expect(world22Canvases.single.name, equals('旧界画布'));
+          expect(world22Canvases.single.canvasType, equals('relation'));
+          expect(world22Canvases.single.isDefault, isTrue);
+          expect(world22Canvases.single.viewportX, equals(-10.5));
+          expect(world22Canvases.single.viewportY, equals(20.25));
+          expect(world22Canvases.single.zoomScale, equals(0.9));
+
+          final world22Layouts = await (db.select(
+            db.graphLayouts,
+          )..where((l) => l.worldId.equals(22))).get();
+          expect(world22Layouts.length, equals(1));
+          expect(world22Layouts.single.characterId, equals(77));
+          expect(world22Layouts.single.canvasId, equals(24));
+          expect(world22Layouts.single.x, equals(44.5));
+          expect(world22Layouts.single.y, equals(-18.75));
+
+          final world22Events = await db.timelineDao.getEventsByWorld(22);
+          expect(world22Events.length, equals(1));
+          expect(world22Events.single.id, equals(42));
+          expect(world22Events.single.characterId, equals(77));
+          expect(world22Events.single.year, equals('旧历 1 年'));
+          expect(world22Events.single.sortOrder, equals(1.0));
+          expect(world22Events.single.title, equals('旧界启幕'));
+          expect(world22Events.single.description, equals('随旧界进入回收站。'));
+          expect(world22Events.single.category, equals('general'));
+          expect(world22Events.single.importance, equals(1));
+
+          final world22Lores = await db.loreDao.getEntitiesByWorld(22);
+          expect(world22Lores.length, equals(1));
+          expect(world22Lores.single.id, equals(74));
+          expect(world22Lores.single.parentId, isNull);
+          expect(world22Lores.single.entityType, equals('location'));
+          expect(world22Lores.single.name, equals('旧界遗迹'));
+          expect(world22Lores.single.summary, equals('随旧界进入回收站的地点'));
 
           final remainingTrash = await db.trashDao.getAllTrash();
           expect(remainingTrash, isEmpty);
