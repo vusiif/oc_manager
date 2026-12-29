@@ -148,6 +148,17 @@ void main() {
       }
     });
 
+    test('installers may come from the download mirror', () async {
+      final url = 'https://${downloadMirrorHost(kDefaultUpdateHost)}/a.exe';
+      final content = _content();
+      ((content['downloads'] as Map)['windows'] as Map)['officialUrl'] = url;
+      final manifest = await SignedUpdateFile.open(
+        await sealed(content),
+        publicKeys: publicKeys,
+      );
+      expect('${manifest.downloads[UpdatePlatform.windows]!.officialUrl}', url);
+    });
+
     test('signed but invalid content is refused', () async {
       Map<String, dynamic> withDownload(String field, Object? value) {
         final content = _content();
@@ -163,6 +174,14 @@ void main() {
         'host with port': _content(host: 'example.com:8080'),
         'http': withDownload('officialUrl', 'http://$kDefaultUpdateHost/'),
         'other host': withDownload('officialUrl', 'https://example.com/'),
+        'other subdomain': withDownload(
+          'officialUrl',
+          'https://x.$kDefaultUpdateHost/',
+        ),
+        'mirror lookalike': withDownload(
+          'officialUrl',
+          'https://dl.$kDefaultUpdateHost.example.com/',
+        ),
         'user info': withDownload(
           'officialUrl',
           'https://a@$kDefaultUpdateHost/',

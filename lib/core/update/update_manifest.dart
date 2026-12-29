@@ -154,7 +154,9 @@ class UpdateManifest {
   static UpdateDownload _parseDownload(Object entry, String host, String name) {
     if (entry is! Map<String, dynamic>) _malformed(name);
 
-    final official = _parseUrl(entry['officialUrl'], host);
+    final official =
+        _parseUrl(entry['officialUrl'], host) ??
+        _parseUrl(entry['officialUrl'], downloadMirrorHost(host));
     if (official == null) _malformed('$name.officialUrl');
 
     final github = _parseUrl(entry['githubUrl'], 'github.com');
