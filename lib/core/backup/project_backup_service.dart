@@ -59,10 +59,19 @@ class BackupInspectionResult {
   final int fileSizeBytes;
   final int worldCount;
   final int characterCount;
+
+  /// Actual number of media files found inside the backup archive (`0` for `.db`).
   final int mediaCount;
+
+  /// Media file count declared in `manifest.json` (`0` for `.db`).
+  final int expectedMediaCount;
   final int schemaVersion;
   final DateTime? createdAt;
   final String? checksum;
+
+  /// Number of media files declared in `manifest.json` but absent from the archive.
+  int get missingMediaCount =>
+      expectedMediaCount > mediaCount ? expectedMediaCount - mediaCount : 0;
 
   BackupInspectionResult({
     required this.type,
@@ -70,10 +79,11 @@ class BackupInspectionResult {
     required this.worldCount,
     required this.characterCount,
     required this.mediaCount,
+    int? expectedMediaCount,
     required this.schemaVersion,
     this.createdAt,
     this.checksum,
-  });
+  }) : expectedMediaCount = expectedMediaCount ?? mediaCount;
 }
 
 class RestoreResult {
@@ -82,11 +92,15 @@ class RestoreResult {
   final int restoredCharacters;
   final int restoredMediaFiles;
 
+  /// Number of media files declared in `manifest.json` that were not present to restore.
+  final int missingMediaFiles;
+
   RestoreResult({
     required this.type,
     required this.restoredWorlds,
     required this.restoredCharacters,
     required this.restoredMediaFiles,
+    this.missingMediaFiles = 0,
   });
 }
 
@@ -425,6 +439,17 @@ class ProjectBackupService {
     }
   }
 
+  static bool _isAllowedMediaEntry(ArchiveFile entry) {
+    if (entry.isDirectory) return false;
+    if (!entry.name.startsWith('media/') || entry.name.endsWith('/')) {
+      return false;
+    }
+    final relPath = entry.name.substring('media/'.length).trim();
+    if (relPath.isEmpty) return false;
+    final ext = p.extension(relPath.replaceAll(r'\', '/')).toLowerCase();
+    return allowedBackupMediaExtensions.contains(ext);
+  }
+
   static Future<BackupInspectionResult> _inspectProjectBundle(
     File file,
     int fileLength,
@@ -434,6 +459,7 @@ class ProjectBackupService {
     final zipSession = _newZipSession(limits);
 
     late Uint8List manifestBytes;
+    var actualMediaCount = 0;
 
     await zipSession.openAndRun(file.path, (archive) async {
       final manifestFile = archive.findFile('manifest.json');
@@ -451,8 +477,13 @@ class ProjectBackupService {
         if (f.isDirectory) continue;
         if (f.name == 'manifest.json' && extractedManifest == null) {
           extractedManifest = zipSession.readEntryBytes(f);
-        } else if (verifyContents) {
-          zipSession.verifyEntryActualSize(f);
+        } else {
+          if (_isAllowedMediaEntry(f)) {
+            actualMediaCount++;
+          }
+          if (verifyContents) {
+            zipSession.verifyEntryActualSize(f);
+          }
         }
       }
 
@@ -469,7 +500,11 @@ class ProjectBackupService {
     final worldCount = (manifestJson['worldCount'] as num?)?.toInt() ?? 0;
     final characterCount =
         (manifestJson['characterCount'] as num?)?.toInt() ?? 0;
-    final mediaCount = (manifestJson['mediaCount'] as num?)?.toInt() ?? 0;
+    final rawExpectedMediaCount =
+        (manifestJson['mediaCount'] as num?)?.toInt() ?? 0;
+    final expectedMediaCount = rawExpectedMediaCount < 0
+        ? 0
+        : rawExpectedMediaCount;
     final createdAtStr = manifestJson['createdAt'] as String?;
     final checksum = (manifestJson['databaseSha256'] as String?)?.trim();
 
@@ -485,7 +520,8 @@ class ProjectBackupService {
       fileSizeBytes: fileLength,
       worldCount: worldCount,
       characterCount: characterCount,
-      mediaCount: mediaCount,
+      mediaCount: actualMediaCount,
+      expectedMediaCount: expectedMediaCount,
       schemaVersion: schemaVersion,
       createdAt: createdAtStr != null ? DateTime.tryParse(createdAtStr) : null,
       checksum: checksum,
@@ -754,11 +790,18 @@ class ProjectBackupService {
       }
       await _deleteDirectoryBestEffort(mediaRollbackDir);
 
+      final missingMediaFiles =
+          inspection.type == BackupType.fullProject &&
+              inspection.expectedMediaCount > extractedMediaCount
+          ? inspection.expectedMediaCount - extractedMediaCount
+          : 0;
+
       return RestoreResult(
         type: inspection.type,
         restoredWorlds: inspection.worldCount,
         restoredCharacters: inspection.characterCount,
         restoredMediaFiles: extractedMediaCount,
+        missingMediaFiles: missingMediaFiles,
       );
     } finally {
       try {

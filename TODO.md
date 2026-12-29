@@ -220,6 +220,11 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   v2.3.0 导出时不检查上限，恢复时却拒绝超过 5000 个文件、单文件超过 50 MB 或总量超过 1000 MB 的包，搬家用户可能在卸载旧版后才发现恢复不了。
     -   上限放宽为 50000 个文件、单文件 500 MB、总量 4000 MB；导出与恢复共用同一组上限，超出时在导出前就提示原因，且不影响已有的备份文件。
     -   搬家说明须写明：在新版核对数据无误后，再卸载旧版。
+-   [-] **MIGRATE-002：用真正的 v2.3.0 备份演练搬家**（真实旧版样本、M1～M9 自动化迁移测试及缺图恢复提示已完成，位于 `test/fixtures/backup_v2.3.0/`、`test/backup_migration_v230_test.dart` 与 `test/backup_restore_ui_test.dart`）
+    -   **剩余**：仍需维护者使用正式签名包完成实机演练（Android 从 v2.3.0 导出并在新版恢复，以及 Windows 备用机/虚拟机从 v2.3.0 覆盖安装）并在 Linux CI 上复核大小写敏感路径。
+    -   已由 `v2.3.0`（`c1e7ab9`，Schema v17）真实代码生成覆盖全部 26 张表、9 张 `.png`/`.jpg`/`.webp` 图片、回收站人物/世界观与深色主题的样本包，并通过 M1～M9 逐表逐列与图片 SHA-256 比对。
+    -   M9 缺图处理已补齐：`inspectBackup` 统计包内实际图片数并计算缺少张数，`SettingsPage` 恢复确认弹窗与恢复完成提示均明确告知缺少张数，由用户决定取消或继续恢复（不直接拒绝，避免用户仅有的备份无法恢复）。
+    -   验收：自动化测试 M1～M9 与界面测试全部通过；实机演练清单由维护者完成。
 -   [-] **UPDATE-001：检查更新并前往下载**（代码与测试已完成，位于 `lib/core/update/`、`lib/features/update/` 与 `tool/update_info.dart`，通过 `test/update_check_test.dart`、`test/update_ui_test.dart` 验证）
     -   **剩余**：建立 GitHub `update-info` 分支，并在网站仓库加入 `public/ocmanager/v1/latest.json`（须先有签名文件）；在 Windows 和 Android 上用真实服务器实测；随 3.0.0 修改 README 各语言版。
     -   主、备公钥已填入 `update_config.dart`，由测试检查；私钥由维护者离线保管。

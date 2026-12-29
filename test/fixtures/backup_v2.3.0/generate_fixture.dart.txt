@@ -1,0 +1,1997 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' as drift;
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:oc_manager/core/backup/project_backup_service.dart';
+import 'package:oc_manager/core/consistency/consistency_models.dart';
+import 'package:oc_manager/core/history/models/character_snapshot.dart';
+import 'package:oc_manager/core/history/models/event_snapshot.dart';
+import 'package:oc_manager/core/history/models/lore_snapshot.dart';
+import 'package:oc_manager/core/services/recent_items_service.dart';
+import 'package:oc_manager/core/storage/image_storage_service.dart';
+import 'package:oc_manager/data/database/app_database.dart';
+import 'package:oc_manager/providers/trash/character_trash_handler.dart';
+import 'package:oc_manager/providers/trash/world_trash_handler.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
+
+/// Generates the real v2.3.0 full project backup fixture (`project.zip`) and
+/// raw SQL ground truth (`expected.json`) for MIGRATE-002.
+///
+/// Run inside a detached v2.3.0 worktree:
+///   OC_FIXTURE_OUT_DIR=<target_dir> flutter test test/generate_fixture_test.dart
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('generate real v2.3.0 full project backup fixture', () async {
+    final outDirPath =
+        Platform.environment['OC_FIXTURE_OUT_DIR'] ??
+        p.normalize(
+          p.join(
+            Directory.current.path,
+            '..',
+            'oc_manager',
+            'test',
+            'fixtures',
+            'backup_v2.3.0',
+          ),
+        );
+    final outDir = Directory(outDirPath);
+    if (!outDir.existsSync()) {
+      outDir.createSync(recursive: true);
+    }
+
+    final workRoot = Directory.systemTemp.createTempSync(
+      'oc_v230_fixture_gen_',
+    );
+    final appDocDir = Directory(p.join(workRoot.path, 'app_docs'))
+      ..createSync(recursive: true);
+    final srcImgDir = Directory(p.join(workRoot.path, 'src_images'))
+      ..createSync(recursive: true);
+
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall methodCall) async {
+          return appDocDir.path;
+        });
+
+    final tBase = DateTime.utc(2026, 6, 1, 8, 0, 0);
+    final tEdit = DateTime.utc(2026, 6, 15, 14, 30, 0);
+    final tTrash = DateTime.utc(2026, 12, 20, 12, 0, 0);
+
+    final dbFile = File(p.join(appDocDir.path, 'oc_manager.db'));
+    final db = AppDatabase.forTesting(
+      NativeDatabase(dbFile, setup: configureDiskDatabasePragmas),
+    );
+
+    try {
+      // 1. Create distinct, valid small PNG / JPG / WEBP source files outside sandbox
+      Future<String> writeSrcFile(String name, Uint8List bytes) async {
+        final f = File(p.join(srcImgDir.path, name));
+        await f.writeAsBytes(bytes, flush: true);
+        return f.path;
+      }
+
+      final avatarPngPath = await ImageStorageService.instance.saveAvatarImage(
+        sourcePath: await writeSrcFile(
+          'avatar_10.png',
+          _buildSolidPng(220, 60, 80),
+        ),
+        characterId: 10,
+      );
+      final avatarJpgPath = await ImageStorageService.instance.saveAvatarImage(
+        sourcePath: await writeSrcFile(
+          'avatar_14.jpg',
+          _buildValidJpegWithTag('avatar-14-jpg'),
+        ),
+        characterId: 14,
+      );
+      final avatarWebpPath = await ImageStorageService.instance.saveAvatarImage(
+        sourcePath: await writeSrcFile(
+          'avatar_29.webp',
+          _buildSolidWebp(40, 160, 210),
+        ),
+        characterId: 29,
+      );
+
+      final galleryPngPath = await ImageStorageService.instance
+          .saveGalleryImage(
+            sourcePath: await writeSrcFile(
+              'gallery_10_a.png',
+              _buildSolidPng(45, 190, 110),
+            ),
+            characterId: 10,
+          );
+      final galleryJpgPath = await ImageStorageService.instance
+          .saveGalleryImage(
+            sourcePath: await writeSrcFile(
+              'gallery_10_b.jpg',
+              _buildValidJpegWithTag('gallery-10-jpg'),
+            ),
+            characterId: 10,
+          );
+      final galleryWebpPath = await ImageStorageService.instance
+          .saveGalleryImage(
+            sourcePath: await writeSrcFile(
+              'gallery_10_c.webp',
+              _buildSolidWebp(240, 180, 30),
+            ),
+            characterId: 10,
+          );
+
+      final loreCoverPngPath = await ImageStorageService.instance
+          .saveAvatarImage(
+            sourcePath: await writeSrcFile(
+              'lore_11.png',
+              _buildSolidPng(90, 80, 220),
+            ),
+          );
+      final loreCoverWebpPath = await ImageStorageService.instance
+          .saveAvatarImage(
+            sourcePath: await writeSrcFile(
+              'lore_42.webp',
+              _buildSolidWebp(195, 70, 185),
+            ),
+          );
+      final storyCoverJpgPath = await ImageStorageService.instance
+          .saveAvatarImage(
+            sourcePath: await writeSrcFile(
+              'story_5.jpg',
+              _buildValidJpegWithTag('story-5-cover'),
+            ),
+          );
+
+      // 2. Worlds: 3 active (full, locked, empty) + 1 to be soft-deleted into trash
+      await db
+          .into(db.worlds)
+          .insert(
+            WorldsCompanion.insert(
+              id: const drift.Value(3),
+              name: '星渊编年史 / Astral Abyss',
+              description: const drift.Value(
+                '包含完整设定的主世界观：中文、English、日本語、✨🌌\n引号测试：\'single\' "double"',
+              ),
+              isLocked: const drift.Value(false),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.worlds)
+          .insert(
+            WorldsCompanion.insert(
+              id: const drift.Value(7),
+              name: '封印古域（已锁定）',
+              description: const drift.Value('用于验证锁定世界观的保留'),
+              isLocked: const drift.Value(true),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.worlds)
+          .insert(
+            WorldsCompanion.insert(
+              id: const drift.Value(15),
+              name: '空白星图',
+              description: const drift.Value(null),
+              isLocked: const drift.Value(false),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.worlds)
+          .insert(
+            WorldsCompanion.insert(
+              id: const drift.Value(22),
+              name: '已归入回收站的旧界',
+              description: const drift.Value('用于验证世界观回收站快照还原'),
+              isLocked: const drift.Value(false),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+
+      // 3. Long biography (> 10,000 chars) with CJK, English, Japanese, emoji,
+      //    newlines, single/double quotes, and [[wiki links]]
+      final longBioHeader =
+          '序章：「星辉守望者」\'Lumina\' の記録 ✨🌌🎭\n'
+          '她与 [[凛冬守卫]] 曾在 [[翡翠之塔]] 立下誓言："绝不让渊潮吞没星港"。\n'
+          '英語メモ: It\'s a "multi-line" chronicle.\n\n';
+      const bioSegment =
+          '在第三纪元星潮退却之后，观测塔记录下了无数失落星域的坐标与传闻，守望者们以灯火与誓言维系航道安宁。';
+      final longBioBuffer = StringBuffer(longBioHeader);
+      var chapterNo = 1;
+      while (longBioBuffer.length <= 10500) {
+        longBioBuffer.writeln('【纪事第$chapterNo节】$bioSegment');
+        chapterNo++;
+      }
+      final longBio = longBioBuffer.toString();
+      expect(longBio.length, greaterThan(10000));
+
+      // 4. Characters: all 4 statuses (0, 1, 2, 3), favorite, pinned, no image,
+      //    custom gender, empty string description, plus 1 in locked world,
+      //    1 to soft-delete in world 3, and 1 inside world 22
+      await db
+          .into(db.characters)
+          .insert(
+            CharactersCompanion.insert(
+              id: const drift.Value(10),
+              worldId: 3,
+              name: '露米娜 / Lumina',
+              avatarPath: drift.Value(avatarPngPath),
+              gender: const drift.Value('女'),
+              description: drift.Value(longBio),
+              status: const drift.Value(0), // 细化中
+              isFavorite: const drift.Value(true),
+              isPinned: const drift.Value(true),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.characters)
+          .insert(
+            CharactersCompanion.insert(
+              id: const drift.Value(14),
+              worldId: 3,
+              name: '凛冬守卫',
+              avatarPath: drift.Value(avatarJpgPath),
+              gender: const drift.Value('男'),
+              description: const drift.Value(''), // 空字符串
+              status: const drift.Value(1), // 构思草稿
+              isFavorite: const drift.Value(false),
+              isPinned: const drift.Value(false),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.characters)
+          .insert(
+            CharactersCompanion.insert(
+              id: const drift.Value(21),
+              worldId: 3,
+              name: '星灵・アストラ',
+              avatarPath: const drift.Value(null), // 无图片
+              gender: const drift.Value('非二元/星灵'), // 自定义性别
+              description: const drift.Value(
+                '来自高维的观星者，与 [[露米娜 / Lumina]] 结伴同行。\n"Time bends here."',
+              ),
+              status: const drift.Value(2), // 已定稿
+              isFavorite: const drift.Value(true),
+              isPinned: const drift.Value(false),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.characters)
+          .insert(
+            CharactersCompanion.insert(
+              id: const drift.Value(29),
+              worldId: 3,
+              name: '旧纪元记录官',
+              avatarPath: drift.Value(avatarWebpPath),
+              gender: const drift.Value('其他'),
+              description: const drift.Value('已封存的历史见证人。'),
+              status: const drift.Value(3), // 历史归档
+              isFavorite: const drift.Value(false),
+              isPinned: const drift.Value(true),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.characters)
+          .insert(
+            CharactersCompanion.insert(
+              id: const drift.Value(41),
+              worldId: 7, // locked world
+              name: '封印看守者',
+              avatarPath: const drift.Value(null),
+              gender: const drift.Value('女'),
+              description: const drift.Value('驻守在锁定世界观中的人物。'),
+              status: const drift.Value(2),
+              isFavorite: const drift.Value(false),
+              isPinned: const drift.Value(false),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      // Character 55 in world 3 -> will be soft-deleted into trash
+      await db
+          .into(db.characters)
+          .insert(
+            CharactersCompanion.insert(
+              id: const drift.Value(55),
+              worldId: 3,
+              name: '待还原的失踪旅人',
+              avatarPath: const drift.Value(null),
+              gender: const drift.Value('男'),
+              description: const drift.Value('用于验证人物从回收站还原。'),
+              status: const drift.Value(1),
+              isFavorite: const drift.Value(true),
+              isPinned: const drift.Value(false),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      // Character 77 in world 22 -> will be soft-deleted with world 22
+      await db
+          .into(db.characters)
+          .insert(
+            CharactersCompanion.insert(
+              id: const drift.Value(77),
+              worldId: 22,
+              name: '旧界住民',
+              avatarPath: const drift.Value(null),
+              gender: const drift.Value('女'),
+              description: const drift.Value('随世界观一起进入回收站。'),
+              status: const drift.Value(0),
+              isFavorite: const drift.Value(false),
+              isPinned: const drift.Value(false),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+
+      // 5. CharacterFields: all 5 field types + empty string + null value
+      await db
+          .into(db.characterFields)
+          .insert(
+            CharacterFieldsCompanion.insert(
+              id: const drift.Value(5),
+              characterId: 10,
+              fieldName: '称号',
+              fieldType: 'text',
+              value: const drift.Value('星港提灯人'),
+            ),
+          );
+      await db
+          .into(db.characterFields)
+          .insert(
+            CharacterFieldsCompanion.insert(
+              id: const drift.Value(9),
+              characterId: 10,
+              fieldName: '年龄',
+              fieldType: 'number',
+              value: const drift.Value('24'),
+            ),
+          );
+      await db
+          .into(db.characterFields)
+          .insert(
+            CharacterFieldsCompanion.insert(
+              id: const drift.Value(13),
+              characterId: 10,
+              fieldName: '外貌速写',
+              fieldType: 'long_text',
+              value: const drift.Value('银白长发，佩戴黄铜星盘。\n左眼有淡金色星纹。'),
+            ),
+          );
+      await db
+          .into(db.characterFields)
+          .insert(
+            CharacterFieldsCompanion.insert(
+              id: const drift.Value(18),
+              characterId: 10,
+              fieldName: '阵营倾向',
+              fieldType: 'select',
+              value: const drift.Value('守序善良'),
+            ),
+          );
+      await db
+          .into(db.characterFields)
+          .insert(
+            CharacterFieldsCompanion.insert(
+              id: const drift.Value(24),
+              characterId: 10,
+              fieldName: '精通领域',
+              fieldType: 'multi_select',
+              value: const drift.Value('观星,航海,古语解译'),
+            ),
+          );
+      await db
+          .into(db.characterFields)
+          .insert(
+            CharacterFieldsCompanion.insert(
+              id: const drift.Value(30),
+              characterId: 14,
+              fieldName: '公开别名',
+              fieldType: 'text',
+              value: const drift.Value(''), // 空字符串
+            ),
+          );
+      await db
+          .into(db.characterFields)
+          .insert(
+            CharacterFieldsCompanion.insert(
+              id: const drift.Value(36),
+              characterId: 14,
+              fieldName: '隐藏秘密',
+              fieldType: 'long_text',
+              value: const drift.Value(null), // 空值
+            ),
+          );
+      await db
+          .into(db.characterFields)
+          .insert(
+            CharacterFieldsCompanion.insert(
+              id: const drift.Value(43),
+              characterId: 55,
+              fieldName: '失踪地点',
+              fieldType: 'text',
+              value: const drift.Value('北境雾海'),
+            ),
+          );
+
+      // 6. CharacterStats: maxValue 20 and 100
+      await db
+          .into(db.characterStats)
+          .insert(
+            CharacterStatsCompanion.insert(
+              id: const drift.Value(4),
+              characterId: 10,
+              label: '力量',
+              value: const drift.Value(17.5),
+              maxValue: const drift.Value(20.0),
+              sortOrder: const drift.Value(0),
+            ),
+          );
+      await db
+          .into(db.characterStats)
+          .insert(
+            CharacterStatsCompanion.insert(
+              id: const drift.Value(11),
+              characterId: 10,
+              label: '灵视',
+              value: const drift.Value(88.0),
+              maxValue: const drift.Value(100.0),
+              sortOrder: const drift.Value(1),
+            ),
+          );
+      await db
+          .into(db.characterStats)
+          .insert(
+            CharacterStatsCompanion.insert(
+              id: const drift.Value(19),
+              characterId: 21,
+              label: '智力',
+              value: const drift.Value(19.0),
+              maxValue: const drift.Value(20.0),
+              sortOrder: const drift.Value(0),
+            ),
+          );
+
+      // 7. CharacterGalleries: .png, .jpg, .webp
+      await db
+          .into(db.characterGalleries)
+          .insert(
+            CharacterGalleriesCompanion.insert(
+              id: const drift.Value(6),
+              characterId: 10,
+              imagePath: galleryPngPath,
+              caption: const drift.Value('常服立绘（PNG）'),
+              isPrimary: const drift.Value(true),
+              sortOrder: const drift.Value(0),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.characterGalleries)
+          .insert(
+            CharacterGalleriesCompanion.insert(
+              id: const drift.Value(15),
+              characterId: 10,
+              imagePath: galleryJpgPath,
+              caption: const drift.Value('冬装差分（JPG）'),
+              isPrimary: const drift.Value(false),
+              sortOrder: const drift.Value(1),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.characterGalleries)
+          .insert(
+            CharacterGalleriesCompanion.insert(
+              id: const drift.Value(23),
+              characterId: 10,
+              imagePath: galleryWebpPath,
+              caption: const drift.Value('礼装设定（WEBP）'),
+              isPrimary: const drift.Value(false),
+              sortOrder: const drift.Value(2),
+              createdAt: drift.Value(tEdit),
+            ),
+          );
+
+      // 8. Templates & TemplateFields (all 5 types)
+      await db
+          .into(db.templates)
+          .insert(
+            TemplatesCompanion.insert(
+              id: const drift.Value(3),
+              name: '全局通用角色模板',
+              worldId: const drift.Value(null),
+            ),
+          );
+      await db
+          .into(db.templates)
+          .insert(
+            TemplatesCompanion.insert(
+              id: const drift.Value(11),
+              name: '星渊调查员专属模板',
+              worldId: const drift.Value(3),
+            ),
+          );
+      await db
+          .into(db.templateFields)
+          .insert(
+            TemplateFieldsCompanion.insert(
+              id: const drift.Value(5),
+              templateId: 3,
+              fieldName: '职业',
+              fieldType: 'text',
+              defaultValue: const drift.Value('旅人'),
+              sortOrder: const drift.Value(0),
+            ),
+          );
+      await db
+          .into(db.templateFields)
+          .insert(
+            TemplateFieldsCompanion.insert(
+              id: const drift.Value(12),
+              templateId: 3,
+              fieldName: '身高(cm)',
+              fieldType: 'number',
+              defaultValue: const drift.Value(null),
+              sortOrder: const drift.Value(1),
+            ),
+          );
+      await db
+          .into(db.templateFields)
+          .insert(
+            TemplateFieldsCompanion.insert(
+              id: const drift.Value(19),
+              templateId: 11,
+              fieldName: '背景摘要',
+              fieldType: 'long_text',
+              defaultValue: const drift.Value(''),
+              sortOrder: const drift.Value(0),
+            ),
+          );
+      await db
+          .into(db.templateFields)
+          .insert(
+            TemplateFieldsCompanion.insert(
+              id: const drift.Value(27),
+              templateId: 11,
+              fieldName: '星位等级',
+              fieldType: 'select',
+              defaultValue: const drift.Value('一等星'),
+              sortOrder: const drift.Value(1),
+            ),
+          );
+      await db
+          .into(db.templateFields)
+          .insert(
+            TemplateFieldsCompanion.insert(
+              id: const drift.Value(33),
+              templateId: 11,
+              fieldName: '随身装备',
+              fieldType: 'multi_select',
+              defaultValue: const drift.Value('星盘,提灯'),
+              sortOrder: const drift.Value(2),
+            ),
+          );
+
+      // 9. Tags & CharacterTags
+      await db
+          .into(db.tags)
+          .insert(
+            TagsCompanion.insert(
+              id: const drift.Value(4),
+              name: '主角团',
+              color: '#3B66F5',
+            ),
+          );
+      await db
+          .into(db.tags)
+          .insert(
+            TagsCompanion.insert(
+              id: const drift.Value(10),
+              name: '神秘学',
+              color: '#8B5CF6',
+            ),
+          );
+      await db
+          .into(db.tags)
+          .insert(
+            TagsCompanion.insert(
+              id: const drift.Value(18),
+              name: '星港',
+              color: '#10B981',
+            ),
+          );
+      await db
+          .into(db.characterTags)
+          .insert(
+            CharacterTagsCompanion.insert(characterId: 10, tagId: 4),
+          );
+      await db
+          .into(db.characterTags)
+          .insert(
+            CharacterTagsCompanion.insert(characterId: 10, tagId: 18),
+          );
+      await db
+          .into(db.characterTags)
+          .insert(
+            CharacterTagsCompanion.insert(characterId: 21, tagId: 10),
+          );
+      await db
+          .into(db.characterTags)
+          .insert(
+            CharacterTagsCompanion.insert(characterId: 55, tagId: 4),
+          );
+
+      // 10. Groups & CharacterGroups
+      await db
+          .into(db.groups)
+          .insert(
+            GroupsCompanion.insert(
+              id: const drift.Value(6),
+              worldId: 3,
+              name: '守望者议会',
+              sortOrder: const drift.Value(0),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.groups)
+          .insert(
+            GroupsCompanion.insert(
+              id: const drift.Value(14),
+              worldId: 3,
+              name: '远航编队',
+              sortOrder: const drift.Value(1),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.groups)
+          .insert(
+            GroupsCompanion.insert(
+              id: const drift.Value(23),
+              worldId: 22,
+              name: '旧界分组',
+              sortOrder: const drift.Value(0),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.characterGroups)
+          .insert(
+            CharacterGroupsCompanion.insert(
+              id: const drift.Value(7),
+              characterId: 10,
+              groupId: 6,
+            ),
+          );
+      await db
+          .into(db.characterGroups)
+          .insert(
+            CharacterGroupsCompanion.insert(
+              id: const drift.Value(16),
+              characterId: 10,
+              groupId: 14,
+            ),
+          );
+      await db
+          .into(db.characterGroups)
+          .insert(
+            CharacterGroupsCompanion.insert(
+              id: const drift.Value(25),
+              characterId: 14,
+              groupId: 6,
+            ),
+          );
+      await db
+          .into(db.characterGroups)
+          .insert(
+            CharacterGroupsCompanion.insert(
+              id: const drift.Value(34),
+              characterId: 55,
+              groupId: 6,
+            ),
+          );
+      await db
+          .into(db.characterGroups)
+          .insert(
+            CharacterGroupsCompanion.insert(
+              id: const drift.Value(42),
+              characterId: 77,
+              groupId: 23,
+            ),
+          );
+
+      // 11. Relations: unidirectional, bidirectional, with note, null note,
+      //     and relationGroupId
+      await db
+          .into(db.relations)
+          .insert(
+            RelationsCompanion.insert(
+              id: const drift.Value(8),
+              fromCharacterId: 10,
+              toCharacterId: 14,
+              relationType: '挚友',
+              isBidirectional: const drift.Value(true),
+              note: const drift.Value('曾在"星港之夜"互相掩护\n\'trust\' 100%'),
+              relationGroupId: const drift.Value(null),
+            ),
+          );
+      await db
+          .into(db.relations)
+          .insert(
+            RelationsCompanion.insert(
+              id: const drift.Value(17),
+              fromCharacterId: 29,
+              toCharacterId: 10,
+              relationType: '师徒',
+              isBidirectional: const drift.Value(false),
+              note: const drift.Value(null),
+              relationGroupId: const drift.Value(null),
+            ),
+          );
+      await db
+          .into(db.relations)
+          .insert(
+            RelationsCompanion.insert(
+              id: const drift.Value(26),
+              fromCharacterId: 14,
+              toCharacterId: 21,
+              relationType: '配偶',
+              isBidirectional: const drift.Value(true),
+              note: const drift.Value('双亲谱系节点'),
+              relationGroupId: const drift.Value('family_grp_star_01'),
+            ),
+          );
+      await db
+          .into(db.relations)
+          .insert(
+            RelationsCompanion.insert(
+              id: const drift.Value(35),
+              fromCharacterId: 14,
+              toCharacterId: 10,
+              relationType: '父母',
+              isBidirectional: const drift.Value(false),
+              note: const drift.Value('养父女关系'),
+              relationGroupId: const drift.Value('family_grp_star_01'),
+            ),
+          );
+      // Relation with character 55 (will be snapshotted on soft-delete)
+      await db
+          .into(db.relations)
+          .insert(
+            RelationsCompanion.insert(
+              id: const drift.Value(44),
+              fromCharacterId: 55,
+              toCharacterId: 10,
+              relationType: '同乡',
+              isBidirectional: const drift.Value(true),
+              note: const drift.Value('失踪前留下信物'),
+              relationGroupId: const drift.Value(null),
+            ),
+          );
+
+      // 12. GraphCanvases (relation + family, non-default viewport & filterConfig)
+      //     & GraphLayouts (negative & fractional coordinates)
+      await db
+          .into(db.graphCanvases)
+          .insert(
+            GraphCanvasesCompanion.insert(
+              id: const drift.Value(5),
+              worldId: 3,
+              name: '主关系网络',
+              canvasType: const drift.Value('relation'),
+              description: const drift.Value('星渊核心人物关系视图'),
+              isDefault: const drift.Value(true),
+              viewportX: const drift.Value(-128.5),
+              viewportY: const drift.Value(42.25),
+              zoomScale: const drift.Value(0.75),
+              filterConfig: drift.Value(
+                jsonEncode({
+                  'selectedGroupId': 6,
+                  'relationTypes': ['挚友', '师徒'],
+                  'searchQuery': '露米娜',
+                }),
+              ),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.graphCanvases)
+          .insert(
+            GraphCanvasesCompanion.insert(
+              id: const drift.Value(13),
+              worldId: 3,
+              name: '星港家族谱系',
+              canvasType: const drift.Value('family'),
+              description: const drift.Value('代际谱系视图'),
+              isDefault: const drift.Value(false),
+              viewportX: const drift.Value(85.75),
+              viewportY: const drift.Value(-64.125),
+              zoomScale: const drift.Value(1.35),
+              filterConfig: drift.Value(
+                jsonEncode({
+                  'showAlias': true,
+                  'aliasPositions': {
+                    'alias_10_u_14_21': {'x': -45.5, 'y': 120.25},
+                  },
+                }),
+              ),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.graphCanvases)
+          .insert(
+            GraphCanvasesCompanion.insert(
+              id: const drift.Value(24),
+              worldId: 22,
+              name: '旧界画布',
+              canvasType: const drift.Value('relation'),
+              isDefault: const drift.Value(true),
+              viewportX: const drift.Value(-10.5),
+              viewportY: const drift.Value(20.25),
+              zoomScale: const drift.Value(0.9),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+
+      await db
+          .into(db.graphLayouts)
+          .insert(
+            GraphLayoutsCompanion.insert(
+              id: const drift.Value(9),
+              worldId: 3,
+              characterId: 10,
+              canvasId: const drift.Value(5),
+              x: const drift.Value(-240.75),
+              y: const drift.Value(-112.5),
+            ),
+          );
+      await db
+          .into(db.graphLayouts)
+          .insert(
+            GraphLayoutsCompanion.insert(
+              id: const drift.Value(17),
+              worldId: 3,
+              characterId: 14,
+              canvasId: const drift.Value(5),
+              x: const drift.Value(138.25),
+              y: const drift.Value(-33.125),
+            ),
+          );
+      await db
+          .into(db.graphLayouts)
+          .insert(
+            GraphLayoutsCompanion.insert(
+              id: const drift.Value(26),
+              worldId: 3,
+              characterId: 21,
+              canvasId: const drift.Value(13),
+              x: const drift.Value(-55.625),
+              y: const drift.Value(210.875),
+            ),
+          );
+      await db
+          .into(db.graphLayouts)
+          .insert(
+            GraphLayoutsCompanion.insert(
+              id: const drift.Value(38),
+              worldId: 3,
+              characterId: 10,
+              canvasId: const drift.Value(13),
+              x: const drift.Value(0.0),
+              y: const drift.Value(412.625),
+            ),
+          );
+      await db
+          .into(db.graphLayouts)
+          .insert(
+            GraphLayoutsCompanion.insert(
+              id: const drift.Value(49),
+              worldId: 3,
+              characterId: 55,
+              canvasId: const drift.Value(5),
+              x: const drift.Value(-320.5),
+              y: const drift.Value(90.25),
+            ),
+          );
+      await db
+          .into(db.graphLayouts)
+          .insert(
+            GraphLayoutsCompanion.insert(
+              id: const drift.Value(58),
+              worldId: 22,
+              characterId: 77,
+              canvasId: const drift.Value(24),
+              x: const drift.Value(44.5),
+              y: const drift.Value(-18.75),
+            ),
+          );
+
+      // 13. LoreEntities: all 6 types + 2-level hierarchy + covers
+      await db
+          .into(db.loreEntities)
+          .insert(
+            LoreEntitiesCompanion.insert(
+              id: const drift.Value(11),
+              worldId: 3,
+              parentId: const drift.Value(null),
+              entityType: 'location',
+              name: '星港联邦',
+              summary: const drift.Value('浮空群岛组成的贸易城邦'),
+              content: const drift.Value('核心港口位于赤道星环下方，包含 [[翡翠之塔]]。'),
+              coverImagePath: drift.Value(loreCoverPngPath),
+              tags: const drift.Value('贸易,港口'),
+              customFields: drift.Value(
+                jsonEncode({'坐标': 'E120° N30°', '气候': '常年极光'}),
+              ),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.loreEntities)
+          .insert(
+            LoreEntitiesCompanion.insert(
+              id: const drift.Value(19),
+              worldId: 3,
+              parentId: const drift.Value(11), // 两层上下级
+              entityType: 'location',
+              name: '翡翠之塔',
+              summary: const drift.Value('位于星港联邦中央的古老观测塔'),
+              content: const drift.Value('守望者议会常驻于此。'),
+              coverImagePath: const drift.Value(null),
+              tags: const drift.Value('地标,观测站'),
+              customFields: drift.Value(jsonEncode({'层数': '36'})),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.loreEntities)
+          .insert(
+            LoreEntitiesCompanion.insert(
+              id: const drift.Value(27),
+              worldId: 3,
+              parentId: const drift.Value(null),
+              entityType: 'faction',
+              name: '提灯会',
+              summary: const drift.Value('维护深空航道灯塔的民间组织'),
+              content: const drift.Value('与星港议会保持合作。'),
+              coverImagePath: const drift.Value(null),
+              tags: const drift.Value('组织,航道'),
+              customFields: drift.Value(jsonEncode({'现状': '活跃'})),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.loreEntities)
+          .insert(
+            LoreEntitiesCompanion.insert(
+              id: const drift.Value(34),
+              worldId: 3,
+              parentId: const drift.Value(null),
+              entityType: 'race',
+              name: '星灵族',
+              summary: const drift.Value('以星尘结晶为载体的长寿种族'),
+              content: const drift.Value('平均寿命约三百年。'),
+              coverImagePath: const drift.Value(null),
+              tags: const drift.Value('长寿,异族'),
+              customFields: drift.Value(jsonEncode({'平均寿命': '300年'})),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.loreEntities)
+          .insert(
+            LoreEntitiesCompanion.insert(
+              id: const drift.Value(42),
+              worldId: 3,
+              parentId: const drift.Value(null),
+              entityType: 'item',
+              name: '黄铜星盘',
+              summary: const drift.Value('能指示渊潮边界的古老仪器'),
+              content: const drift.Value('由 [[露米娜 / Lumina]] 随身携带。'),
+              coverImagePath: drift.Value(loreCoverWebpPath),
+              tags: const drift.Value('遗物,航海'),
+              customFields: drift.Value(jsonEncode({'品阶': '稀有'})),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.loreEntities)
+          .insert(
+            LoreEntitiesCompanion.insert(
+              id: const drift.Value(51),
+              worldId: 3,
+              parentId: const drift.Value(null),
+              entityType: 'ability',
+              name: '星轨共鸣',
+              summary: const drift.Value('借由星象引力折叠短距空间的能力'),
+              content: const drift.Value('过度使用会导致短暂失温。'),
+              coverImagePath: const drift.Value(null),
+              tags: const drift.Value('空间,星术'),
+              customFields: drift.Value(jsonEncode({'代价': '体温骤降'})),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.loreEntities)
+          .insert(
+            LoreEntitiesCompanion.insert(
+              id: const drift.Value(63),
+              worldId: 3,
+              parentId: const drift.Value(null),
+              entityType: 'other',
+              name: '渊潮历法',
+              summary: const drift.Value('星港通用的潮汐纪年制度'),
+              content: const drift.Value('每十二次大潮记为一轮。'),
+              coverImagePath: const drift.Value(null),
+              tags: const drift.Value('历法,设定'),
+              customFields: drift.Value(jsonEncode({'周期': '12年'})),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.loreEntities)
+          .insert(
+            LoreEntitiesCompanion.insert(
+              id: const drift.Value(74),
+              worldId: 22,
+              parentId: const drift.Value(null),
+              entityType: 'location',
+              name: '旧界遗迹',
+              summary: const drift.Value('随旧界进入回收站的地点'),
+              content: const drift.Value(''),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+
+      // 14. LoreRelations & LoreEntityRelations
+      await db
+          .into(db.loreRelations)
+          .insert(
+            LoreRelationsCompanion.insert(
+              id: const drift.Value(4),
+              worldId: 3,
+              loreId: 19,
+              characterId: 10,
+              role: const drift.Value('常驻守望者'),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.loreRelations)
+          .insert(
+            LoreRelationsCompanion.insert(
+              id: const drift.Value(12),
+              worldId: 3,
+              loreId: 27,
+              characterId: 14,
+              role: const drift.Value('执行队长'),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.loreRelations)
+          .insert(
+            LoreRelationsCompanion.insert(
+              id: const drift.Value(20),
+              worldId: 3,
+              loreId: 42,
+              characterId: 10,
+              role: const drift.Value('持有者'),
+              createdAt: drift.Value(tEdit),
+            ),
+          );
+
+      await db
+          .into(db.loreEntityRelations)
+          .insert(
+            LoreEntityRelationsCompanion.insert(
+              id: const drift.Value(6),
+              worldId: 3,
+              fromLoreId: 27,
+              toLoreId: 11,
+              relationType: const drift.Value('驻地'),
+              isBidirectional: const drift.Value(false),
+              note: const drift.Value('总部设于星港外环'),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.loreEntityRelations)
+          .insert(
+            LoreEntityRelationsCompanion.insert(
+              id: const drift.Value(15),
+              worldId: 3,
+              fromLoreId: 34,
+              toLoreId: 51,
+              relationType: const drift.Value('传承'),
+              isBidirectional: const drift.Value(true),
+              note: const drift.Value('星灵族天生亲和星轨共鸣'),
+              createdAt: drift.Value(tEdit),
+            ),
+          );
+
+      // 15. TimelineEvents: world event + character events
+      await db
+          .into(db.timelineEvents)
+          .insert(
+            TimelineEventsCompanion.insert(
+              id: const drift.Value(8),
+              worldId: 3,
+              characterId: const drift.Value(null),
+              year: '渊潮历 102 年',
+              sortOrder: const drift.Value(102.0),
+              title: '星港大停电',
+              description: const drift.Value('第一次渊潮迫近引发全城灯塔熄灭。'),
+              category: const drift.Value('disaster'),
+              importance: const drift.Value(3),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.timelineEvents)
+          .insert(
+            TimelineEventsCompanion.insert(
+              id: const drift.Value(19),
+              worldId: 3,
+              characterId: const drift.Value(10),
+              year: '渊潮历 118 年',
+              sortOrder: const drift.Value(118.5),
+              title: '露米娜接任提灯人',
+              description: const drift.Value('在 [[翡翠之塔]] 顶部点亮新灯火。'),
+              category: const drift.Value('turning_point'),
+              importance: const drift.Value(2),
+              createdAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.timelineEvents)
+          .insert(
+            TimelineEventsCompanion.insert(
+              id: const drift.Value(31),
+              worldId: 3,
+              characterId: const drift.Value(21),
+              year: '渊潮历 120 年',
+              sortOrder: const drift.Value(120.0),
+              title: '降临星港',
+              description: const drift.Value('アストラ首次以实体形态现身。'),
+              category: const drift.Value('origin'),
+              importance: const drift.Value(2),
+              createdAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.timelineEvents)
+          .insert(
+            TimelineEventsCompanion.insert(
+              id: const drift.Value(42),
+              worldId: 22,
+              characterId: const drift.Value(77),
+              year: '旧历 1 年',
+              sortOrder: const drift.Value(1.0),
+              title: '旧界启幕',
+              description: const drift.Value('随旧界进入回收站。'),
+              category: const drift.Value('general'),
+              importance: const drift.Value(1),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+
+      // 16. StoryWorks, StoryChapters, StoryScenes (multiple characters)
+      await db
+          .into(db.storyWorks)
+          .insert(
+            StoryWorksCompanion.insert(
+              id: const drift.Value(5),
+              worldId: 3,
+              title: '提灯人的漫长冬夜',
+              type: const drift.Value('小说'),
+              summary: const drift.Value('围绕星港灯塔危机展开的主线长篇。'),
+              status: const drift.Value('连载中'),
+              coverImagePath: drift.Value(storyCoverJpgPath),
+              sortOrder: const drift.Value(0),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.storyWorks)
+          .insert(
+            StoryWorksCompanion.insert(
+              id: const drift.Value(14),
+              worldId: 3,
+              title: '星环短篇集',
+              type: const drift.Value('短篇'),
+              summary: const drift.Value('幕间外传合集。'),
+              status: const drift.Value('策划中'),
+              coverImagePath: const drift.Value(null),
+              sortOrder: const drift.Value(1),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tBase),
+            ),
+          );
+      await db
+          .into(db.storyChapters)
+          .insert(
+            StoryChaptersCompanion.insert(
+              id: const drift.Value(7),
+              workId: 5,
+              arcName: const drift.Value('第一卷・雾海'),
+              title: '第一章：熄灭的信号灯',
+              summary: const drift.Value('雾海边缘的航标突然中断。'),
+              status: const drift.Value('定稿'),
+              sortOrder: const drift.Value(0),
+              wordCount: const drift.Value(3200),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.storyChapters)
+          .insert(
+            StoryChaptersCompanion.insert(
+              id: const drift.Value(16),
+              workId: 5,
+              arcName: const drift.Value('第一卷・雾海'),
+              title: '第二章：塔顶会谈',
+              summary: const drift.Value('三人就渊潮预兆交换情报。'),
+              status: const drift.Value('草稿'),
+              sortOrder: const drift.Value(1),
+              wordCount: const drift.Value(1450),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.storyScenes)
+          .insert(
+            StoryScenesCompanion.insert(
+              id: const drift.Value(9),
+              chapterId: 7,
+              title: '星港码头集合',
+              summary: const drift.Value('三人首次在暴雨中的码头汇合。'),
+              content: const drift.Value(
+                '「灯塔灭了。」露米娜合上星盘，看向 [[凛冬守卫]] 与 [[星灵・アストラ]]。',
+              ),
+              povCharacterId: const drift.Value(10),
+              locationId: const drift.Value(19),
+              locationName: const drift.Value('翡翠之塔'),
+              timelineTime: const drift.Value('渊潮历 121 年冬'),
+              mood: const drift.Value('悬疑'),
+              characterIds: drift.Value(jsonEncode([10, 14, 21])),
+              sortOrder: const drift.Value(0),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.storyScenes)
+          .insert(
+            StoryScenesCompanion.insert(
+              id: const drift.Value(22),
+              chapterId: 16,
+              title: '回忆：十年前的约定',
+              summary: const drift.Value('倒叙交代黄铜星盘的来历。'),
+              content: const drift.Value('回忆中，旧纪元记录官将星盘交予年幼的露米娜。'),
+              povCharacterId: const drift.Value(29),
+              locationId: const drift.Value(11),
+              locationName: const drift.Value('星港联邦'),
+              timelineTime: const drift.Value('渊潮历 111 年秋'),
+              mood: const drift.Value('回忆'),
+              characterIds: drift.Value(jsonEncode([10, 29])),
+              sortOrder: const drift.Value(0),
+              createdAt: drift.Value(tBase),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+
+      // 17. EntityRevisions: character, lore, event (one each)
+      final charSnap = CharacterSnapshot(
+        source: 'manual',
+        isMilestone: true,
+        note: '定稿前里程碑备份',
+        name: '露米娜 / Lumina',
+        gender: '女',
+        age: '24',
+        avatarPath: avatarPngPath,
+        description: '早期版本小传摘要。',
+        customFields: const {'称号': '见习提灯人'},
+        tags: const ['主角团', '星港'],
+        timestamp: tBase,
+      ).toJsonString();
+      await db
+          .into(db.entityRevisions)
+          .insert(
+            EntityRevisionsCompanion.insert(
+              id: const drift.Value(6),
+              worldId: 3,
+              entityType: 'character',
+              entityId: 10,
+              title: const drift.Value('人物设定初稿'),
+              content: charSnap,
+              charCount: drift.Value(charSnap.length),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+
+      final loreSnap = LoreSnapshot(
+        source: 'manual',
+        isMilestone: false,
+        note: '百科修订',
+        name: '星港联邦',
+        entityType: 'location',
+        summary: '初始简介',
+        content: '早期地理设定正文。',
+        coverImagePath: loreCoverPngPath,
+        parentId: null,
+        customFields: const {'坐标': 'E120° N30°'},
+        tags: const ['贸易', '港口'],
+        timestamp: tBase,
+      ).toJsonString();
+      await db
+          .into(db.entityRevisions)
+          .insert(
+            EntityRevisionsCompanion.insert(
+              id: const drift.Value(17),
+              worldId: 3,
+              entityType: 'lore',
+              entityId: 11,
+              title: const drift.Value('星港联邦 v1'),
+              content: loreSnap,
+              charCount: drift.Value(loreSnap.length),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+
+      final eventSnap = EventSnapshot(
+        source: 'auto',
+        isMilestone: false,
+        note: '编年史快照',
+        title: '星港大停电',
+        year: '渊潮历 102 年',
+        category: 'disaster',
+        description: '事件原始描述。',
+        importance: 3,
+        characterId: null,
+        timestamp: tBase,
+      ).toJsonString();
+      await db
+          .into(db.entityRevisions)
+          .insert(
+            EntityRevisionsCompanion.insert(
+              id: const drift.Value(29),
+              worldId: 3,
+              entityType: 'event',
+              entityId: 8,
+              title: const drift.Value('大停电初版'),
+              content: eventSnap,
+              charCount: drift.Value(eventSnap.length),
+              createdAt: drift.Value(tBase),
+            ),
+          );
+
+      // 18. Backups table (relative path only, no absolute paths!)
+      await db
+          .into(db.backups)
+          .insert(
+            BackupsCompanion.insert(
+              id: const drift.Value(5),
+              name: '手动里程碑备份',
+              createdAt: drift.Value(tBase),
+              filePath: 'backups/manual_2026_06_01.zip',
+            ),
+          );
+      await db
+          .into(db.backups)
+          .insert(
+            BackupsCompanion.insert(
+              id: const drift.Value(13),
+              name: '发版前快照',
+              createdAt: drift.Value(tEdit),
+              filePath: 'backups/pre_release_2026_06_15.db',
+            ),
+          );
+
+      // 19. Settings: dark theme, recent items, consistency rule configs & issue statuses
+      await db
+          .into(db.settings)
+          .insert(
+            SettingsCompanion.insert(
+              id: const drift.Value(3),
+              key: 'theme_mode',
+              value: 'dark',
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.settings)
+          .insert(
+            SettingsCompanion.insert(
+              id: const drift.Value(8),
+              key: 'recent_items_v1',
+              value: RecentItemsLogic.encode([
+                RecentItem(
+                  type: RecentItemType.world,
+                  id: 3,
+                  worldId: 3,
+                  title: '星渊编年史 / Astral Abyss',
+                  subtitle: '世界观',
+                  isPinned: true,
+                  accessedAt: tEdit,
+                ),
+                RecentItem(
+                  type: RecentItemType.character,
+                  id: 10,
+                  worldId: 3,
+                  title: '露米娜 / Lumina',
+                  subtitle: '星渊编年史 / Astral Abyss',
+                  isPinned: false,
+                  accessedAt: tEdit,
+                ),
+              ]),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.settings)
+          .insert(
+            SettingsCompanion.insert(
+              id: const drift.Value(15),
+              key: 'consistency_rule_cfg_w3',
+              value: jsonEncode({
+                'RULE_COMPLETENESS': const RuleConfig(enabled: false).toJson(),
+                'RULE_TIMELINE_LIFESPAN': const RuleConfig(
+                  enabled: true,
+                  customSeverity: IssueSeverity.warning,
+                ).toJson(),
+              }),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+      await db
+          .into(db.settings)
+          .insert(
+            SettingsCompanion.insert(
+              id: const drift.Value(21),
+              key: 'consistency_issue_sts_w3',
+              value: jsonEncode({
+                'issue_sample_01': IssueHandlingStatus.ignored.name,
+                'issue_sample_02': IssueHandlingStatus.resolved.name,
+              }),
+              updatedAt: drift.Value(tEdit),
+            ),
+          );
+
+      // 20. BasicInfoFields (non-contiguous IDs)
+      await db
+          .into(db.basicInfoFields)
+          .insert(
+            BasicInfoFieldsCompanion.insert(
+              id: const drift.Value(2),
+              fieldName: '名称',
+              sortOrder: const drift.Value(0),
+              isVisible: const drift.Value(true),
+            ),
+          );
+      await db
+          .into(db.basicInfoFields)
+          .insert(
+            BasicInfoFieldsCompanion.insert(
+              id: const drift.Value(6),
+              fieldName: '性别',
+              sortOrder: const drift.Value(1),
+              isVisible: const drift.Value(true),
+            ),
+          );
+      await db
+          .into(db.basicInfoFields)
+          .insert(
+            BasicInfoFieldsCompanion.insert(
+              id: const drift.Value(11),
+              fieldName: '状态',
+              sortOrder: const drift.Value(2),
+              isVisible: const drift.Value(true),
+            ),
+          );
+      await db
+          .into(db.basicInfoFields)
+          .insert(
+            BasicInfoFieldsCompanion.insert(
+              id: const drift.Value(17),
+              fieldName: '创建时间',
+              sortOrder: const drift.Value(3),
+              isVisible: const drift.Value(false),
+            ),
+          );
+
+      // 21. Trash: soft-delete character 55 and world 22 via real v2.3.0 handlers,
+      //     then assign non-contiguous IDs and fixed deletedAt timestamps.
+      final char55 = await (db.select(
+        db.characters,
+      )..where((c) => c.id.equals(55))).getSingle();
+      final charTrashHandler = CharacterTrashHandler(
+        db: db,
+        onInvalidate: (_) {},
+      );
+      await charTrashHandler.deleteCharacter(char55);
+
+      final world22 = await (db.select(
+        db.worlds,
+      )..where((w) => w.id.equals(22))).getSingle();
+      final worldTrashHandler = WorldTrashHandler(
+        db: db,
+        onInvalidate: (_) {},
+      );
+      await worldTrashHandler.deleteWorld(world22);
+
+      final trashRows =
+          await (db.select(
+            db.trash,
+          )..orderBy([(t) => drift.OrderingTerm.asc(t.id)])).get();
+      expect(trashRows.length, equals(2));
+
+      // Move to non-contiguous IDs 4 and 11 with fixed deletedAt
+      final targetTrashIds = [4, 11];
+      for (var i = trashRows.length - 1; i >= 0; i--) {
+        final oldId = trashRows[i].id;
+        final newId = targetTrashIds[i];
+        await (db.update(db.trash)..where((t) => t.id.equals(oldId))).write(
+          TrashCompanion(deletedAt: drift.Value(tTrash)),
+        );
+        await db.customStatement(
+          'UPDATE trash SET id = ? WHERE id = ?;',
+          [newId, oldId],
+        );
+      }
+
+      // 22. Export full project bundle with real v2.3.0 ProjectBackupService
+      final zipOutPath = p.join(outDir.path, 'project.zip');
+      final backupService = ProjectBackupService(db);
+      await backupService.exportFullProjectBundle(zipOutPath);
+
+      // Flush WAL and close AppDatabase so source DB can be read cleanly
+      await db.customStatement('PRAGMA wal_checkpoint(TRUNCATE);');
+      await db.close();
+
+      final zipFile = File(zipOutPath);
+      expect(zipFile.existsSync(), isTrue);
+      final zipSize = await zipFile.length();
+      expect(zipSize, lessThan(1024 * 1024));
+
+      // 23. Build expected.json from source oc_manager.db (raw SQL) and source media sandbox
+      final rawSourceDb = sqlite.sqlite3.open(
+        dbFile.path,
+        mode: sqlite.OpenMode.readOnly,
+      );
+      late final Map<String, dynamic> expectedPayload;
+      try {
+        final fkViolations = rawSourceDb.select('PRAGMA foreign_key_check;');
+        expect(
+          fkViolations,
+          isEmpty,
+          reason: 'Source DB must have zero foreign key violations',
+        );
+
+        final schemaVersion =
+            (rawSourceDb.select('PRAGMA user_version;').first.values.first
+                    as num)
+                .toInt();
+        expect(schemaVersion, equals(17));
+
+        final tableNameRows = rawSourceDb.select(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC;",
+        );
+        final tableNames = tableNameRows
+            .map((r) => r['name'] as String)
+            .toList();
+        expect(
+          tableNames.length,
+          equals(26),
+          reason: 'Must cover all 26 application tables',
+        );
+
+        final tablesJson = <String, List<Map<String, dynamic>>>{};
+        for (final table in tableNames) {
+          final colInfo = rawSourceDb.select('PRAGMA table_info("$table");');
+          final colNames = colInfo.map((r) => r['name'] as String).toList();
+          final pkCols =
+              colInfo
+                  .where((r) => ((r['pk'] as num?)?.toInt() ?? 0) > 0)
+                  .toList()
+                ..sort(
+                  (a, b) => ((a['pk'] as num).toInt()).compareTo(
+                    (b['pk'] as num).toInt(),
+                  ),
+                );
+          expect(pkCols, isNotEmpty, reason: 'Table $table must have a PK');
+
+          final orderByClause = pkCols
+              .map((c) => '"${c['name']}" ASC')
+              .join(', ');
+          final rows = rawSourceDb.select(
+            'SELECT * FROM "$table" ORDER BY $orderByClause;',
+          );
+          expect(
+            rows,
+            isNotEmpty,
+            reason: 'Table $table must have at least 1 row',
+          );
+
+          final serializedRows = <Map<String, dynamic>>[];
+          for (final row in rows) {
+            final map = <String, dynamic>{};
+            for (final col in colNames) {
+              map[col] = row[col];
+            }
+            serializedRows.add(map);
+          }
+          tablesJson[table] = serializedRows;
+        }
+
+        // Collect source media files from sandbox (relative path, size, SHA-256)
+        final mediaBaseDir = Directory(p.join(appDocDir.path, 'oc_manager'));
+        final canonicalBase = p.canonicalize(mediaBaseDir.path);
+        final mediaList = <Map<String, dynamic>>[];
+        final seenMediaSha = <String>{};
+        for (final entity in mediaBaseDir.listSync(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is! File) continue;
+          final relPath = p
+              .relative(p.canonicalize(entity.path), from: canonicalBase)
+              .replaceAll(r'\', '/');
+          final bytes = await entity.readAsBytes();
+          final digest = sha256.convert(bytes).toString();
+          expect(
+            seenMediaSha.add(digest),
+            isTrue,
+            reason: 'Every media file must have distinct content: $relPath',
+          );
+          mediaList.add({
+            'path': relPath,
+            'size': bytes.length,
+            'sha256': digest,
+          });
+        }
+        mediaList.sort(
+          (a, b) => (a['path'] as String).compareTo(b['path'] as String),
+        );
+        expect(mediaList.length, equals(9));
+
+        expectedPayload = <String, dynamic>{
+          'fixtureVersion': 1,
+          'sourceTag': 'v2.3.0',
+          'sourceCommit': 'c1e7ab9',
+          'schemaVersion': schemaVersion,
+          'summary': {
+            'worldCount': tablesJson['worlds']!.length,
+            'characterCount': tablesJson['characters']!.length,
+            'mediaCount': mediaList.length,
+            'tableCount': tableNames.length,
+          },
+          'tables': tablesJson,
+          'media': mediaList,
+        };
+      } finally {
+        rawSourceDb.close();
+      }
+
+      // 24. Inspect exported database.db inside project.zip:
+      //     must contain no absolute paths and no com.example.oc_manager
+      final zipBytes = await zipFile.readAsBytes();
+      final archive = ZipDecoder().decodeBytes(zipBytes);
+      final dbEntry = archive.findFile('database.db');
+      expect(dbEntry, isNotNull);
+
+      final extractedDbPath = p.join(workRoot.path, 'exported_database.db');
+      await File(
+        extractedDbPath,
+      ).writeAsBytes(dbEntry!.content as List<int>, flush: true);
+
+      final rawExportedDb = sqlite.sqlite3.open(
+        extractedDbPath,
+        mode: sqlite.OpenMode.readOnly,
+      );
+      try {
+        final absPathPatterns = <RegExp>[
+          RegExp(r'^[A-Za-z]:[/\\]'),
+          RegExp(r'[A-Za-z]:\\'),
+          RegExp(r'/(Users|home|tmp|var|data|storage)/'),
+          RegExp(r'oc_v230_fixture_gen_'),
+        ];
+
+        final exportedTables = rawExportedDb
+            .select(
+              "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC;",
+            )
+            .map((r) => r['name'] as String)
+            .toList();
+        expect(exportedTables.length, equals(26));
+
+        for (final table in exportedTables) {
+          final colInfo = rawExportedDb.select('PRAGMA table_info("$table");');
+          final colNames = colInfo.map((r) => r['name'] as String).toList();
+          final rows = rawExportedDb.select('SELECT * FROM "$table";');
+          for (final row in rows) {
+            for (final col in colNames) {
+              final val = row[col];
+              if (val is String) {
+                expect(
+                  val.contains('com.example.oc_manager'),
+                  isFalse,
+                  reason:
+                      'Found com.example.oc_manager in exported $table.$col: $val',
+                );
+                for (final pat in absPathPatterns) {
+                  expect(
+                    pat.hasMatch(val),
+                    isFalse,
+                    reason:
+                        'Found absolute/temp path ($pat) in exported $table.$col: $val',
+                  );
+                }
+              }
+            }
+          }
+        }
+      } finally {
+        rawExportedDb.close();
+      }
+
+      final expectedPath = p.join(outDir.path, 'expected.json');
+      final encoder = const JsonEncoder.withIndent('  ');
+      await File(
+        expectedPath,
+      ).writeAsString('${encoder.convert(expectedPayload)}\n', flush: true);
+
+      final zipSha = sha256.convert(zipBytes).toString();
+      final expectedSha = sha256
+          .convert(await File(expectedPath).readAsBytes())
+          .toString();
+
+      // ignore: avoid_print
+      print('FIXTURE_OK zipSize=$zipSize zipSha256=$zipSha');
+      // ignore: avoid_print
+      print('FIXTURE_OK expectedSha256=$expectedSha');
+      // ignore: avoid_print
+      print(
+        'FIXTURE_OK tables=${(expectedPayload['summary'] as Map)['tableCount']} '
+        'worlds=${(expectedPayload['summary'] as Map)['worldCount']} '
+        'characters=${(expectedPayload['summary'] as Map)['characterCount']} '
+        'media=${(expectedPayload['summary'] as Map)['mediaCount']}',
+      );
+    } finally {
+      try {
+        await db.close();
+      } catch (_) {}
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      try {
+        if (workRoot.existsSync()) {
+          workRoot.deleteSync(recursive: true);
+        }
+      } catch (_) {}
+    }
+  });
+}
+
+/// Builds a valid 2x2 solid RGB PNG image (~75 bytes).
+Uint8List _buildSolidPng(int r, int g, int b) {
+  final out = BytesBuilder();
+  // PNG signature
+  out.add(const [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+
+  // IHDR: 2x2, 8-bit truecolor (type 2)
+  final ihdr = BytesBuilder()
+    ..add(_u32be(2))
+    ..add(_u32be(2))
+    ..add(const [8, 2, 0, 0, 0]);
+  out.add(_pngChunk('IHDR', ihdr.toBytes()));
+
+  // Raw scanlines: 2 rows, each filter=0 + 2 pixels (RGB)
+  final raw = Uint8List.fromList([
+    0, r, g, b, r, g, b,
+    0, r, g, b, r, g, b,
+  ]);
+  final compressed = zlib.encode(raw);
+  out.add(_pngChunk('IDAT', Uint8List.fromList(compressed)));
+
+  // IEND
+  out.add(_pngChunk('IEND', Uint8List(0)));
+  return out.toBytes();
+}
+
+Uint8List _pngChunk(String type, Uint8List data) {
+  final typeBytes = ascii.encode(type);
+  final crcInput = BytesBuilder()
+    ..add(typeBytes)
+    ..add(data);
+  final crc = _crc32(crcInput.toBytes());
+  final chunk = BytesBuilder()
+    ..add(_u32be(data.length))
+    ..add(typeBytes)
+    ..add(data)
+    ..add(_u32be(crc));
+  return chunk.toBytes();
+}
+
+Uint8List _u32be(int value) => Uint8List.fromList([
+  (value >> 24) & 0xFF,
+  (value >> 16) & 0xFF,
+  (value >> 8) & 0xFF,
+  value & 0xFF,
+]);
+
+int _crc32(Uint8List bytes) {
+  var crc = 0xFFFFFFFF;
+  for (final byte in bytes) {
+    crc ^= byte;
+    for (var i = 0; i < 8; i++) {
+      if ((crc & 1) != 0) {
+        crc = (crc >>> 1) ^ 0xEDB88320;
+      } else {
+        crc = crc >>> 1;
+      }
+    }
+  }
+  return crc ^ 0xFFFFFFFF;
+}
+
+/// Builds a valid minimal 1x1 JPEG with a distinct COM (0xFFFE) comment marker.
+Uint8List _buildValidJpegWithTag(String tag) {
+  // Valid minimal 1x1 grayscale JPEG (SOI..EOI)
+  const baseJpeg = <int>[
+    0xFF, 0xD8, // SOI
+    0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00,
+    0x00, 0x01, 0x00, 0x01, 0x00, 0x00, // APP0 JFIF
+    0xFF, 0xDB, 0x00, 0x43, 0x00, // DQT
+    0x08, 0x06, 0x06, 0x07, 0x06, 0x05, 0x08, 0x07, 0x07, 0x07, 0x09, 0x09,
+    0x08, 0x0A, 0x0C, 0x14, 0x0D, 0x0C, 0x0B, 0x0B, 0x0C, 0x19, 0x12, 0x13,
+    0x0F, 0x14, 0x1D, 0x1A, 0x1F, 0x1E, 0x1D, 0x1A, 0x1C, 0x1C, 0x20, 0x24,
+    0x2E, 0x27, 0x20, 0x22, 0x2C, 0x23, 0x1C, 0x1C, 0x28, 0x37, 0x29, 0x2C,
+    0x30, 0x31, 0x34, 0x34, 0x34, 0x1F, 0x27, 0x39, 0x3D, 0x38, 0x32, 0x3C,
+    0x2E, 0x33, 0x34, 0x32,
+    0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11,
+    0x00, // SOF0 1x1
+    0xFF, 0xC4, 0x00, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, // DHT DC
+    0xFF, 0xC4, 0x00, 0x14, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // DHT AC
+    0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, // SOS
+    0xD2, 0xCF, 0x20, // entropy data
+    0xFF, 0xD9, // EOI
+  ];
+
+  final tagBytes = utf8.encode(tag);
+  final comLen = tagBytes.length + 2;
+  final out = BytesBuilder()
+    ..add(baseJpeg.sublist(0, 2)) // SOI
+    ..add([0xFF, 0xFE, (comLen >> 8) & 0xFF, comLen & 0xFF])
+    ..add(tagBytes)
+    ..add(baseJpeg.sublist(2));
+  return out.toBytes();
+}
+
+/// Builds a valid minimal 1x1 lossless WebP (VP8L) with solid RGBA pixel.
+Uint8List _buildSolidWebp(int r, int g, int b, [int a = 255]) {
+  // VP8L bitstream for 1x1 image (width-1=0, height-1=0, alpha=0, version=0),
+  // no transforms (0), no color cache (0), single-symbol Huffman trees for
+  // G, R, B, A, and distance.
+  final bits = _LsbBitWriter()
+    ..write(0, 14) // width - 1 = 0
+    ..write(0, 14) // height - 1 = 0
+    ..write(0, 1) // alpha_is_used = 0
+    ..write(0, 3) // version = 0
+    ..write(0, 1) // transform_present = 0
+    ..write(0, 1) // color_cache_present = 0
+    ..write(0, 1) // meta_huffman = 0
+    // 5 prefix code groups: Green, Red, Blue, Alpha, Distance
+    // Simple code (1), num_symbols - 1 = 0 (0), is_first_8bits (1), symbol (8 bits)
+    ..write(1, 1)
+    ..write(0, 1)
+    ..write(1, 1)
+    ..write(g & 0xFF, 8)
+    ..write(1, 1)
+    ..write(0, 1)
+    ..write(1, 1)
+    ..write(r & 0xFF, 8)
+    ..write(1, 1)
+    ..write(0, 1)
+    ..write(1, 1)
+    ..write(b & 0xFF, 8)
+    ..write(1, 1)
+    ..write(0, 1)
+    ..write(1, 1)
+    ..write(a & 0xFF, 8)
+    ..write(1, 1)
+    ..write(0, 1)
+    ..write(0, 1)
+    ..write(0, 1); // Distance symbol 0 (1-bit)
+
+  final payload = BytesBuilder()
+    ..add([0x2F]) // VP8L signature
+    ..add(bits.toBytes());
+  final vp8lBytes = payload.toBytes();
+  final paddedVp8lLen = vp8lBytes.length + (vp8lBytes.length.isOdd ? 1 : 0);
+  final riffSize = 4 + 8 + paddedVp8lLen;
+
+  final out = BytesBuilder()
+    ..add(ascii.encode('RIFF'))
+    ..add(_u32le(riffSize))
+    ..add(ascii.encode('WEBP'))
+    ..add(ascii.encode('VP8L'))
+    ..add(_u32le(vp8lBytes.length))
+    ..add(vp8lBytes);
+  if (vp8lBytes.length.isOdd) {
+    out.add([0]);
+  }
+  return out.toBytes();
+}
+
+Uint8List _u32le(int value) => Uint8List.fromList([
+  value & 0xFF,
+  (value >> 8) & 0xFF,
+  (value >> 16) & 0xFF,
+  (value >> 24) & 0xFF,
+]);
+
+class _LsbBitWriter {
+  final _bytes = <int>[];
+  int _cur = 0;
+  int _bitPos = 0;
+
+  void write(int value, int bitCount) {
+    for (var i = 0; i < bitCount; i++) {
+      if (((value >> i) & 1) != 0) {
+        _cur |= 1 << _bitPos;
+      }
+      _bitPos++;
+      if (_bitPos == 8) {
+        _bytes.add(_cur);
+        _cur = 0;
+        _bitPos = 0;
+      }
+    }
+  }
+
+  Uint8List toBytes() {
+    final result = List<int>.from(_bytes);
+    if (_bitPos > 0) {
+      result.add(_cur);
+    }
+    return Uint8List.fromList(result);
+  }
+}
