@@ -16,6 +16,21 @@ import '../../core/storage/temp_cache_cleaner.dart';
 import '../update/update_settings_section.dart';
 import '../world/oc_package_dialogs.dart';
 
+typedef BackupFilePicker = Future<String?> Function();
+
+/// Picks a local `.db` or `.zip` backup file to restore.
+/// Overridable in widget tests so the full restore dialog flow can be exercised.
+final backupFilePickerProvider = Provider<BackupFilePicker>((ref) {
+  return () async {
+    final picked = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['db', 'zip', 'ocproject'],
+      dialogTitle: '选择备份文件 (.db 或 .zip)',
+    );
+    return picked?.path;
+  };
+});
+
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -274,13 +289,7 @@ class SettingsPage extends ConsumerWidget {
 
   Future<void> _restoreBackupDialog(BuildContext context, WidgetRef ref) async {
     try {
-      final picked = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['db', 'zip', 'ocproject'],
-        dialogTitle: '选择备份文件 (.db 或 .zip)',
-      );
-
-      final pickedPath = picked?.path;
+      final pickedPath = await ref.read(backupFilePickerProvider)();
       if (pickedPath == null) return;
 
       final backupService = ref.read(projectBackupServiceProvider);
@@ -301,36 +310,60 @@ class SettingsPage extends ConsumerWidget {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('确认恢复数据'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '备份类型：$typeLabel',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 6),
-              Text('文件大小：$sizeStr MB'),
-              Text('包含世界观：${inspection.worldCount} 个'),
-              Text('包含人物角色：${inspection.characterCount} 位'),
-              if (inspection.type == BackupType.fullProject)
-                Text('包含本地图片：${inspection.mediaCount} 张'),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: Colors.amber.withValues(alpha: 0.5),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '备份类型：$typeLabel',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text('文件大小：$sizeStr MB'),
+                Text('包含世界观：${inspection.worldCount} 个'),
+                Text('包含人物角色：${inspection.characterCount} 位'),
+                if (inspection.type == BackupType.fullProject)
+                  Text('包含本地图片：${inspection.mediaCount} 张'),
+                if (inspection.missingMediaCount > 0) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: Colors.red.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Text(
+                      '警告：此备份包缺少 ${inspection.missingMediaCount} 张图片'
+                      '（记录应有 ${inspection.expectedMediaCount} 张，包内实际只有 ${inspection.mediaCount} 张）。\n'
+                      '继续恢复后，缺失的图片将无法显示。如果旧版应用还在，建议先取消并重新导出完整项目包。',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(ctx).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: Colors.amber.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: const Text(
+                    '警告：恢复将覆盖当前数据库与关联图片！恢复开始前系统将自动创建防灾还原点，若恢复失败将自动安全回滚。',
+                    style: TextStyle(fontSize: 12, color: Colors.orange),
                   ),
                 ),
-                child: const Text(
-                  '警告：恢复将覆盖当前数据库与关联图片！恢复开始前系统将自动创建防灾还原点，若恢复失败将自动安全回滚。',
-                  style: TextStyle(fontSize: 12, color: Colors.orange),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -381,14 +414,27 @@ class SettingsPage extends ConsumerWidget {
 
     if (restoreResult != null && context.mounted) {
       final result = restoreResult;
+      final hasMissingMedia = result.missingMediaFiles > 0;
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('恢复成功'),
-          content: Text(
-            '数据已安全恢复！共恢复 ${result.restoredWorlds} 个世界观、${result.restoredCharacters} 位角色'
-            '${result.type == BackupType.fullProject ? '、${result.restoredMediaFiles} 张本地立绘' : ''}。\n\n数据库连接已自动重新加载。',
+          title: Text(
+            hasMissingMedia
+                ? '恢复完成（缺少 ${result.missingMediaFiles} 张图片）'
+                : '恢复成功',
+          ),
+          content: SingleChildScrollView(
+            child: Text(
+              hasMissingMedia
+                  ? '数据已恢复，但备份包缺少 ${result.missingMediaFiles} 张图片。'
+                        '共恢复 ${result.restoredWorlds} 个世界观、${result.restoredCharacters} 位角色、${result.restoredMediaFiles} 张本地立绘。\n\n'
+                        '缺失的图片将无法显示；如果旧版应用仍在，核对无误前请勿卸载旧版。\n\n'
+                        '数据库连接已自动重新加载。'
+                  : '数据已安全恢复！共恢复 ${result.restoredWorlds} 个世界观、${result.restoredCharacters} 位角色'
+                        '${result.type == BackupType.fullProject ? '、${result.restoredMediaFiles} 张本地立绘' : ''}。\n\n'
+                        '数据库连接已自动重新加载。',
+            ),
           ),
           actions: [
             TextButton(

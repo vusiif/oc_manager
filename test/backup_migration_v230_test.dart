@@ -117,6 +117,8 @@ void main() {
           expect(info.worldCount, equals(summary['worldCount']));
           expect(info.characterCount, equals(summary['characterCount']));
           expect(info.mediaCount, equals(summary['mediaCount']));
+          expect(info.expectedMediaCount, equals(summary['mediaCount']));
+          expect(info.missingMediaCount, equals(0));
           expect(info.schemaVersion, equals(expected['schemaVersion']));
           expect(info.checksum, isNotNull);
           expect(info.checksum, isNotEmpty);
@@ -140,6 +142,7 @@ void main() {
         expect(result.restoredWorlds, equals(summary['worldCount']));
         expect(result.restoredCharacters, equals(summary['characterCount']));
         expect(result.restoredMediaFiles, equals(summary['mediaCount']));
+        expect(result.missingMediaFiles, equals(0));
 
         // Reopen with Drift AppDatabase to ensure beforeOpen & schema work cleanly.
         final reopened = openDiskDb();
@@ -605,7 +608,7 @@ void main() {
     );
 
     test(
-      'M9: archive missing one media file - observe and record current behavior',
+      'M9: archive missing one media file reports missing count on inspect and restore without rejecting restore',
       () async {
         final originalZipBytes = await fixtureZipFile.readAsBytes();
         final decoded = ZipDecoder().decodeBytes(originalZipBytes);
@@ -637,21 +640,17 @@ void main() {
         await db.select(db.worlds).get();
         final service = ProjectBackupService(db);
 
-        Object? caughtError;
-        RestoreResult? result;
-        try {
-          result = await service.restoreBackup(backupPath: missingMediaZipPath);
-        } catch (e) {
-          caughtError = e;
-          await db.close();
-        }
+        final inspection = await service.inspectBackup(missingMediaZipPath);
+        expect(inspection.type, equals(BackupType.fullProject));
+        expect(inspection.mediaCount, equals(8));
+        expect(inspection.expectedMediaCount, equals(9));
+        expect(inspection.missingMediaCount, equals(1));
 
-        // Current behavior (observed): manifest.json only checksums database.db
-        // and does not cross-check mediaCount or per-file media hashes, so
-        // restore succeeds with 8/9 media files and the missing image resolves to null.
-        expect(caughtError, isNull);
-        expect(result, isNotNull);
-        expect(result!.restoredMediaFiles, equals(8));
+        final result = await service.restoreBackup(
+          backupPath: missingMediaZipPath,
+        );
+        expect(result.restoredMediaFiles, equals(8));
+        expect(result.missingMediaFiles, equals(1));
 
         final missingResolved = await ImageStorageService.instance
             .resolveImageFile(droppedMediaRelPath);
@@ -676,7 +675,13 @@ void _clearDirectoryContents(Directory dir) {
     return;
   }
   for (final entity in dir.listSync(followLinks: false)) {
-    entity.deleteSync(recursive: true);
+    try {
+      if (entity.existsSync()) {
+        entity.deleteSync(recursive: true);
+      }
+    } on PathNotFoundException {
+      // SQLite WAL/SHM temp files may already be removed by the OS on Windows.
+    }
   }
 }
 
