@@ -6,9 +6,12 @@ library;
 const String kUpdateAppId = 'io.github.vusiif.ocmanager';
 
 /// Official host used until signed update information names another one.
-const String kDefaultUpdateHost = 'ocmanager.icelolly.org';
+const String kDefaultUpdateHost = 'icelolly.org';
 
-const String kUpdateInfoPath = '/oc-manager/v1/latest.json';
+const String kUpdateInfoPath = '/ocmanager/v1/latest.json';
+
+/// Installers may also come from this subdomain of the official host.
+String downloadMirrorHost(String officialHost) => 'dl.$officialHost';
 
 /// Fallback copy of the same signed file, on a branch of its own so that it can
 /// change without a release.

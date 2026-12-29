@@ -157,7 +157,9 @@ Future<void> assembleRelease(
       '| `$hash` |\n',
     );
     downloads[platform.name] = {
-      'officialUrl': 'https://$kDefaultUpdateHost/oc-manager/$tag/$name',
+      'officialUrl':
+          'https://${downloadMirrorHost(kDefaultUpdateHost)}'
+          '/oc_manager/$tag/$name',
       'githubUrl':
           'https://github.com${kGithubReleasesPath}download/$tag/$name',
       'size': size,
