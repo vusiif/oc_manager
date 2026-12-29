@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import '../design/app_ui.dart';
 import '../design/design_tokens.dart';
 
 class AppFonts {
@@ -435,6 +436,7 @@ class AppTheme {
         radius: const Radius.circular(AppRadius.full),
       ),
       dividerTheme: DividerThemeData(color: border, thickness: 1, space: 1),
+      extensions: [isDark ? AppUiColors.dark : AppUiColors.light],
     );
   }
 }
