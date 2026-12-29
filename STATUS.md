@@ -11,13 +11,19 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.3.0+7`（已发布，3.0.0 开发中） | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **593 / 593 项全部通过 (100%)** | 2026-12-29 实测，覆盖备份上限、检查更新、发版与签名工具、审查修复、全链路性能优化、Relation Studio 2.0 双图与全库回归 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（398 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **605 / 605 项全部通过 (100%)** | 2026-12-29 实测，覆盖真实 v2.3.0 备份迁移演练（M1～M9）与缺图恢复提示 UI、备份上限、检查更新、发版与签名工具、审查修复、全链路性能优化、Relation Studio 2.0 双图与全库回归 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（400 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2026-12-29] 真实 v2.3.0 备份搬家演练、缺图恢复提示与开发文档同步（PR #15 / PR #16，Schema 保持 v17）
+- **真实 v2.3.0 备份搬家演练（MIGRATE-002，PR #15）**：由 `v2.3.0`（`c1e7ab9`）真实代码生成覆盖全部 26 张表、9 张 `.png`/`.jpg`/`.webp` 图片与回收站快照的样本（`test/fixtures/backup_v2.3.0/`，`.gitattributes` 固定 `expected.json` 为 LF），新增 [`backup_migration_v230_test.dart`](test/backup_migration_v230_test.dart)（M1～M9，含 M6 回收站还原全量关联数据核对）。验证：Windows 本机与 Linux CI（`ubuntu-latest`，含 M4 大小写敏感路径）均通过。剩余：正式签名发版后由维护者完成实机搬家与 Windows 覆盖升级演练。
+- **恢复备份缺少图片提示（PR #15）**：[`project_backup_service.dart`](lib/core/backup/project_backup_service.dart) 实际统计压缩包内合法媒体文件数并在 `BackupInspectionResult` / `RestoreResult` 返回缺少张数；[`settings_page.dart`](lib/features/settings/settings_page.dart) 在恢复确认与完成弹窗中明确告知缺少张数，允许用户取消或继续恢复。验证：[`backup_restore_ui_test.dart`](test/backup_restore_ui_test.dart) 3 项端到端界面测试通过。
+- **开发文档与 3.0.0 草稿同步（DOCS-001 阶段 A、B，PR #16）**：更新 `STATUS.md`、`PROGRESS.md`、`ROADMAP.md`、`REQUIREMENTS.md`、`CLAUDE.md`、`docs/开发指南.md`，新建草稿 [`docs/releases/v3.0.0.md`](docs/releases/v3.0.0.md) 并修正 [`docs/安卓搬家说明.md`](docs/安卓搬家说明.md)。剩余：阶段 C（五语 README、`docs/功能详解.md` 与截图）待 UI-001 完成后随 3.0.0 公开。
+- **验证基线（2026-12-29）**：`dart format --output=none --set-exit-if-changed lib test tool`（400 文件 0 变更）、`flutter analyze` 0 问题、`flutter test` 605 / 605 通过。
 
 ### [2026-12-27 ~ 2026-12-29] 3.0.0 前期能力、审查修复与界面原型（Schema 保持 v17）
 - **完整项目包上限放宽（MIGRATE-001，PR #8）**：[`project_backup_service.dart`](lib/core/backup/project_backup_service.dart) 导出与恢复共用 `ProjectBackupLimits`（50000 文件、单文件 500 MB、总量 4000 MB），超限时导出前拒绝。验证：`test/project_backup_limits_test.dart` 通过。
