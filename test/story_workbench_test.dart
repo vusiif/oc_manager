@@ -4,14 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/native.dart';
 import 'package:drift/drift.dart' as drift;
+import 'package:oc_manager/core/design/ui/ui.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/features/story/story_workbench_page.dart';
 import 'package:oc_manager/features/story/story_work_dialog.dart';
 import 'package:oc_manager/features/story/story_chapter_dialog.dart';
 import 'package:oc_manager/features/story/story_scene_dialog.dart';
-import 'package:oc_manager/features/story/story_chapter_outline_panel.dart';
-import 'package:oc_manager/features/story/story_scene_flow_panel.dart';
 
 void main() {
   late AppDatabase db;
@@ -357,9 +356,9 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      expect(find.text('艾泽拉斯 · 故事线与场景分镜'), findsOneWidget);
-      expect(find.text('暂无故事作品'), findsOneWidget);
-      expect(find.text('新建故事作品'), findsOneWidget);
+      expect(find.text('艾泽拉斯 · 故事'), findsOneWidget);
+      expect(find.text('还没有故事'), findsOneWidget);
+      expect(find.text('新建作品'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));
@@ -414,21 +413,18 @@ void main() {
 
         await tester.pumpAndSettle();
 
-        // Verify work header
-        expect(find.text('巫妖王之怒：完整编年史'), findsWidgets);
-        expect(find.text('小说'), findsOneWidget);
-        expect(find.text('连载中'), findsOneWidget);
+        // Verify work selector & outline
+        expect(find.text('《巫妖王之怒：完整编年史》'), findsOneWidget);
 
         // Verify Arc section
         expect(find.text('第一卷：北伐序章'), findsWidgets);
 
-        // Verify Chapter item (rendered in left outline and right banner)
+        // Verify Chapter item (rendered in left outline and right scene header)
         expect(find.text('第一章 冰封海岸'), findsWidgets);
-        expect(find.text('4500字'), findsOneWidget);
+        expect(find.text('撰写中'), findsOneWidget);
 
-        // Verify Scene Card
-        expect(find.text('场景 #1'), findsOneWidget);
-        expect(find.text('战舰靠岸'), findsOneWidget);
+        // Verify Scene reading view
+        expect(find.text('战舰靠岸'), findsWidgets);
         expect(find.text('史诗壮烈'), findsOneWidget);
         expect(find.text('破冰战舰在迷雾中靠近凛风峡湾'), findsOneWidget);
         expect(find.text('阿尔萨斯'), findsWidgets);
@@ -445,8 +441,11 @@ void main() {
       final workId = await db.storyDao.createWork(
         StoryWorksCompanion.insert(worldId: 1, title: '北伐'),
       );
-      await db.storyDao.createChapter(
+      final chId = await db.storyDao.createChapter(
         StoryChaptersCompanion.insert(workId: workId, title: '冰封海岸'),
+      );
+      await db.storyDao.createScene(
+        StoryScenesCompanion.insert(chapterId: chId, title: '靠岸时刻'),
       );
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -467,14 +466,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('冰封海岸'));
+      await tester.tap(find.text('靠岸时刻'));
       await tester.pumpAndSettle();
-      expect(find.byType(StorySceneFlowPanel), findsOneWidget);
+      expect(find.text('场景'), findsOneWidget);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.byType(StorySceneFlowPanel), findsNothing);
-      expect(find.byType(StoryChapterOutlinePanel), findsOneWidget);
+      expect(find.text('场景'), findsNothing);
+      expect(find.text('《北伐》'), findsOneWidget);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -510,21 +509,32 @@ void main() {
       await tester.tap(find.text('打开作品弹窗'));
       await tester.pumpAndSettle();
 
-      expect(find.text('新建故事作品'), findsOneWidget);
+      expect(find.text('新建作品'), findsOneWidget);
 
       // Enter title and summary
       await tester.enterText(
-        find.widgetWithText(TextFormField, '作品标题 *'),
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is UiTextField && w.label == '作品名',
+          ),
+          matching: find.byType(TextField),
+        ),
         '黑曜石圣殿传奇',
       );
+      await tester.pump();
       await tester.enterText(
-        find.widgetWithText(TextFormField, '作品简介 / 核心梗概'),
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is UiTextField && w.label == '简介',
+          ),
+          matching: find.byType(TextField),
+        ),
         '黑龙军团的复兴阴谋与守护巨龙的誓约',
       );
       await tester.pumpAndSettle();
 
       // Submit
-      await tester.tap(find.text('确定'));
+      await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
 
       expect(createdId, isNotNull);
@@ -569,27 +579,48 @@ void main() {
       await tester.tap(find.text('打开章节弹窗'));
       await tester.pumpAndSettle();
 
-      expect(find.text('添加新章节'), findsOneWidget);
+      expect(find.text('添加章节'), findsOneWidget);
 
       await tester.enterText(
-        find.widgetWithText(TextFormField, '章节标题 *'),
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is UiTextField && w.label == '章节标题',
+          ),
+          matching: find.byType(TextField),
+        ),
         '红玉圣殿失守',
       );
+      await tester.pump();
       await tester.enterText(
-        find.widgetWithText(TextFormField, '所属故事阶段 / 分卷'),
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is UiTextField && w.label == '属于哪一卷',
+          ),
+          matching: find.byType(TextField),
+        ),
         '巨龙之怒卷',
       );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, '预估 / 实际字数'),
-        '5200',
+      await tester.pump();
+      final wordsField = find.descendant(
+        of: find.byWidgetPredicate((w) => w is UiTextField && w.label == '字数'),
+        matching: find.byType(TextField),
       );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, '本章大纲摘要 / 核心冲突'),
-        '暮光龙族的突袭导致红龙军团圣所遭到重创',
+      await tester.ensureVisible(wordsField);
+      await tester.pumpAndSettle();
+      await tester.enterText(wordsField, '5200');
+      await tester.pump();
+      final summaryField = find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is UiTextField && w.label == '这一章写什么',
+        ),
+        matching: find.byType(TextField),
       );
+      await tester.ensureVisible(summaryField);
+      await tester.pumpAndSettle();
+      await tester.enterText(summaryField, '暮光龙族的突袭导致红龙军团圣所遭到重创');
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('确定'));
+      await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
 
       expect(createdChapterId, isNotNull);

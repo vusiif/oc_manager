@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oc_manager/core/design/ui/ui.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/character/character_relation_section.dart';
 import 'package:oc_manager/features/story/story_scene_dialog.dart';
@@ -261,42 +262,47 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('修撰编年史纪事'), findsOneWidget);
+        expect(find.text('编辑事件'), findsOneWidget);
         expect(find.text('原关联角色已不存在，保存将清空此关联'), findsOneWidget);
 
-        final sortField = find.widgetWithText(TextFormField, '排序权重 (可选)');
+        final sortField = find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is UiTextField && w.label == '同一时间里排第几',
+          ),
+          matching: find.byType(EditableText),
+        );
         expect(sortField, findsOneWidget);
         await tester.ensureVisible(sortField);
         await tester.pumpAndSettle();
 
         // Reject NaN
         await tester.enterText(sortField, 'NaN');
-        await tester.tap(find.text('保存修改'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
         expect(find.text('请输入有效的有限数字'), findsOneWidget);
-        expect(find.text('修撰编年史纪事'), findsOneWidget);
+        expect(find.text('编辑事件'), findsOneWidget);
 
         // Reject Infinity
         await tester.enterText(sortField, 'Infinity');
-        await tester.tap(find.text('保存修改'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
         expect(find.text('请输入有效的有限数字'), findsOneWidget);
-        expect(find.text('修撰编年史纪事'), findsOneWidget);
+        expect(find.text('编辑事件'), findsOneWidget);
 
         // Reject -Infinity
         await tester.enterText(sortField, '-Infinity');
-        await tester.tap(find.text('保存修改'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
         expect(find.text('请输入有效的有限数字'), findsOneWidget);
-        expect(find.text('修撰编年史纪事'), findsOneWidget);
+        expect(find.text('编辑事件'), findsOneWidget);
 
         // Accept valid finite number and clear deleted characterId
         await tester.enterText(sortField, '2.5');
-        await tester.tap(find.text('保存修改'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('修撰编年史纪事'), findsNothing);
+        expect(find.text('编辑事件'), findsNothing);
         final updatedEvent = await db.timelineDao.getEventById(eventId);
         expect(updatedEvent?.characterId, isNull);
         expect(updatedEvent?.sortOrder, equals(2.5));
@@ -368,19 +374,19 @@ void main() {
         charsController.add([charA, charB]);
         await tester.pumpAndSettle();
 
-        // Select character filter for charA
-        await tester.tap(find.byType(DropdownButton<int?>));
+        // Select character filter for charA via 3.0 "按人物看" menu
+        await tester.tap(find.text('按人物看'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('人物: 阿尔萨斯').last);
+        await tester.tap(find.text('阿尔萨斯'));
         await tester.pumpAndSettle();
-        expect(find.text('人物: 阿尔萨斯'), findsOneWidget);
+        expect(find.text('和阿尔萨斯有关'), findsOneWidget);
 
         // Emit updated characters list without charA (deleted)
         charsController.add([charB]);
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('全域视角 (含人物与世界)'), findsOneWidget);
+        expect(find.text('按人物看'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));

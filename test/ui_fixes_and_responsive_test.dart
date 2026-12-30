@@ -767,7 +767,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('第一卷：破晓之诗'), findsOneWidget);
+        expect(find.text('《第一卷：破晓之诗》'), findsOneWidget);
 
         // 2. LoreEncyclopediaPage
         await tester.pumpWidget(
@@ -787,7 +787,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.textContaining('编年史'), findsWidgets);
+        expect(find.textContaining('时间线'), findsWidgets);
 
         // 4. ConsistencyCheckerDialog
         await tester.pumpWidget(

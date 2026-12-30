@@ -130,13 +130,16 @@ void main() {
             ),
           );
       await pump(tester, ChroniclePage(worldId: worldId));
-      await tester.tap(find.byTooltip('删除').first);
+      // Tap event to open 3.0 detail dialog, then tap delete to open confirmation
+      await tester.tap(find.text('建国'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
       await tester.pumpAndSettle();
       // Locked while the confirmation is open.
       await db
           .update(db.worlds)
           .write(const WorldsCompanion(isLocked: Value(true)));
-      await tester.tap(find.text('确认删除'));
+      await tester.tap(find.text('删除').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 

@@ -418,17 +418,11 @@ void main() {
       await tester.tap(find.text('打开登场角色表'));
       await tester.pumpAndSettle();
 
-      expect(find.text('《巫妖王之怒》登场角色表'), findsOneWidget);
+      expect(find.text('登场人物'), findsOneWidget);
       expect(find.text('阿尔萨斯'), findsOneWidget);
       expect(find.text('吉安娜'), findsOneWidget);
-      expect(find.text('出场 1 场'), findsWidgets);
-
-      // Search Filter
-      await tester.enterText(find.byType(TextField), '吉安娜');
-      await tester.pumpAndSettle();
-
-      expect(find.widgetWithText(Card, '吉安娜'), findsOneWidget);
-      expect(find.text('阿尔萨斯'), findsNothing);
+      expect(find.text('出场 1 次，视角 1 次'), findsOneWidget);
+      expect(find.text('出场 1 次'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));

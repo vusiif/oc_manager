@@ -46,6 +46,8 @@ class MainShell extends ConsumerStatefulWidget {
   final WorldTab initialTab;
   final int? initialCharacterId;
   final int? initialLoreId;
+  final int? initialSceneId;
+  final bool initialEditingScene;
   final ShellSimulatedState simulatedState;
 
   const MainShell({
@@ -54,6 +56,8 @@ class MainShell extends ConsumerStatefulWidget {
     this.initialTab = WorldTab.people,
     this.initialCharacterId,
     this.initialLoreId,
+    this.initialSceneId,
+    this.initialEditingScene = false,
     this.simulatedState = ShellSimulatedState.none,
   });
 
@@ -67,6 +71,8 @@ class _MainShellState extends ConsumerState<MainShell> {
       GlobalKey<CharacterDetailPageState>();
   final GlobalKey<LoreEntryPageState> _lorePageKey =
       GlobalKey<LoreEntryPageState>();
+  final GlobalKey<StoryWorkbenchPageState> _storyPageKey =
+      GlobalKey<StoryWorkbenchPageState>();
 
   int? _selectedWorldId;
   WorldTab _activeTab = WorldTab.people;
@@ -149,11 +155,29 @@ class _MainShellState extends ConsumerState<MainShell> {
 
   bool get _isOnLorePage => _selectedLoreId != null || _isCreatingLore;
 
-  bool get _isOnDeepPage => _isOnCharacterPage || _isOnLorePage;
+  bool get _isOnStoryEdit =>
+      _activeTab == WorldTab.story &&
+      (_storyPageKey.currentState?.isInSceneEdit ?? false);
+
+  bool get _isOnStoryCreate =>
+      _activeTab == WorldTab.story &&
+      (_storyPageKey.currentState?.isCreatingScene ?? false);
+
+  bool get _isOnNarrowStoryScene =>
+      _activeTab == WorldTab.story &&
+      !context.isUiWide &&
+      (_storyPageKey.currentState?.isNarrowSceneDetail ?? false);
+
+  bool get _isOnDeepPage =>
+      _isOnCharacterPage ||
+      _isOnLorePage ||
+      _isOnStoryEdit ||
+      _isOnNarrowStoryScene;
 
   bool get _isEditingDeepPage =>
       (_isOnCharacterPage && _isEditingCharacter) ||
-      (_isOnLorePage && _isEditingLore);
+      (_isOnLorePage && _isEditingLore) ||
+      _isOnStoryEdit;
 
   bool get _canPopRoot => !_isOnDeepPage && _selectedWorldId == null;
 
@@ -168,10 +192,23 @@ class _MainShellState extends ConsumerState<MainShell> {
       if (state == null) return true;
       return state.requestLeave();
     }
+    if (_isOnStoryEdit) {
+      final state = _storyPageKey.currentState;
+      if (state == null) return true;
+      return state.requestLeaveEdit();
+    }
     return true;
   }
 
   Future<void> _handleBackNavigation() async {
+    if (_isOnStoryEdit) {
+      await _storyPageKey.currentState?.requestLeaveEdit();
+      return;
+    }
+    if (_isOnNarrowStoryScene) {
+      _storyPageKey.currentState?.leaveNarrowScene();
+      return;
+    }
     if (_isOnCharacterPage) {
       if (_isEditingCharacter) {
         final ok = await _guardDeepLeave();
@@ -577,7 +614,7 @@ class _MainShellState extends ConsumerState<MainShell> {
               .characterDao
               .getCharactersByWorld(worldId);
           if (!mounted) return;
-          await showDialog<void>(
+          await showUiDialog<void>(
             context: context,
             builder: (_) =>
                 ChronicleEventEditDialog(worldId: worldId, characters: chars),
@@ -638,13 +675,15 @@ class _MainShellState extends ConsumerState<MainShell> {
         : null;
 
     final isDeep = _isOnDeepPage;
-    final showBack = isDeep || (_selectedWorldId != null && !isWide);
+    final showBack =
+        (_isOnCharacterPage || _isOnLorePage || _isOnNarrowStoryScene) ||
+        (_selectedWorldId != null && !isWide);
     final showSidebar = _selectedWorldId != null && isWide;
     final showBottomNav = _selectedWorldId != null && !isWide && !isDeep;
 
     final title = _selectedWorldId == null
         ? 'OC Manager'
-        : (_isCreatingCharacter || _isCreatingLore)
+        : (_isCreatingCharacter || _isCreatingLore || _isOnStoryCreate)
         ? '新建'
         : _isEditingDeepPage
         ? '编辑'
@@ -654,6 +693,8 @@ class _MainShellState extends ConsumerState<MainShell> {
         ? (charAsync?.value?.name ?? '人物')
         : _isOnLorePage
         ? (selectedLore?.name ?? '词条')
+        : _isOnNarrowStoryScene
+        ? '场景'
         : (world?.name ?? '世界观');
 
     final headerActions = <Widget>[
@@ -675,6 +716,15 @@ class _MainShellState extends ConsumerState<MainShell> {
           label: '保存',
           onPressed: () => _lorePageKey.currentState?.handleSavePressed(),
         ),
+      ] else if (_isOnStoryEdit) ...[
+        UiButton.quiet(
+          label: '取消',
+          onPressed: () => _storyPageKey.currentState?.handleCancelPressed(),
+        ),
+        UiButton.primary(
+          label: '保存',
+          onPressed: () => _storyPageKey.currentState?.handleSavePressed(),
+        ),
       ] else if (_selectedCharacterId != null && !isLocked)
         UiButton.quiet(
           label: '编辑',
@@ -684,6 +734,12 @@ class _MainShellState extends ConsumerState<MainShell> {
         UiButton.quiet(
           label: '编辑',
           onPressed: () => _lorePageKey.currentState?.startEditing(),
+        )
+      else if (_isOnNarrowStoryScene && !isLocked)
+        UiButton.quiet(
+          label: '编辑',
+          onPressed: () =>
+              _storyPageKey.currentState?.startEditingActiveScene(),
         ),
     ];
 
@@ -696,6 +752,10 @@ class _MainShellState extends ConsumerState<MainShell> {
           )
         : _selectedLoreId != null
         ? () => _lorePageKey.currentState?.openLoreMoreMenu(
+            _moreButtonKey.currentContext ?? context,
+          )
+        : _isOnNarrowStoryScene
+        ? () => _storyPageKey.currentState?.openNarrowSceneMoreMenu(
             _moreButtonKey.currentContext ?? context,
           )
         : () => _openMoreMenu(world);
@@ -929,10 +989,26 @@ class _MainShellState extends ConsumerState<MainShell> {
               )
             : const SizedBox.shrink(),
         _visitedTabs.contains(WorldTab.time)
-            ? ChroniclePage(worldId: worldId, embedded: true)
+            ? ChroniclePage(
+                worldId: worldId,
+                embedded: true,
+                onOpenCharacter: _selectCharacter,
+                onOpenLore: _selectLore,
+              )
             : const SizedBox.shrink(),
         _visitedTabs.contains(WorldTab.story)
-            ? StoryWorkbenchPage(worldId: worldId, embedded: true)
+            ? StoryWorkbenchPage(
+                key: _storyPageKey,
+                worldId: worldId,
+                embedded: true,
+                initialSceneId: widget.initialSceneId,
+                initialEditingScene: widget.initialEditingScene,
+                onShellStateChanged: () {
+                  if (mounted) setState(() {});
+                },
+                onOpenCharacter: _selectCharacter,
+                onOpenLore: _selectLore,
+              )
             : const SizedBox.shrink(),
       ],
     );

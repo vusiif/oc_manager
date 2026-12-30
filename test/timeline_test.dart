@@ -400,16 +400,20 @@ void main() {
       await tester.pumpAndSettle();
 
       // 验证世界名与标题
-      expect(find.text('亚特兰蒂斯 · 编年史大事件'), findsOneWidget);
-      // 验证筛选栏
-      expect(find.text('全部类型'), findsOneWidget);
-      expect(find.text('起源 / 诞生'), findsWidgets);
-      // 验证事件卡片
+      expect(find.text('亚特兰蒂斯 · 时间线'), findsOneWidget);
+      // 验证 3.0 筛选栏
+      expect(find.text('全部'), findsOneWidget);
+      expect(find.text('世界大事'), findsOneWidget);
+      expect(find.text('人物经历'), findsOneWidget);
+      expect(find.text('重要的'), findsOneWidget);
+      expect(find.text('按人物看'), findsOneWidget);
+      // 验证年份与事件项
+      expect(find.text('沉没前 100 年'), findsOneWidget);
       expect(find.text('水晶能源矩阵建成'), findsOneWidget);
-      expect(find.text('世界宏观纪事'), findsOneWidget);
+      expect(find.text('海渊纪元 1 年'), findsOneWidget);
       expect(find.text('加冕海皇王座'), findsOneWidget);
       expect(find.text('海皇亚瑟'), findsOneWidget);
-      expect(find.text('新撰纪事'), findsOneWidget);
+      expect(find.text('记一件事'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));
