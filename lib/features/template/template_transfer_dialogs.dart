@@ -1,17 +1,19 @@
 import 'dart:io';
-import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/design/design_tokens.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/design/ui/ui.dart';
 import '../../core/services/export_file_saver.dart';
 import '../../core/services/template_transfer_service.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/database_provider.dart';
 
-/// UI dialogs for official template presets, JSON export, and conflict-aware import.
+/// 3.0 dialogs for official template presets (`e4-05`), JSON export, and
+/// conflict-aware import.
 class TemplateTransferDialogs {
-  /// Exports given [templates] (or all global templates) as a `.json` file.
+  /// Exports given [targetTemplates] (or all global templates) as a `.json` file.
   static Future<void> exportTemplates(
     BuildContext context,
     WidgetRef ref, {
@@ -22,9 +24,7 @@ class TemplateTransferDialogs {
       final list = targetTemplates ?? await dao.getGlobalTemplates();
       if (list.isEmpty) {
         if (context.mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('当前没有可导出的全局模板')));
+          showUiToast(context, '当前没有可导出的模板');
         }
         return;
       }
@@ -66,18 +66,11 @@ class TemplateTransferDialogs {
       if (savePath == null) return;
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已导出 ${items.length} 个模板到 $savePath')),
-        );
+        showUiToast(context, '已导出 ${items.length} 个模板');
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('导出模板失败: $e'),
-            backgroundColor: AppColors.danger,
-          ),
-        );
+        showUiToast(context, '导出模板失败：$e');
       }
     }
   }
@@ -106,17 +99,12 @@ class TemplateTransferDialogs {
       await _showImportPreviewDialog(context, ref, preview);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('解析模板失败: $e'),
-            backgroundColor: AppColors.danger,
-          ),
-        );
+        showUiToast(context, '这个文件打不开：$e');
       }
     }
   }
 
-  /// Shows official starter preset templates and lets the user import selected ones.
+  /// Shows official starter preset templates (`e4-05`: 官方模板).
   static Future<void> showOfficialPresetsDialog(
     BuildContext context,
     WidgetRef ref,
@@ -125,120 +113,10 @@ class TemplateTransferDialogs {
     final existingNames = existing.map((e) => e.name).toSet();
     if (!context.mounted) return;
 
-    final selected = <String>{
-      for (final p in TemplateTransferService.officialPresets)
-        if (!existingNames.contains(p.name)) p.name,
-    };
-
-    await showDialog(
+    await showUiDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.radiusLg),
-          title: const Row(
-            children: [
-              Icon(Icons.auto_awesome_outlined, color: AppColors.brand),
-              SizedBox(width: AppSpacing.sm),
-              Text('官方预设模板库'),
-            ],
-          ),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final preset in TemplateTransferService.officialPresets)
-                    CheckboxListTile(
-                      value: selected.contains(preset.name),
-                      onChanged: (v) => setState(() {
-                        if (v == true) {
-                          selected.add(preset.name);
-                        } else {
-                          selected.remove(preset.name);
-                        }
-                      }),
-                      title: Row(
-                        children: [
-                          Text(
-                            preset.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          if (existingNames.contains(preset.name)) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.warning.withValues(
-                                  alpha: 0.15,
-                                ),
-                                borderRadius: AppRadius.radiusSm,
-                              ),
-                              child: const Text(
-                                '已存在',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.warning,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      subtitle: Text(
-                        '${preset.description}\n字段：${preset.fields.map((f) => f.fieldName).join('、')}',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      isThreeLine: true,
-                    ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: selected.isEmpty
-                  ? null
-                  : () async {
-                      try {
-                        final toImport = TemplateTransferService.officialPresets
-                            .where((p) => selected.contains(p.name))
-                            .toList();
-                        final count =
-                            await TemplateTransferService.importTemplates(
-                              ref: ref,
-                              items: toImport,
-                              policy: TemplateConflictPolicy.renameCopy,
-                            );
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('已导入 $count 套官方预设模板')),
-                          );
-                        }
-                      } catch (e) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('导入官方预设模板失败: $e'),
-                              backgroundColor: AppColors.danger,
-                            ),
-                          );
-                        }
-                      }
-                    },
-              child: Text('导入已选 (${selected.length})'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) =>
+          OfficialTemplatesDialog(existingNames: existingNames, hostRef: ref),
     );
   }
 
@@ -249,106 +127,188 @@ class TemplateTransferDialogs {
   ) async {
     var policy = TemplateConflictPolicy.renameCopy;
 
-    await showDialog(
+    await showUiDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: AppRadius.radiusLg),
-          title: const Text('模板导入预览'),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '共检测到 ${preview.templates.length} 个模板（格式 v${preview.formatVersion}）：',
+        builder: (ctx, setState) {
+          final c = ctx.uiColors;
+          return UiDialog(
+            title: '导入模板',
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '文件里有 ${preview.templates.length} 个模板：',
+                  style: AppUiType.body(c),
+                ),
+                const SizedBox(height: AppUiSpace.s14),
+                for (final t in preview.templates)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: c.line)),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t.name,
+                            style: AppUiType.body(c, weight: FontWeight.w600),
+                          ),
+                          Text(
+                            '${t.fields.length} 项资料${preview.conflictingNames.contains(t.name) ? ' · 已有同名' : ''}',
+                            style: AppUiType.caption(c),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                  for (final t in preview.templates)
-                    ListTile(
-                      dense: true,
-                      leading: Icon(
-                        preview.conflictingNames.contains(t.name)
-                            ? Icons.warning_amber_rounded
-                            : Icons.check_circle_outline,
-                        color: preview.conflictingNames.contains(t.name)
-                            ? AppColors.warning
-                            : AppColors.success,
-                      ),
-                      title: Text(t.name),
-                      subtitle: Text(
-                        '${t.fields.length} 个字段${preview.conflictingNames.contains(t.name) ? ' · 同名冲突' : ''}',
-                      ),
-                    ),
-                  if (preview.hasConflicts) ...[
-                    const Divider(),
-                    const Text(
-                      '重名冲突处理策略：',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    DropdownButtonFormField<TemplateConflictPolicy>(
-                      initialValue: policy,
-                      items: const [
-                        DropdownMenuItem(
-                          value: TemplateConflictPolicy.renameCopy,
-                          child: Text('自动创建副本（保留原模板）'),
-                        ),
-                        DropdownMenuItem(
-                          value: TemplateConflictPolicy.overwrite,
-                          child: Text('覆盖同名模板字段'),
-                        ),
-                        DropdownMenuItem(
-                          value: TemplateConflictPolicy.skip,
-                          child: Text('跳过同名模板'),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => policy = v);
-                      },
-                    ),
-                  ],
+                if (preview.hasConflicts) ...[
+                  const SizedBox(height: AppUiSpace.s22),
+                  Text('遇到同名模板怎么处理？', style: AppUiType.sectionTitle(c)),
+                  const SizedBox(height: AppUiSpace.s8),
+                  UiRadio<TemplateConflictPolicy>(
+                    label: '都保留',
+                    subtitle: '导入的会加上“(导入)”，推荐',
+                    value: TemplateConflictPolicy.renameCopy,
+                    groupValue: policy,
+                    onChanged: (v) => setState(() => policy = v),
+                  ),
+                  UiRadio<TemplateConflictPolicy>(
+                    label: '跳过同名模板',
+                    subtitle: '保留自己的，只导入没有的',
+                    value: TemplateConflictPolicy.skip,
+                    groupValue: policy,
+                    onChanged: (v) => setState(() => policy = v),
+                  ),
+                  UiRadio<TemplateConflictPolicy>(
+                    label: '覆盖同名模板',
+                    subtitle: '用文件里的资料项替换自己的',
+                    value: TemplateConflictPolicy.overwrite,
+                    groupValue: policy,
+                    onChanged: (v) => setState(() => policy = v),
+                  ),
                 ],
+              ],
+            ),
+            actions: [
+              UiButton.quiet(
+                label: '取消',
+                onPressed: () => Navigator.of(ctx).pop(),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                try {
-                  final count = await TemplateTransferService.importTemplates(
-                    ref: ref,
-                    items: preview.templates,
-                    policy: policy,
-                  );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text('成功导入 $count 个模板')));
-                  }
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('导入模板失败: $e'),
-                        backgroundColor: AppColors.danger,
-                      ),
+              UiButton.primary(
+                label: '导入',
+                onPressed: () async {
+                  try {
+                    final count = await TemplateTransferService.importTemplates(
+                      ref: ref,
+                      items: preview.templates,
+                      policy: policy,
                     );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    if (context.mounted) {
+                      showUiToast(context, '已导入 $count 个模板');
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      showUiToast(context, '导入模板失败：$e');
+                    }
                   }
-                }
-              },
-              child: const Text('确认导入'),
-            ),
-          ],
-        ),
+                },
+              ),
+            ],
+          );
+        },
       ),
+    );
+  }
+}
+
+/// Official templates picker dialog (`e4-05`: 官方模板).
+class OfficialTemplatesDialog extends StatefulWidget {
+  final Set<String> existingNames;
+  final WidgetRef? hostRef;
+
+  const OfficialTemplatesDialog({
+    super.key,
+    this.existingNames = const {},
+    this.hostRef,
+  });
+
+  @override
+  State<OfficialTemplatesDialog> createState() =>
+      _OfficialTemplatesDialogState();
+}
+
+class _OfficialTemplatesDialogState extends State<OfficialTemplatesDialog> {
+  final Set<String> _selected = <String>{};
+  bool _importing = false;
+
+  Future<void> _importSelected() async {
+    final hostRef = widget.hostRef;
+    if (hostRef == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+
+    setState(() => _importing = true);
+    try {
+      final toImport = TemplateTransferService.officialPresets
+          .where((p) => _selected.contains(p.name))
+          .toList();
+      final count = await TemplateTransferService.importTemplates(
+        ref: hostRef,
+        items: toImport,
+        policy: TemplateConflictPolicy.renameCopy,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      showUiToast(context, '已添加 $count 个官方模板');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _importing = false);
+      showUiToast(context, '添加官方模板失败：$e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return UiDialog(
+      title: '官方模板',
+      locked: _importing,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final preset in TemplateTransferService.officialPresets)
+            UiCheckbox(
+              label: preset.name,
+              subtitle:
+                  '${preset.fields.length} 项资料'
+                  '${widget.existingNames.contains(preset.name) ? ' · 已添加' : ''}',
+              value: _selected.contains(preset.name),
+              onChanged: _importing
+                  ? null
+                  : (checked) => setState(() {
+                      if (checked) {
+                        _selected.add(preset.name);
+                      } else {
+                        _selected.remove(preset.name);
+                      }
+                    }),
+            ),
+        ],
+      ),
+      actions: [
+        UiButton.quiet(
+          label: '取消',
+          onPressed: _importing ? null : () => Navigator.of(context).pop(),
+        ),
+        UiButton.primary(
+          label: '添加',
+          onPressed: (_importing || _selected.isEmpty) ? null : _importSelected,
+        ),
+      ],
     );
   }
 }

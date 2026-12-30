@@ -62,10 +62,8 @@ void main() {
 
         expect(find.text('星辰旅人'), findsOneWidget);
 
-        // Open PopupMenu and tap '转为正式'
-        await tester.tap(find.byType(PopupMenuButton<String>));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('转为正式'));
+        // Tap '不再是草稿'
+        await tester.tap(find.text('不再是草稿'));
         await tester.pumpAndSettle();
 
         // Drafts list must immediately refresh to empty state
@@ -126,13 +124,13 @@ void main() {
 
         expect(find.text('带关联草稿'), findsOneWidget);
 
-        // Open PopupMenu -> 删除 -> confirm
-        await tester.tap(find.byType(PopupMenuButton<String>));
+        // Open more menu -> 删除人物 -> confirm 移到回收站
+        await tester.tap(find.bySemanticsLabel('带关联草稿的更多操作'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('删除'));
+        await tester.tap(find.text('删除人物'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.widgetWithText(TextButton, '删除'));
+        await tester.tap(find.text('移到回收站'));
         await tester.pumpAndSettle();
 
         // Draft must disappear from list and be moved safely to trash without FK error
@@ -181,9 +179,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Attempt publish -> must fail with lock message
-        await tester.tap(find.byType(PopupMenuButton<String>));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('转为正式'));
+        await tester.tap(find.text('不再是草稿'));
         await tester.pumpAndSettle();
 
         expect(find.textContaining('已开启只读防误改锁定'), findsOneWidget);
@@ -199,11 +195,11 @@ void main() {
         await tester.pumpAndSettle();
 
         // Attempt delete -> must fail with lock message
-        await tester.tap(find.byType(PopupMenuButton<String>));
+        await tester.tap(find.bySemanticsLabel('受保护草稿的更多操作'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('删除'));
+        await tester.tap(find.text('删除人物'));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(TextButton, '删除'));
+        await tester.tap(find.text('移到回收站'));
         await tester.pumpAndSettle();
 
         expect(find.textContaining('已开启只读防误改锁定'), findsOneWidget);

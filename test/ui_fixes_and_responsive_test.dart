@@ -851,11 +851,12 @@ void main() {
       expect(find.text('版本 $kAppVersion'), findsOneWidget);
       expect(find.textContaining('1.5.'), findsNothing);
 
-      // Open About dialog and verify version string
-      await tester.tap(find.text('关于 OC Manager'));
+      // Open About dialog via '查看' button on About row and verify version string
+      await tester.tap(find.text('查看').last);
       await tester.pumpAndSettle();
 
-      expect(find.text('版本：$kAppVersion'), findsOneWidget);
+      expect(find.text('版本 $kAppVersion'), findsAtLeastNWidgets(1));
+      expect(find.text('OC Manager'), findsOneWidget);
       expect(find.textContaining('1.5.'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());

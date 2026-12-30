@@ -22,16 +22,16 @@ void main() {
     await tester.tap(find.text('打开帮助'));
     await tester.pumpAndSettle();
 
-    expect(find.text('键盘快捷键指南'), findsOneWidget);
-    expect(find.text('全局导航与创作'), findsOneWidget);
-    expect(find.text('关系图谱画布'), findsOneWidget);
-    expect(find.text('Ctrl + K'), findsOneWidget);
-    expect(find.text('Ctrl + F'), findsOneWidget);
-    expect(find.text('F1 / Ctrl + /'), findsOneWidget);
-    expect(find.text('Ctrl + A'), findsOneWidget);
+    expect(find.text('快捷键'), findsOneWidget);
+    expect(find.text('随时可用'), findsOneWidget);
+    expect(find.text('编辑关系图时'), findsOneWidget);
+    expect(find.text('Ctrl K'), findsOneWidget);
+    expect(find.text('Ctrl F'), findsOneWidget);
+    expect(find.text('F1'), findsOneWidget);
+    expect(find.text('Ctrl A'), findsOneWidget);
 
-    await tester.tap(find.text('知道了'));
+    await tester.tap(find.bySemanticsLabel('关闭'));
     await tester.pumpAndSettle();
-    expect(find.text('键盘快捷键指南'), findsNothing);
+    expect(find.text('快捷键'), findsNothing);
   });
 }

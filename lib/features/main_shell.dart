@@ -14,6 +14,7 @@ import '../providers/trash_provider.dart';
 import '../providers/world_provider.dart';
 import 'character/character_detail_page.dart';
 import 'search/unified_search_dialog.dart';
+import 'settings/backup_restore_dialog.dart';
 import 'shell/app_shell_chrome.dart';
 import 'shell/shortcuts_help_dialog.dart';
 import 'shell/workspace_hub_view.dart';
@@ -431,7 +432,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           UiMenuItem(
             label: '备份与恢复',
             dividerBefore: true,
-            onTap: () => context.push('/settings'),
+            onTap: () => BackupRestoreDialog.show(context),
           ),
           UiMenuItem(
             label: '导入分享包',

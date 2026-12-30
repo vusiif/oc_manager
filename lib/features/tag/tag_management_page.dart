@@ -1,153 +1,243 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../../providers/tag_provider.dart';
+import '../../core/design/ui/ui.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
+import '../../providers/database_provider.dart';
+import '../../providers/tag_provider.dart';
+import '../search/unified_search_dialog.dart';
+import '../shell/app_shell_chrome.dart';
 import 'tag_selector.dart';
 
+const _tagColorPalette = <String>[
+  '#3B66F5',
+  '#A3263B',
+  '#4F7A5B',
+  '#7A4FB5',
+  '#B4472E',
+  '#1F3A5F',
+  '#6B7280',
+];
+
+final _tagUsageCountsProvider = FutureProvider<Map<int, int>>((ref) async {
+  final db = ref.watch(databaseProvider);
+  final tags = await ref.watch(tagsProvider.future);
+  final charTags = await db.select(db.characterTags).get();
+  final lores = await db.select(db.loreEntities).get();
+
+  final counts = <int, int>{};
+  for (final ct in charTags) {
+    counts[ct.tagId] = (counts[ct.tagId] ?? 0) + 1;
+  }
+
+  final nameToIds = <String, List<int>>{};
+  for (final t in tags) {
+    nameToIds.putIfAbsent(t.name.trim(), () => []).add(t.id);
+  }
+  for (final lore in lores) {
+    if (lore.tags.trim().isEmpty) continue;
+    final seenIds = <int>{};
+    for (final raw in lore.tags.split(RegExp(r'[,，、]'))) {
+      final key = raw.trim();
+      if (key.isEmpty) continue;
+      for (final id in nameToIds[key] ?? const <int>[]) {
+        if (seenIds.add(id)) {
+          counts[id] = (counts[id] ?? 0) + 1;
+        }
+      }
+    }
+  }
+  return counts;
+});
+
+/// 3.0 Global tags page (`e4-01` & `e4-02`: 标签).
 class TagManagementPage extends ConsumerWidget {
-  const TagManagementPage({super.key});
+  final VoidCallback? onBack;
+
+  const TagManagementPage({super.key, this.onBack});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.uiColors;
+    final pad = context.uiPagePad;
     final tagsAsync = ref.watch(tagsProvider);
+    final usageCounts = ref.watch(_tagUsageCountsProvider).value ?? const {};
 
     return Scaffold(
-      appBar: AppBar(title: const Text('标签管理')),
-      body: tagsAsync.when(
-        data: (tags) {
-          if (tags.isEmpty) {
-            return const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.label, size: 64, color: Colors.grey),
-                  SizedBox(height: 16),
-                  Text(
-                    '还没有标签',
-                    style: TextStyle(fontSize: 18, color: Colors.grey),
-                  ),
-                  SizedBox(height: 8),
-                  Text('点击右下角按钮创建标签', style: TextStyle(color: Colors.grey)),
-                ],
+      backgroundColor: c.bg,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppShellHeader(
+            title: '标签',
+            onBack: onBack ?? () => Navigator.of(context).maybePop(),
+            leadingActions: [
+              UiButton.primary(
+                label: '新建标签',
+                onPressed: () => _openEditor(context, ref),
               ),
-            );
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: tags.length,
-            itemBuilder: (context, index) {
-              final tag = tags[index];
-              final color = parseTagColor(tag.color);
-
-              return RepaintBoundary(
-                child: Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    leading: CircleAvatar(backgroundColor: color, radius: 16),
-                    title: Text(tag.name),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.edit),
-                          onPressed: () => _showEditDialog(context, ref, tag),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete),
-                          onPressed: () => _confirmDelete(context, ref, tag),
+            ],
+            onSearch: () => showUnifiedSearchDialog(context),
+          ),
+          Expanded(
+            child: tagsAsync.when(
+              loading: () => const UiDelayedLoading(
+                placeholder: Padding(
+                  padding: EdgeInsets.all(AppUiSpace.s22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      UiSkeleton(height: 48),
+                      SizedBox(height: AppUiSpace.s14),
+                      UiSkeleton(height: 48),
+                    ],
+                  ),
+                ),
+              ),
+              error: (_, _) => Center(
+                child: UiErrorState(
+                  onRetry: () => ref.invalidate(tagsProvider),
+                ),
+              ),
+              data: (tags) {
+                if (tags.isEmpty) {
+                  return Center(
+                    child: UiEmptyState(
+                      title: '还没有标签',
+                      description: '给人物和词条贴上标签，方便按主题筛选。',
+                      actions: [
+                        UiButton.primary(
+                          label: '新建标签',
+                          onPressed: () => _openEditor(context, ref),
                         ),
                       ],
                     ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) => Center(child: Text('错误: $error')),
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showCreateDialog(context, ref),
-        child: const Icon(Icons.add),
-      ),
-    );
-  }
-
-  void _showCreateDialog(BuildContext context, WidgetRef ref) {
-    showDialog(context: context, builder: (_) => const _TagEditorDialog());
-  }
-
-  void _showEditDialog(BuildContext context, WidgetRef ref, Tag tag) {
-    showDialog(
-      context: context,
-      builder: (_) => _TagEditorDialog(tag: tag),
-    );
-  }
-
-  void _confirmDelete(BuildContext context, WidgetRef ref, Tag tag) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除标签'),
-        content: Text('确定要删除"${tag.name}"吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () async {
-              try {
-                await ref.read(tagActionsProvider).delete(tag.id);
-                if (context.mounted) Navigator.pop(context);
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text('删除标签失败: $e')));
+                  );
                 }
-              }
-            },
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
+
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(pad, 10, pad, 48),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 736),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final tag in tags)
+                            _TagRow(
+                              tag: tag,
+                              usageCount: usageCounts[tag.id] ?? 0,
+                              onEdit: () => _openEditor(context, ref, tag: tag),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
         ],
       ),
     );
   }
+
+  Future<void> _openEditor(BuildContext context, WidgetRef ref, {Tag? tag}) {
+    return showUiDialog<void>(
+      context: context,
+      builder: (_) => TagEditorDialog(tag: tag),
+    ).then((_) {
+      if (context.mounted) {
+        ref.invalidate(_tagUsageCountsProvider);
+      }
+    });
+  }
 }
 
-const _predefinedColors = [
-  '#FF6B6B', // 红色
-  '#FF8E53', // 橙色
-  '#FFD93D', // 黄色
-  '#6BCB77', // 绿色
-  '#4D96FF', // 蓝色
-  '#9B59B6', // 紫色
-  '#FF69B4', // 粉色
-  '#95A5A6', // 灰色
-];
+class _TagRow extends StatelessWidget {
+  final Tag tag;
+  final int usageCount;
+  final VoidCallback onEdit;
 
-class _TagEditorDialog extends ConsumerStatefulWidget {
-  final Tag? tag;
-
-  const _TagEditorDialog({this.tag});
+  const _TagRow({
+    required this.tag,
+    required this.usageCount,
+    required this.onEdit,
+  });
 
   @override
-  ConsumerState<_TagEditorDialog> createState() => _TagEditorDialogState();
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    final color = parseTagColor(tag.color);
+    final usageText = usageCount > 0 ? '用在 $usageCount 处' : '还没有用到';
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Container(
+                    width: 16,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      tag.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppUiType.body(c, weight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(usageText, style: AppUiType.caption(c)),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppUiSpace.s14),
+            UiButton.quiet(label: '编辑', onPressed: onEdit),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _TagEditorDialogState extends ConsumerState<_TagEditorDialog> {
+/// 3.0 Create / edit tag dialog (`e4-02`: 新建标签 / 编辑标签).
+class TagEditorDialog extends ConsumerStatefulWidget {
+  final Tag? tag;
+
+  const TagEditorDialog({super.key, this.tag});
+
+  @override
+  ConsumerState<TagEditorDialog> createState() => _TagEditorDialogState();
+}
+
+class _TagEditorDialogState extends ConsumerState<TagEditorDialog> {
   late final TextEditingController _nameController;
   late String _selectedColor;
+  String? _nameError;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.tag?.name ?? '');
-    _selectedColor = widget.tag?.color ?? '#FF6B6B';
+    _selectedColor = widget.tag?.color.trim().isNotEmpty == true
+        ? widget.tag!.color
+        : _tagColorPalette.first;
   }
 
   @override
@@ -156,95 +246,236 @@ class _TagEditorDialogState extends ConsumerState<_TagEditorDialog> {
     super.dispose();
   }
 
+  Future<void> _save() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _nameError = '先写标签名称');
+      return;
+    }
+    if (name.length > 30) {
+      setState(() => _nameError = '标签名称不能超过 30 个字');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _nameError = null;
+    });
+    try {
+      final existing = widget.tag;
+      if (existing != null) {
+        await ref
+            .read(tagActionsProvider)
+            .update(existing.copyWith(name: name, color: _selectedColor));
+      } else {
+        await ref.read(tagActionsProvider).create(name, _selectedColor);
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      final msg = e is WorldLockedException ? e.toString() : '保存失败：$e';
+      showUiToast(context, msg);
+    }
+  }
+
+  Future<void> _confirmDelete() async {
+    final tag = widget.tag;
+    if (tag == null) return;
+    final confirmed = await showUiDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => UiDialog(
+        title: '删除标签“${tag.name}”？',
+        mini: true,
+        body: Text(
+          '会从所有人物和词条上取下，不会删除它们。',
+          style: AppUiType.body(dialogCtx.uiColors),
+        ),
+        actions: [
+          UiButton.quiet(
+            label: '取消',
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+          ),
+          UiButton.dangerConfirm(
+            label: '删除标签',
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _saving = true);
+    try {
+      await ref.read(tagActionsProvider).delete(tag.id);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      showUiToast(context, '已删除标签“${tag.name}”');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      final msg = e is WorldLockedException ? e.toString() : '删除失败：$e';
+      showUiToast(context, msg);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.tag != null;
-    return AlertDialog(
-      title: Text(isEditing ? '编辑标签' : '创建标签'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
+    final palette = <String>[
+      ..._tagColorPalette,
+      if (!_tagColorPalette.any(
+        (c) => c.toUpperCase() == _selectedColor.toUpperCase(),
+      ))
+        _selectedColor,
+    ];
+
+    return UiDialog(
+      title: isEditing ? '编辑标签' : '新建标签',
+      mini: true,
+      locked: _saving,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
+          UiTextField(
+            label: '名称',
             controller: _nameController,
-            maxLength: 30,
-            buildCounter:
-                (_, {required currentLength, required isFocused, maxLength}) =>
-                    null,
-            decoration: InputDecoration(
-              labelText: '标签名称',
-              hintText: isEditing ? null : '例如：主角团、反派',
-            ),
+            errorText: _nameError,
             autofocus: !isEditing,
+            enabled: !_saving,
+            onChanged: (_) {
+              if (_nameError != null) {
+                setState(() => _nameError = null);
+              }
+            },
+            onSubmitted: (_) => _save(),
           ),
-          const SizedBox(height: 16),
-          const Text('选择颜色'),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppUiSpace.s16),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _predefinedColors.map((color) {
-              return GestureDetector(
-                onTap: () => setState(() => _selectedColor = color),
-                child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: parseTagColor(color),
-                    shape: BoxShape.circle,
-                    border: _selectedColor == color
-                        ? Border.all(color: Colors.black, width: 3)
-                        : null,
-                  ),
+            spacing: AppUiSpace.s8,
+            runSpacing: AppUiSpace.s8,
+            children: [
+              for (final hex in palette)
+                _ColorSwatchButton(
+                  hex: hex,
+                  selected: hex.toUpperCase() == _selectedColor.toUpperCase(),
+                  onTap: _saving
+                      ? null
+                      : () => setState(() => _selectedColor = hex),
                 ),
-              );
-            }).toList(),
+            ],
           ),
         ],
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        ElevatedButton(
-          onPressed: () async {
-            final name = _nameController.text.trim();
-            if (name.isEmpty) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(const SnackBar(content: Text('请输入标签名称')));
-              return;
-            }
-            if (name.length > 30) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('标签名称长度不能超过 30 个字符')),
-              );
-              return;
-            }
-            try {
-              if (isEditing) {
-                await ref
-                    .read(tagActionsProvider)
-                    .update(
-                      widget.tag!.copyWith(name: name, color: _selectedColor),
-                    );
-              } else {
-                await ref.read(tagActionsProvider).create(name, _selectedColor);
-              }
-              if (context.mounted) Navigator.pop(context);
-            } catch (e) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(isEditing ? '更新标签失败: $e' : '创建标签失败: $e'),
-                  ),
-                );
-              }
-            }
-          },
-          child: Text(isEditing ? '保存' : '创建'),
-        ),
+        if (isEditing)
+          UiButton.danger(
+            label: '删除',
+            onPressed: _saving ? null : _confirmDelete,
+          ),
+        UiButton.primary(label: '保存', onPressed: _saving ? null : _save),
       ],
     );
   }
+}
+
+class _ColorSwatchButton extends StatefulWidget {
+  final String hex;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  const _ColorSwatchButton({
+    required this.hex,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  State<_ColorSwatchButton> createState() => _ColorSwatchButtonState();
+}
+
+class _ColorSwatchButtonState extends State<_ColorSwatchButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = parseTagColor(widget.hex);
+    final enabled = widget.onTap != null;
+
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      enabled: enabled,
+      label: '颜色 ${widget.hex}',
+      child: FocusableActionDetector(
+        enabled: enabled,
+        mouseCursor: enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap?.call();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: UiFocusRing(
+            show: enabled && _focused,
+            borderRadius: AppUiRadius.iconButton,
+            child: SizedBox(
+              width: AppUiSize.minTap,
+              height: AppUiSize.minTap,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: AppUiRadius.brIconButton,
+                ),
+                child: widget.selected
+                    ? CustomPaint(
+                        painter: _SwatchCheckPainter(
+                          color: color.computeLuminance() > 0.65
+                              ? Colors.black
+                              : Colors.white,
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SwatchCheckPainter extends CustomPainter {
+  final Color color;
+  const _SwatchCheckPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(size.width * 0.30, size.height * 0.52)
+      ..lineTo(size.width * 0.44, size.height * 0.66)
+      ..lineTo(size.width * 0.72, size.height * 0.36);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SwatchCheckPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

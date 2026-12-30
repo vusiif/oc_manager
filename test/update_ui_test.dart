@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:oc_manager/core/design/ui/ui.dart';
 import 'package:oc_manager/core/update/update_config.dart';
 import 'package:oc_manager/core/update/update_manifest.dart';
 import 'package:oc_manager/core/update/update_service.dart';
@@ -138,15 +139,12 @@ void main() {
   testWidgets('declining on startup keeps the app offline', (tester) async {
     final container = await pump(tester);
     await start(tester, container);
-    await tester.tap(find.text('关闭自动检查'));
+    await tester.tap(find.text('不用检查'));
     await tester.pumpAndSettle();
 
     expect(requests, isEmpty);
     expect(store.saved.autoCheck, isFalse);
-    expect(
-      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-      isFalse,
-    );
+    expect(tester.widget<UiCheckbox>(find.byType(UiCheckbox)).value, isFalse);
 
     await start(tester, container);
     expect(find.byType(UpdateNoticeDialog), findsNothing);
@@ -164,8 +162,9 @@ void main() {
     expect(requests, hasLength(2));
     expect(find.byType(SnackBar), findsNothing);
 
-    await tester.tap(find.text('立即检查更新'));
+    await tester.tap(find.text('检查'));
     await tester.pumpAndSettle();
+    expect(find.text('没有检查成功'), findsOneWidget);
     expect(find.textContaining('官方服务器：无法连接；GitHub：无法连接'), findsOneWidget);
   });
 
@@ -185,10 +184,15 @@ void main() {
       },
     );
     await pump(tester);
-    await tester.tap(find.text('立即检查更新'));
+    await tester.tap(find.text('检查'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(FilledButton, 'GitHub 下载'));
+    final githubBtn = find.widgetWithText(UiButton, 'GitHub 下载');
+    expect(
+      tester.widget<UiButton>(githubBtn).variant,
+      equals(UiButtonVariant.primary),
+    );
+    await tester.tap(githubBtn);
     await tester.pumpAndSettle();
     expect(opened.single.host, 'github.com');
     expect(copied, '${opened.single}');

@@ -1,111 +1,119 @@
 import 'dart:convert';
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/design/ui/ui.dart';
 import '../../data/database/app_database.dart';
 import '../../data/database/daos/trash_dao.dart';
+import '../../providers/database_provider.dart';
 import '../../providers/trash_provider.dart';
+import '../search/unified_search_dialog.dart';
+import '../shell/app_shell_chrome.dart';
 
+final _trashWorldNamesProvider = FutureProvider<Map<int, String>>((ref) async {
+  final worlds = await ref.watch(worldDaoProvider).getAllWorlds();
+  return {for (final w in worlds) w.id: w.name};
+});
+
+/// 3.0 Trash page (`e4-07` & `e4-08`: 回收站).
 class TrashPage extends ConsumerWidget {
-  const TrashPage({super.key});
+  final VoidCallback? onBack;
+
+  const TrashPage({super.key, this.onBack});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.uiColors;
+    final pad = context.uiPagePad;
     final trashAsync = ref.watch(trashListProvider);
+    final worldNames =
+        ref.watch(_trashWorldNamesProvider).value ?? const <int, String>{};
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('回收站'),
-        actions: [
-          PopupMenuButton(
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'empty',
-                child: Text('清空回收站', style: TextStyle(color: Colors.red)),
-              ),
-            ],
-            onSelected: (value) {
-              if (value == 'empty') {
-                _confirmEmpty(context, ref);
-              }
-            },
+      backgroundColor: c.bg,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppShellHeader(
+            title: '回收站',
+            onBack: onBack ?? () => Navigator.of(context).maybePop(),
+            onSearch: () => showUnifiedSearchDialog(context),
           ),
-        ],
-      ),
-      body: trashAsync.when(
-        data: (items) {
-          if (items.isEmpty) {
-            return const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.delete_outline, size: 64, color: Colors.grey),
-                  SizedBox(height: 16),
-                  Text(
-                    '回收站是空的',
-                    style: TextStyle(fontSize: 18, color: Colors.grey),
-                  ),
-                  SizedBox(height: 8),
-                  Text('删除的人物和世界观会出现在这里', style: TextStyle(color: Colors.grey)),
-                ],
-              ),
-            );
-          }
-
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: items.length,
-            itemBuilder: (context, index) {
-              final item = items[index];
-              final name = _parseTrashDisplayName(item);
-              final isCharacter = item.itemType == 'character';
-              final deletedAt = item.deletedAt;
-              final daysLeft =
-                  TrashDao.defaultAutoDeleteDays -
-                  DateTime.now().difference(deletedAt).inDays;
-
-              return RepaintBoundary(
-                child: Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    leading: Icon(
-                      isCharacter ? Icons.person : Icons.public,
-                      color: Colors.grey,
-                    ),
-                    title: Text(name),
-                    subtitle: Text(
-                      '${isCharacter ? "人物" : "世界观"} · '
-                      '删除于 ${_formatDate(deletedAt)}'
-                      '${daysLeft > 0 ? " · $daysLeft天后自动清理" : ""}',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.restore, size: 20),
-                          tooltip: '恢复',
-                          onPressed: () => _restore(context, ref, item),
-                        ),
-                        IconButton(
-                          icon: const Icon(
-                            Icons.delete_forever,
-                            size: 20,
-                            color: Colors.red,
-                          ),
-                          tooltip: '永久删除',
-                          onPressed: () =>
-                              _confirmPermanentDelete(context, ref, item),
-                        ),
-                      ],
-                    ),
+          Expanded(
+            child: trashAsync.when(
+              loading: () => const UiDelayedLoading(
+                placeholder: Padding(
+                  padding: EdgeInsets.all(AppUiSpace.s22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      UiSkeleton(height: 56),
+                      SizedBox(height: AppUiSpace.s14),
+                      UiSkeleton(height: 56),
+                    ],
                   ),
                 ),
-              );
-            },
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(child: Text('错误: $error')),
+              ),
+              error: (_, _) => Center(
+                child: UiErrorState(
+                  onRetry: () => ref.invalidate(trashListProvider),
+                ),
+              ),
+              data: (items) {
+                if (items.isEmpty) {
+                  return const Center(
+                    child: UiEmptyState(
+                      title: '回收站是空的',
+                      description: '删除的人物和世界观会先放在这里。',
+                    ),
+                  );
+                }
+
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(pad, 10, pad, 48),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 736),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '放满 30 天后会自动清除。',
+                                  style: AppUiType.body(c, color: c.mute),
+                                ),
+                              ),
+                              const SizedBox(width: AppUiSpace.s14),
+                              UiButton.danger(
+                                label: '清空',
+                                onPressed: () =>
+                                    _confirmEmpty(context, ref, items.length),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppUiSpace.s14),
+                          for (final item in items)
+                            _TrashRow(
+                              item: item,
+                              displayName: _parseTrashDisplayName(item),
+                              worldName: _resolveWorldName(item, worldNames),
+                              onRestore: () => _restore(context, ref, item),
+                              onDelete: () =>
+                                  _confirmPermanentDelete(context, ref, item),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -139,11 +147,29 @@ class TrashPage extends ConsumerWidget {
     return '未知';
   }
 
-  String _formatDate(DateTime date) {
-    return '${date.month}/${date.day} ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
+  String? _resolveWorldName(TrashData item, Map<int, String> worldNames) {
+    if (item.itemType != 'character') return null;
+    try {
+      final decoded = jsonDecode(item.itemData);
+      if (decoded is Map<String, dynamic>) {
+        final character = decoded['character'];
+        final rawWorldId = character is Map<String, dynamic>
+            ? character['worldId']
+            : decoded['worldId'];
+        if (rawWorldId is int) {
+          return worldNames[rawWorldId];
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
-  void _restore(BuildContext context, WidgetRef ref, TrashData item) async {
+  Future<void> _restore(
+    BuildContext context,
+    WidgetRef ref,
+    TrashData item,
+  ) async {
+    final name = _parseTrashDisplayName(item);
     try {
       final actions = ref.read(trashActionsProvider);
       if (item.itemType == 'character') {
@@ -152,83 +178,169 @@ class TrashPage extends ConsumerWidget {
         await actions.restoreWorld(item);
       }
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('已恢复')));
+        showUiToast(context, '已恢复“$name”');
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('恢复失败: $e')));
+        showUiToast(context, '恢复失败：$e');
       }
     }
   }
 
-  void _confirmPermanentDelete(
+  Future<void> _confirmPermanentDelete(
     BuildContext context,
     WidgetRef ref,
     TrashData item,
-  ) {
+  ) async {
     final name = _parseTrashDisplayName(item);
-
-    showDialog(
+    final confirmed = await showUiDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('永久删除'),
-        content: Text('确定要永久删除"$name"吗？此操作不可撤销。'),
+      builder: (dialogCtx) => UiDialog(
+        title: '永久删除“$name”？',
+        mini: true,
+        body: Text('删除后不能恢复。', style: AppUiType.body(dialogCtx.uiColors)),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+          UiButton.quiet(
+            label: '取消',
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
           ),
-          TextButton(
-            onPressed: () async {
-              try {
-                await ref.read(trashActionsProvider).permanentDelete(item.id);
-                if (context.mounted) Navigator.pop(context);
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text('删除失败: $e')));
-                }
-              }
-            },
-            child: const Text('永久删除', style: TextStyle(color: Colors.red)),
+          UiButton.dangerConfirm(
+            label: '永久删除',
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
           ),
         ],
       ),
     );
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await ref.read(trashActionsProvider).permanentDelete(item.id);
+      if (context.mounted) {
+        showUiToast(context, '已永久删除“$name”');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showUiToast(context, '删除失败：$e');
+      }
+    }
   }
 
-  void _confirmEmpty(BuildContext context, WidgetRef ref) {
-    showDialog(
+  Future<void> _confirmEmpty(
+    BuildContext context,
+    WidgetRef ref,
+    int itemCount,
+  ) async {
+    final confirmed = await showUiDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清空回收站'),
-        content: const Text('确定要永久删除所有回收站中的内容吗？此操作不可撤销。'),
+      builder: (dialogCtx) => UiDialog(
+        title: '清空回收站？',
+        mini: true,
+        body: Text(
+          '$itemCount 项内容会永久删除，不能恢复。',
+          style: AppUiType.body(dialogCtx.uiColors),
+        ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+          UiButton.quiet(
+            label: '取消',
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
           ),
-          TextButton(
-            onPressed: () async {
-              try {
-                await ref.read(trashActionsProvider).emptyTrash();
-                if (context.mounted) Navigator.pop(context);
-              } catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text('清空失败: $e')));
-                }
-              }
-            },
-            child: const Text('清空', style: TextStyle(color: Colors.red)),
+          UiButton.dangerConfirm(
+            label: '永久删除',
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
           ),
         ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await ref.read(trashActionsProvider).emptyTrash();
+      if (context.mounted) {
+        showUiToast(context, '回收站已清空');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showUiToast(context, '清空失败：$e');
+      }
+    }
+  }
+}
+
+class _TrashRow extends StatelessWidget {
+  final TrashData item;
+  final String displayName;
+  final String? worldName;
+  final VoidCallback onRestore;
+  final VoidCallback onDelete;
+
+  const _TrashRow({
+    required this.item,
+    required this.displayName,
+    required this.worldName,
+    required this.onRestore,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    final isCharacter = item.itemType == 'character';
+    final daysLeft =
+        (TrashDao.defaultAutoDeleteDays -
+                DateTime.now().difference(item.deletedAt).inDays)
+            .clamp(0, TrashDao.defaultAutoDeleteDays);
+
+    final parts = <String>[
+      isCharacter ? '人物' : '世界观',
+      if (worldName != null && worldName!.isNotEmpty) worldName!,
+      '还剩 $daysLeft 天',
+    ];
+
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(displayName, style: AppUiType.body(c, weight: FontWeight.w600)),
+        Text(parts.join('，'), style: AppUiType.caption(c)),
+      ],
+    );
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        UiButton.quiet(label: '恢复', onPressed: onRestore),
+        const SizedBox(width: AppUiSpace.s8),
+        UiButton.danger(label: '删除', onPressed: onDelete),
+      ],
+    );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= 460) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: info),
+                  const SizedBox(width: AppUiSpace.s14),
+                  actions,
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                info,
+                const SizedBox(height: AppUiSpace.s8),
+                actions,
+              ],
+            );
+          },
+        ),
       ),
     );
   }

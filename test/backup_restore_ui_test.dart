@@ -166,16 +166,18 @@ void main() {
   }
 
   Future<void> tapRestoreTile(WidgetTester tester) async {
-    final tile = find.text('恢复数据');
+    final openBtn = find.text('打开');
     await tester.scrollUntilVisible(
-      tile,
+      openBtn,
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(tile);
+    await tester.ensureVisible(openBtn);
     await tester.pumpAndSettle();
-    await tester.tap(tile);
-    await waitForFinder(tester, find.text('确认恢复数据'));
+    await tester.tap(openBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('选择备份文件'));
+    await waitForFinder(tester, find.text('用这份备份替换现在的全部内容？'));
   }
 
   group('SettingsPage backup restore missing-media warnings', () {
@@ -196,15 +198,15 @@ void main() {
 
         await tapRestoreTile(tester);
 
-        expect(find.text('确认恢复数据'), findsOneWidget);
-        expect(find.text('包含本地图片：8 张'), findsOneWidget);
+        expect(find.text('用这份备份替换现在的全部内容？'), findsOneWidget);
+        expect(find.text('8 张'), findsOneWidget);
         expect(find.textContaining('缺少 1 张图片'), findsOneWidget);
         expect(find.textContaining('记录应有 9 张，包内实际只有 8 张'), findsOneWidget);
 
         await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
 
-        expect(find.text('确认恢复数据'), findsNothing);
+        expect(find.text('用这份备份替换现在的全部内容？'), findsNothing);
         expect(find.text('首页'), findsNothing);
 
         final worlds = await tester.runAsync(
@@ -234,17 +236,17 @@ void main() {
 
         await tapRestoreTile(tester);
 
-        expect(find.text('确认恢复数据'), findsOneWidget);
+        expect(find.text('用这份备份替换现在的全部内容？'), findsOneWidget);
         expect(find.textContaining('缺少 1 张图片'), findsOneWidget);
 
-        await tester.tap(find.text('确认覆盖并恢复'));
-        await waitForFinder(tester, find.text('恢复完成（缺少 1 张图片）'));
+        await tester.tap(find.text('替换并恢复'));
+        await waitForFinder(tester, find.text('恢复好了（缺少 1 张图片）'));
 
-        expect(find.text('恢复完成（缺少 1 张图片）'), findsOneWidget);
+        expect(find.text('恢复好了（缺少 1 张图片）'), findsOneWidget);
         expect(find.textContaining('缺少 1 张图片'), findsAtLeastNWidgets(1));
-        expect(find.textContaining('8 张本地立绘'), findsOneWidget);
+        expect(find.textContaining('8 张图片'), findsOneWidget);
 
-        await tester.tap(find.text('确定'));
+        await tester.tap(find.text('完成'));
         await tester.pumpAndSettle();
 
         expect(find.text('首页'), findsOneWidget);
@@ -276,18 +278,18 @@ void main() {
 
         await tapRestoreTile(tester);
 
-        expect(find.text('确认恢复数据'), findsOneWidget);
-        expect(find.text('包含本地图片：9 张'), findsOneWidget);
+        expect(find.text('用这份备份替换现在的全部内容？'), findsOneWidget);
+        expect(find.text('9 张'), findsOneWidget);
         expect(find.textContaining('缺少'), findsNothing);
 
-        await tester.tap(find.text('确认覆盖并恢复'));
-        await waitForFinder(tester, find.text('恢复成功'));
+        await tester.tap(find.text('替换并恢复'));
+        await waitForFinder(tester, find.text('恢复好了'));
 
-        expect(find.text('恢复成功'), findsOneWidget);
-        expect(find.textContaining('9 张本地立绘'), findsOneWidget);
+        expect(find.text('恢复好了'), findsOneWidget);
+        expect(find.textContaining('9 张图片'), findsOneWidget);
         expect(find.textContaining('缺少'), findsNothing);
 
-        await tester.tap(find.text('确定'));
+        await tester.tap(find.text('完成'));
         await tester.pumpAndSettle();
 
         expect(find.text('首页'), findsOneWidget);

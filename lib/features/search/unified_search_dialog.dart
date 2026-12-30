@@ -12,6 +12,7 @@ import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/world_provider.dart';
 import '../character/character_dialog.dart';
+import '../settings/backup_restore_dialog.dart';
 import '../shell/app_shell_chrome.dart';
 import '../shell/shortcuts_help_dialog.dart';
 import '../world/booklet_export_dialog.dart';
@@ -541,7 +542,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         kind: _SearchFilterKind.action,
         title: '备份与恢复',
         subtitle: '',
-        onExecute: (ctx, _) => ctx.push('/settings'),
+        onExecute: (ctx, _) => BackupRestoreDialog.show(ctx),
       ),
       _SearchHitEntry(
         kind: _SearchFilterKind.action,
