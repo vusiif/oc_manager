@@ -8,7 +8,7 @@ import '../../providers/database_provider.dart';
 import '../../providers/tag_provider.dart';
 import '../search/unified_search_dialog.dart';
 import '../shell/app_shell_chrome.dart';
-import 'tag_selector.dart';
+import '../../core/util/tag_color.dart';
 
 const _tagColorPalette = <String>[
   '#3B66F5',

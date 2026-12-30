@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import 'core/design/ui/ui.dart';
 import 'core/theme/app_theme.dart';
 import 'features/main_shell.dart';
-import 'features/search/search_page.dart';
 import 'features/search/unified_search_dialog.dart';
 import 'features/tag/tag_management_page.dart';
 import 'features/trash/drafts_page.dart';
@@ -141,7 +140,14 @@ final _router = GoRouter(
         ),
       ),
     ),
-    GoRoute(path: '/search', builder: (context, state) => const SearchPage()),
+    // Address of the old search page.
+    GoRoute(
+      path: '/search',
+      redirect: (context, state) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _openSearch());
+        return '/';
+      },
+    ),
     GoRoute(
       path: '/tags',
       builder: (context, state) => const TagManagementPage(),
@@ -158,6 +164,26 @@ final _router = GoRouter(
     ),
   ],
 );
+
+/// Opens the search in the shell in front, or over any other page.
+void _openSearch() {
+  final context = rootNavigatorKey.currentContext;
+  if (context == null) return;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final shell = container.read(shellHostsProvider).frontmost;
+  if (shell != null) {
+    shell.openSearch();
+    return;
+  }
+  final worldId = container.read(activeWorldIdProvider);
+  showUnifiedSearchDialog(
+    context,
+    activeWorldId: worldId,
+    isWorldLocked:
+        worldId != null &&
+        (container.read(worldByIdProvider(worldId)).value?.isLocked ?? false),
+  );
+}
 
 class App extends ConsumerStatefulWidget {
   /// Whether to look for a new version on startup. Off by default so that tests
@@ -219,23 +245,7 @@ class _AppState extends ConsumerState<App> {
 
         void openUnifiedSearch({required bool respectTextFocus}) {
           if (respectTextFocus && isEditingText()) return;
-          final ctx = rootNavigatorKey.currentContext;
-          if (ctx == null) return;
-          final shell = ref.read(shellHostsProvider).frontmost;
-          if (shell != null) {
-            shell.openSearch();
-            return;
-          }
-          final activeWorldId = ref.read(activeWorldIdProvider);
-          final isLocked = activeWorldId != null
-              ? (ref.read(worldByIdProvider(activeWorldId)).value?.isLocked ??
-                    false)
-              : false;
-          showUnifiedSearchDialog(
-            ctx,
-            activeWorldId: activeWorldId,
-            isWorldLocked: isLocked,
-          );
+          _openSearch();
         }
 
         void openHelp() {

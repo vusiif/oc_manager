@@ -231,20 +231,6 @@ String formatRelativeEditTime(DateTime updatedAt, {DateTime? now}) {
   return '${updatedAt.year}-${updatedAt.month.toString().padLeft(2, '0')}-${updatedAt.day.toString().padLeft(2, '0')}';
 }
 
-/// Parses hex tag color (e.g. `#3B66F5`) safely with fallback.
-Color parseTagColor(String hex, {Color fallback = const Color(0xFF6B7280)}) {
-  final clean = hex.trim().replaceFirst('#', '');
-  if (clean.length == 6) {
-    final parsed = int.tryParse('FF$clean', radix: 16);
-    if (parsed != null) return Color(parsed);
-  }
-  if (clean.length == 8) {
-    final parsed = int.tryParse(clean, radix: 16);
-    if (parsed != null) return Color(parsed);
-  }
-  return fallback;
-}
-
 /// Applies group filter, [WorldPeopleFilter], and [WorldPeopleSort]
 /// (pinned characters always sort first, matching prototype `filtered()`).
 List<Character> filterAndSortCharacters({

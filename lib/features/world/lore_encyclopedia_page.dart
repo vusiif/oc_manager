@@ -521,8 +521,6 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
           AppShellHeader(
             title: world != null ? '${world.name} · 百科' : '百科',
             onBack: () => Navigator.of(context).maybePop(),
-            showSearch: false,
-            onSearch: () {},
             leadingActions: [
               if (!isWide && !isLocked)
                 UiButton.primary(label: '新建词条', onPressed: _createLoreEntry),

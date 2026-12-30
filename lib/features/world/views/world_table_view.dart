@@ -8,6 +8,7 @@ import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
 import '../../../providers/group_provider.dart';
 import '../../../providers/world_provider.dart';
+import '../../../core/util/tag_color.dart';
 import '../world_people_state.dart';
 
 enum TableSortColumn { name, gender, status, updatedAt }

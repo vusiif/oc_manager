@@ -255,8 +255,6 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
           AppShellHeader(
             title: world != null ? '${world.name} · 时间线' : '时间线',
             onBack: () => Navigator.of(context).maybePop(),
-            showSearch: false,
-            onSearch: () {},
             leadingActions: [
               if (!isWide && !isLocked)
                 UiButton.primary(

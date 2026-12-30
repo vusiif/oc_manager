@@ -551,11 +551,7 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppShellHeader(
-            title: world?.name ?? '人物',
-            showSearch: false,
-            onSearch: () {},
-          ),
+          AppShellHeader(title: world?.name ?? '人物'),
           if (isLocked && world != null)
             AppShellLockBanner(onUnlock: () => _toggleWorldLock(world)),
           Expanded(child: content),

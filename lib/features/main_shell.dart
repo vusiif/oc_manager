@@ -956,8 +956,9 @@ class _MainShellState extends ConsumerState<MainShell> implements ShellHost {
                         title: title,
                         onBack: showBack ? _handleBackNavigation : null,
                         leadingActions: headerActions,
-                        showSearch: showHeaderSearch,
-                        onSearch: () => _openSearch(isLocked),
+                        onSearch: showHeaderSearch
+                            ? () => _openSearch(isLocked)
+                            : null,
                         moreButtonKey: headerOnMore != null
                             ? _moreButtonKey
                             : null,

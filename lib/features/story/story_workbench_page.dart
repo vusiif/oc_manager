@@ -757,8 +757,6 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                 }
                 if (context.mounted) Navigator.of(context).maybePop();
               },
-              showSearch: false,
-              onSearch: () {},
               moreButtonKey: (!isWide && _narrowInScene && !_isEditing)
                   ? _standaloneMoreKey
                   : null,

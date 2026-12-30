@@ -681,12 +681,13 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
                 Navigator.of(context).maybePop();
               }
             },
-            showSearch: !_isEditing,
-            onSearch: () => showUnifiedSearchDialog(
-              context,
-              activeWorldId: widget.worldId,
-              isWorldLocked: isLocked,
-            ),
+            onSearch: _isEditing
+                ? null
+                : () => showUnifiedSearchDialog(
+                    context,
+                    activeWorldId: widget.worldId,
+                    isWorldLocked: isLocked,
+                  ),
             moreButtonKey: _isEditing ? null : _moreKey,
             onMore: _isEditing
                 ? null

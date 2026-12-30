@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/design_tokens.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/recent_items_service.dart';
 import '../../core/storage/image_storage_service.dart';
@@ -234,54 +233,6 @@ class _RecentThumb extends ConsumerWidget {
       width: 60,
       height: 60,
       borderRadius: AppUiRadius.input,
-    );
-  }
-}
-
-/// Legacy quick-switch dropdown retained until Step 5 dead-code cleanup.
-class RecentQuickSwitchButton extends ConsumerWidget {
-  final ValueChanged<RecentItem> onOpenItem;
-
-  const RecentQuickSwitchButton({super.key, required this.onOpenItem});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(visibleRecentItemsProvider);
-    if (items.isEmpty) return const SizedBox.shrink();
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = AppColors.accent(isDark);
-
-    return PopupMenuButton<RecentItem>(
-      tooltip: '最近访问与快速切换',
-      icon: const Icon(Icons.history_rounded, size: 19),
-      onSelected: onOpenItem,
-      itemBuilder: (context) => items.take(10).map((item) {
-        final isWorld = item.type == RecentItemType.world;
-        return PopupMenuItem<RecentItem>(
-          value: item,
-          child: Row(
-            children: [
-              Icon(
-                isWorld ? Icons.public_rounded : Icons.person_outline_rounded,
-                size: 17,
-                color: isWorld ? accent : AppColors.info,
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (item.isPinned) ...[
-                const SizedBox(width: 6),
-                Icon(Icons.push_pin_rounded, size: 13, color: accent),
-              ],
-            ],
-          ),
-        );
-      }).toList(),
     );
   }
 }

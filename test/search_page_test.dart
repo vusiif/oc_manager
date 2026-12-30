@@ -5,7 +5,7 @@ import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:oc_manager/core/services/global_search_service.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/search/search_page.dart';
+import 'package:oc_manager/features/search/unified_search_dialog.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 
 void main() {
@@ -174,47 +174,52 @@ void main() {
       },
     );
 
-    testWidgets('SearchPage renders input, filter chips and updates results', (
-      tester,
-    ) async {
+    Future<void> pumpSearch(WidgetTester tester, {int? worldId}) async {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [databaseProvider.overrideWithValue(db)],
-          child: const MaterialApp(home: SearchPage()),
+          child: MaterialApp(home: UnifiedSearchDialog(activeWorldId: worldId)),
         ),
       );
-
       await tester.pumpAndSettle();
+    }
 
-      // Verify search input exists
-      expect(find.byType(TextField), findsOneWidget);
-
-      // Verify filter chips exist
-      expect(find.text('世界观：'), findsOneWidget);
-      expect(find.text('状态：'), findsOneWidget);
-
-      // Enter search text
-      await tester.enterText(find.byType(TextField), '梅林');
-
-      // Wait for debounce timer (250ms)
-      await tester.pump(const Duration(milliseconds: 300));
+    Future<void> type(WidgetTester tester, String text) async {
+      await tester.enterText(find.byType(EditableText), text);
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
+    }
 
-      // Verify search result appears
-      final resultTile = find.byType(ListTile);
-      expect(resultTile, findsOneWidget);
-      expect(
-        find.descendant(of: resultTile, matching: find.text('魔法异界')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: resultTile, matching: find.text('角色姓名')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: resultTile, matching: find.text('定稿')),
-        findsOneWidget,
-      );
+    testWidgets('search has an input and filters, and updates its results', (
+      tester,
+    ) async {
+      await pumpSearch(tester);
+      expect(find.byType(EditableText), findsOneWidget);
+      for (final label in ['全部', '人物', '百科', '时间线', '故事', '操作']) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      await type(tester, '梅林');
+      expect(find.bySemanticsLabel(RegExp('^梅林，人物')), findsOneWidget);
+      // Which world it is in.
+      expect(find.text('魔法异界'), findsOneWidget);
+      // No world is open, so there is none to stay in.
+      expect(find.text('只搜这个世界观'), findsNothing);
+    });
+
+    testWidgets('search can be limited to the open world', (tester) async {
+      await pumpSearch(tester, worldId: 1);
+      expect(find.text('只搜这个世界观'), findsNothing);
+
+      await type(tester, '梅林');
+      expect(find.bySemanticsLabel(RegExp('^梅林，人物')), findsOneWidget);
+      await tester.tap(find.text('只搜这个世界观'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('^梅林，人物')), findsNothing);
+
+      await type(tester, '银手');
+      expect(find.bySemanticsLabel(RegExp('^强尼·银手，人物')), findsOneWidget);
+      expect(find.text('赛博纪元'), findsNothing);
     });
 
     test(

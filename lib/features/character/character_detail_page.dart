@@ -28,6 +28,7 @@ import '../shell/shell_navigation.dart';
 import '../world/chronicle_event_edit_dialog.dart';
 import '../world/insert_link_dialog.dart';
 import '../world/revision_history_dialog.dart';
+import '../../core/util/tag_color.dart';
 import '../world/world_people_state.dart';
 import 'character_dialogs.dart';
 import 'character_poster_dialog.dart';
@@ -956,12 +957,13 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 Navigator.of(context).maybePop();
               }
             },
-            showSearch: !_isEditing,
-            onSearch: () => showUnifiedSearchDialog(
-              context,
-              activeWorldId: widget.worldId,
-              isWorldLocked: isLocked,
-            ),
+            onSearch: _isEditing
+                ? null
+                : () => showUnifiedSearchDialog(
+                    context,
+                    activeWorldId: widget.worldId,
+                    isWorldLocked: isLocked,
+                  ),
             moreButtonKey: _isEditing ? null : _moreKey,
             onMore: _isEditing
                 ? null

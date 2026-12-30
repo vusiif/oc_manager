@@ -18,12 +18,16 @@ class UiFocusRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!show) return child;
+    // Same widgets with and without the ring: wrapping [child] only when the
+    // ring shows would rebuild it from scratch the moment it gets focus, and a
+    // text field would lose its keyboard connection.
     return CustomPaint(
-      foregroundPainter: _UiFocusRingPainter(
-        color: context.uiColors.pri,
-        borderRadius: borderRadius,
-      ),
+      foregroundPainter: show
+          ? _UiFocusRingPainter(
+              color: context.uiColors.pri,
+              borderRadius: borderRadius,
+            )
+          : null,
       child: child,
     );
   }

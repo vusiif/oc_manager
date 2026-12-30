@@ -169,7 +169,7 @@ void main() {
     });
   });
 
-  group('WorkspaceRecentSection & RecentQuickSwitchButton Widget Tests', () {
+  group('WorkspaceRecentSection Widget Tests', () {
     testWidgets('renders pinned and recent sections and handles tap & pin', (
       tester,
     ) async {
@@ -205,11 +205,6 @@ void main() {
           ],
           child: MaterialApp(
             home: Scaffold(
-              appBar: AppBar(
-                actions: [
-                  RecentQuickSwitchButton(onOpenItem: (item) => opened = item),
-                ],
-              ),
               body: SingleChildScrollView(
                 child: WorkspaceRecentSection(
                   onOpenItem: (item) => opened = item,
@@ -230,9 +225,10 @@ void main() {
       await tester.tap(find.text('林零'));
       expect(opened?.id, 2);
 
-      await tester.tap(find.byTooltip('最近访问与快速切换'));
-      await tester.pumpAndSettle();
-      expect(find.text('赛博新京'), findsWidgets);
+      // A recent world opens from here too.
+      await tester.tap(find.text('赛博新京').first);
+      expect(opened?.type, RecentItemType.world);
+      expect(opened?.id, 1);
     });
   });
 }

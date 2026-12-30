@@ -114,6 +114,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
   _SearchFilterKind _selectedKind = _SearchFilterKind.all;
   List<_SearchHitEntry> _hits = const [];
   int _selectedIndex = 0;
+  bool _onlyThisWorld = false;
   bool _loading = false;
   Timer? _debounce;
   int _version = 0;
@@ -311,7 +312,15 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
     final lowerQ = query.toLowerCase();
 
     if (kind != _SearchFilterKind.action) {
-      final rawHits = await GlobalSearchService(db).searchAll(query);
+      final rawHits = await GlobalSearchService(
+        db,
+      ).searchAll(query, worldId: _onlyThisWorld ? widget.activeWorldId : null);
+      // Says where a result is when it is not in the world being looked at.
+      final worldNames = {
+        if (rawHits.any((hit) => hit.worldId != worldId))
+          for (final world in await db.worldDao.getAllWorlds())
+            if (world.id != worldId) world.id: world.name,
+      };
       for (final hit in rawHits) {
         final mappedKind = switch (hit.kind) {
           GlobalSearchEntityKind.character => _SearchFilterKind.character,
@@ -322,7 +331,10 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         if (kind != _SearchFilterKind.all && kind != mappedKind) continue;
 
         final cleanTitle = _cleanHitTitle(hit);
-        final subtitle = _formatSnippet(hit, query, cleanTitle);
+        final subtitle = [
+          ?worldNames[hit.worldId],
+          _formatSnippet(hit, query, cleanTitle),
+        ].where((part) => part.isNotEmpty).join(' · ');
 
         out.add(
           _SearchHitEntry(
@@ -370,9 +382,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         : (raw.length > 32 ? '${raw.substring(0, 32)}…' : raw);
     final label = switch (hit.kind) {
       GlobalSearchEntityKind.character =>
-        hit.matchedField == '描述/背景' || hit.matchedField == '人物小传'
-            ? '小传'
-            : hit.matchedField,
+        hit.matchedField.endsWith('小传') ? '小传' : hit.matchedField,
       GlobalSearchEntityKind.lore => '正文',
       GlobalSearchEntityKind.timeline => '内容',
       GlobalSearchEntityKind.storyScene => '正文',
@@ -759,6 +769,17 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
                   ],
                 ),
               ),
+              if (widget.activeWorldId != null &&
+                  _queryController.text.trim().isNotEmpty)
+                UiCheckbox(
+                  label: '只搜这个世界观',
+                  value: _onlyThisWorld,
+                  onChanged: (value) {
+                    setState(() => _onlyThisWorld = value);
+                    _runSearch(immediate: true);
+                    _inputFocus.requestFocus();
+                  },
+                ),
               const SizedBox(height: AppUiSpace.s8),
             ],
           ),

@@ -9,6 +9,7 @@ import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/character/character_detail_page.dart';
 import 'package:oc_manager/features/main_shell.dart';
 import 'package:oc_manager/features/relation_editor/presentation/relation_editor_page.dart';
+import 'package:oc_manager/features/search/unified_search_dialog.dart';
 import 'package:oc_manager/features/shell/app_shell_chrome.dart';
 import 'package:oc_manager/features/shell/shell_navigation.dart';
 import 'package:oc_manager/features/world/lore_entry_page.dart';
@@ -76,6 +77,27 @@ void main() {
 
   void push(String location) =>
       GoRouter.of(rootNavigatorKey.currentContext!).push(location);
+
+  testWidgets('the old search address opens the search over the home page', (
+    tester,
+  ) async {
+    final (db, _) = await createPrototypeSampleDatabase();
+    await pumpApp(tester, db);
+    push('/settings');
+    await tester.pumpAndSettle();
+
+    for (var i = 0; i < 2; i++) {
+      GoRouter.of(rootNavigatorKey.currentContext!).go('/search');
+      await tester.pumpAndSettle();
+      expect(find.byType(UnifiedSearchDialog), findsOneWidget);
+      expect(find.byType(MainShell), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(UnifiedSearchDialog), findsNothing);
+      expect(find.text('所有世界观'), findsNothing);
+    }
+    await finish(tester, db);
+  });
 
   testWidgets('Ctrl+K opens a character in the current shell, links work', (
     tester,

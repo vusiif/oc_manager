@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -270,18 +272,6 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog> {
     }
   }
 
-  String _formatRevisionTime(DateTime dt) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final d = DateTime(dt.year, dt.month, dt.day);
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mm = dt.minute.toString().padLeft(2, '0');
-    final diffDays = today.difference(d).inDays;
-    if (diffDays == 0) return '今天 $hh:$mm';
-    if (diffDays == 1) return '昨天 $hh:$mm';
-    return '${dt.month} 月 ${dt.day} 日';
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.uiColors;
@@ -327,8 +317,8 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog> {
         children: [
           for (final rev in revisions)
             _RevisionListTile(
-              title: rev.title,
-              subtitle: _formatRevisionTime(rev.createdAt),
+              title: revisionDisplayTitle(rev),
+              subtitle: formatRevisionTime(rev.createdAt),
               isMilestone: RevisionDao.isMilestoneContent(rev.content),
               selected: selected?.id == rev.id,
               onTap: () => setState(() => _selectedRevisionId = rev.id),
@@ -461,6 +451,18 @@ class _RevisionListTile extends StatelessWidget {
   }
 }
 
+/// What the user wrote into "备注" when saving [revision].
+String? _userNoteOf(EntityRevision revision) {
+  try {
+    final data = jsonDecode(revision.content);
+    if (data is! Map || data['source'] != 'manual') return null;
+    final note = data['note'];
+    return note is String && note.trim().isNotEmpty ? note.trim() : null;
+  } on FormatException {
+    return null; // Old records are plain text.
+  }
+}
+
 class _RevisionDiffPane extends ConsumerWidget {
   final int worldId;
   final String entityType;
@@ -492,11 +494,18 @@ class _RevisionDiffPane extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.uiColors;
     final isMilestone = RevisionDao.isMilestoneContent(revision.content);
+    final note = _userNoteOf(revision);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (note != null) ...[
+          Text('备注', style: AppUiType.sectionTitle(c)),
+          const SizedBox(height: AppUiSpace.s8),
+          Text(note, style: AppUiType.body(c)),
+          const SizedBox(height: AppUiSpace.s16),
+        ],
         Text('和现在相比', style: AppUiType.sectionTitle(c)),
         const SizedBox(height: AppUiSpace.s14),
         _buildDiffContent(context, ref),
