@@ -5,12 +5,14 @@ import 'package:go_router/go_router.dart';
 import '../../core/design/components/empty_state.dart';
 import '../../core/design/components/oc_card.dart';
 import '../../core/design/design_tokens.dart';
+import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/group_provider.dart';
 import '../../providers/world_provider.dart';
 import '../character/character_dialog.dart';
+import '../sidebar/group_dialog.dart';
 import 'booklet_export_dialog.dart';
 import 'consistency_checker_dialog.dart';
 import 'oc_package_dialogs.dart';
@@ -24,12 +26,16 @@ class WorldDetailPage extends ConsumerStatefulWidget {
   final int worldId;
   final int? selectedGroupId;
   final void Function(int characterId)? onCharacterSelected;
+  final ValueChanged<int?>? onGroupSelected;
+  final bool embedded;
 
   const WorldDetailPage({
     super.key,
     required this.worldId,
     this.selectedGroupId,
     this.onCharacterSelected,
+    this.onGroupSelected,
+    this.embedded = false,
   });
 
   @override
@@ -56,6 +62,119 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
     final isCompactTitle = MediaQuery.sizeOf(context).width < 540;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = AppColors.accent(isDark);
+
+    final isLocked = worldAsync.value?.isLocked == true;
+
+    if (widget.embedded) {
+      final c = context.uiColors;
+      final pad = context.uiPagePad;
+      final wideShell = context.isUiWide;
+      return ColoredBox(
+        color: c.bg,
+        child: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                pad,
+                AppUiSpace.s8,
+                pad,
+                AppUiSpace.s8,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          UiFilterChip(
+                            label: '全部',
+                            selected: widget.selectedGroupId == null,
+                            onPressed: () => widget.onGroupSelected?.call(null),
+                          ),
+                          for (final g in allGroups) ...[
+                            const SizedBox(width: AppUiSpace.s8),
+                            UiFilterChip(
+                              label: g.name,
+                              selected: widget.selectedGroupId == g.id,
+                              onPressed: () =>
+                                  widget.onGroupSelected?.call(g.id),
+                            ),
+                          ],
+                          if (!isLocked) ...[
+                            const SizedBox(width: AppUiSpace.s8),
+                            UiButton.link(
+                              label: '管理分组',
+                              onPressed: () =>
+                                  _showLegacyGroupsManager(context, allGroups),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (widget.selectedGroupId == null) ...[
+                    const SizedBox(width: AppUiSpace.s8),
+                    SegmentedButton<WorldViewMode>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: WorldViewMode.cards,
+                          icon: Icon(Icons.grid_view_rounded, size: 16),
+                          tooltip: '经典卡片视图',
+                        ),
+                        ButtonSegment(
+                          value: WorldViewMode.kanban,
+                          icon: Icon(Icons.view_kanban_rounded, size: 16),
+                          tooltip: '泳道看板视图',
+                        ),
+                        ButtonSegment(
+                          value: WorldViewMode.table,
+                          icon: Icon(Icons.table_chart_rounded, size: 16),
+                          tooltip: '多维表格视图',
+                        ),
+                      ],
+                      selected: {_viewMode},
+                      onSelectionChanged: (set) =>
+                          setState(() => _viewMode = set.first),
+                      style: SegmentedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        backgroundColor: c.fill,
+                        selectedBackgroundColor: c.card,
+                        selectedForegroundColor: c.link,
+                        foregroundColor: c.mute,
+                        side: BorderSide(color: c.line),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: AppUiRadius.brButton,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (wideShell && !isLocked) ...[
+                    const SizedBox(width: AppUiSpace.s8),
+                    UiButton.primary(
+                      label: '新建人物',
+                      onPressed: () => _showCreateDialog(context),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: widget.selectedGroupId != null
+                  ? _buildGroupCharacters(context, filteredCharactersAsync)
+                  : _buildAllCharactersWithViewMode(
+                      context,
+                      charactersAsync,
+                      allCharacters,
+                      allGroups,
+                    ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -624,6 +743,77 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
     showDialog(
       context: context,
       builder: (context) => CharacterDialog(worldId: widget.worldId),
+    );
+  }
+
+  Future<void> _showLegacyGroupsManager(
+    BuildContext context,
+    List<Group> groups,
+  ) async {
+    await showUiDialog<void>(
+      context: context,
+      builder: (dialogCtx) => Consumer(
+        builder: (ctx, innerRef, _) {
+          final liveGroups =
+              innerRef.watch(groupsByWorldProvider(widget.worldId)).value ??
+              groups;
+          final c = ctx.uiColors;
+          return UiDialog(
+            title: '管理分组',
+            body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (liveGroups.isEmpty)
+                  Text('还没有分组。', style: AppUiType.body(c, color: c.mute))
+                else
+                  for (final g in liveGroups)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppUiSpace.s8,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: c.line)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(g.name, style: AppUiType.body(c)),
+                          ),
+                          UiButton.quiet(
+                            label: '编辑',
+                            onPressed: () => showDialog<void>(
+                              context: ctx,
+                              builder: (_) => GroupDialog(
+                                worldId: widget.worldId,
+                                group: g,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                const SizedBox(height: AppUiSpace.s14),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: UiButton.quiet(
+                    label: '新建分组',
+                    onPressed: () => showDialog<void>(
+                      context: ctx,
+                      builder: (_) => GroupDialog(worldId: widget.worldId),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              UiButton.primary(
+                label: '完成',
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

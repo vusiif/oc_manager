@@ -13,6 +13,7 @@ import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/character/widgets/character_field_rows.dart';
 import 'package:oc_manager/features/main_shell.dart';
 import 'package:oc_manager/features/settings/settings_page.dart';
+import 'package:oc_manager/features/shell/app_shell_chrome.dart';
 import 'package:oc_manager/features/shell/workspace_hub_view.dart';
 import 'package:oc_manager/features/story/story_workbench_page.dart';
 import 'package:oc_manager/features/world/chronicle_page.dart';
@@ -85,7 +86,7 @@ void main() {
 
   group('C5 Interactive UI Bug Fixes', () {
     testWidgets(
-      'Mobile Drawer selecting a character closes drawer cleanly without popping route',
+      'Narrow MainShell navigating into world & character hides bottom nav without popping parent route',
       (tester) async {
         tester.view.physicalSize = const Size(640, 844);
         tester.view.devicePixelRatio = 1.0;
@@ -138,36 +139,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(MainShell), findsOneWidget);
 
-        // Open mobile drawer
-        await tester.tap(find.byTooltip('打开导航侧栏'));
+        // Tap world card to enter the world; bottom nav appears on narrow screen
+        await tester.tap(find.text('移动测试世界'));
         await tester.pumpAndSettle();
-        expect(find.byType(Drawer), findsOneWidget);
+        expect(find.text('人物'), findsOneWidget);
+        expect(find.text('关系'), findsOneWidget);
 
-        // Expand the world node inside Drawer to reveal its character
-        final expandIcon = find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byIcon(Icons.keyboard_arrow_right_rounded),
-        );
-        expect(expandIcon, findsOneWidget);
-        await tester.tap(expandIcon);
+        // Tap the character card to open character detail; bottom nav hides
+        await tester.tap(find.text('艾琳'));
         await tester.pumpAndSettle();
 
-        // Tap the character inside Drawer
-        final drawerChar = find.descendant(
-          of: find.byType(Drawer),
-          matching: find.text('艾琳'),
-        );
-        expect(drawerChar, findsOneWidget);
-        await tester.tap(drawerChar);
-        await tester.pumpAndSettle();
-
-        // Drawer must be closed, MainShell must STILL be mounted (not popped!),
-        // and the selected character detail page must be displayed.
         expect(parentRoutePopped, isFalse);
         expect(find.byType(MainShell), findsOneWidget);
-        expect(find.byType(Drawer), findsNothing);
         expect(find.text('艾琳'), findsWidgets);
+        expect(find.byType(AppShellBottomNav), findsNothing);
         expect(charId, greaterThan(0));
+
+        // Header back returns to world without popping parent route
+        await tester.tap(find.byTooltip('返回'));
+        await tester.pumpAndSettle();
+        expect(parentRoutePopped, isFalse);
+        expect(find.byType(AppShellBottomNav), findsOneWidget);
 
         // Unmount widget tree and flush Drift's zero-duration StreamQueryStore cleanup timer
         await tester.pumpWidget(const SizedBox.shrink());

@@ -544,6 +544,20 @@ Future<PrototypeSampleIds> seedPrototypeSampleData(AppDatabase db) async {
           createdAt: drift.Value(t0),
         ),
       );
+  await db
+      .into(db.timelineEvents)
+      .insert(
+        TimelineEventsCompanion.insert(
+          worldId: 6,
+          year: '星历 421',
+          sortOrder: const drift.Value(421),
+          title: '信标苏醒',
+          description: const drift.Value('沉寂三十年的远航信标再次发出信号。'),
+          category: const drift.Value('era'),
+          importance: const drift.Value(3),
+          createdAt: drift.Value(t0),
+        ),
+      );
 
   // 8. Stories (works / chapters / scenes)
   final workId = await db

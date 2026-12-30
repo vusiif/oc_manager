@@ -38,7 +38,7 @@ void main() {
         expect(tags.length, equals(9));
         expect(rels.length, equals(11));
         expect(lores.length, equals(8));
-        expect(events.length, equals(3));
+        expect(events.length, equals(4));
         expect(works.length, equals(1));
         expect(fk, isEmpty);
       },

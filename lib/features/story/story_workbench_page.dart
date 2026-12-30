@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/design/components/confirmation_dialog.dart';
 import '../../core/design/components/empty_state.dart';
+import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/story_provider.dart';
@@ -14,8 +15,13 @@ import 'story_export_dialog.dart';
 
 class StoryWorkbenchPage extends ConsumerStatefulWidget {
   final int worldId;
+  final bool embedded;
 
-  const StoryWorkbenchPage({super.key, required this.worldId});
+  const StoryWorkbenchPage({
+    super.key,
+    required this.worldId,
+    this.embedded = false,
+  });
 
   @override
   ConsumerState<StoryWorkbenchPage> createState() => _StoryWorkbenchPageState();
@@ -36,36 +42,41 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          world != null ? '${world.name} · 故事线与场景分镜' : '故事创作工作台',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add_to_photos_rounded),
-            tooltip: '新建作品',
-            onPressed: () async {
-              final newId = await StoryWorkDialog.show(
-                context,
-                worldId: widget.worldId,
-              );
-              if (newId != null && mounted) {
-                setState(() {
-                  _selectedWorkId = newId;
-                  _selectedChapterId = null;
-                });
-              }
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: Text(
+                world != null ? '${world.name} · 故事线与场景分镜' : '故事创作工作台',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
+              ),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.add_to_photos_rounded),
+                  tooltip: '新建作品',
+                  onPressed: () async {
+                    final newId = await StoryWorkDialog.show(
+                      context,
+                      worldId: widget.worldId,
+                    );
+                    if (newId != null && mounted) {
+                      setState(() {
+                        _selectedWorkId = newId;
+                        _selectedChapterId = null;
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
       body: Column(
         children: [
-          if (isLocked)
+          if (isLocked && !widget.embedded)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -90,6 +101,33 @@ class _StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                     ),
                   ),
                 ],
+              ),
+            ),
+          if (widget.embedded && !isLocked)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                context.uiPagePad,
+                AppUiSpace.s8,
+                context.uiPagePad,
+                AppUiSpace.s4,
+              ),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: UiButton.quiet(
+                  label: '新建作品',
+                  onPressed: () async {
+                    final newId = await StoryWorkDialog.show(
+                      context,
+                      worldId: widget.worldId,
+                    );
+                    if (newId != null && mounted) {
+                      setState(() {
+                        _selectedWorkId = newId;
+                        _selectedChapterId = null;
+                      });
+                    }
+                  },
+                ),
               ),
             ),
           Expanded(

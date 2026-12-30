@@ -85,10 +85,9 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('OC Manager'), findsOneWidget);
-          expect(find.text('工作区'), findsOneWidget);
           expect(find.text('欢迎回到 OC Manager 2.0'), findsOneWidget);
-          expect(find.text('命令'), findsOneWidget);
-          expect(find.text('Ctrl+K'), findsOneWidget);
+          expect(find.byTooltip('搜索'), findsOneWidget);
+          expect(find.byTooltip('更多'), findsOneWidget);
           expect(find.text('1 个世界观'), findsOneWidget);
           expect(tester.takeException(), isNull);
 

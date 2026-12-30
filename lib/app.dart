@@ -3,10 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/design/ui/ui.dart';
 import 'core/theme/app_theme.dart';
-import 'features/command_palette/command_palette_dialog.dart';
 import 'features/main_shell.dart';
 import 'features/search/search_page.dart';
+import 'features/search/unified_search_dialog.dart';
 import 'features/tag/tag_management_page.dart';
 import 'features/trash/drafts_page.dart';
 import 'features/trash/trash_page.dart';
@@ -222,9 +223,20 @@ class _AppState extends ConsumerState<App> {
               ctx.findAncestorWidgetOfExactType<EditableText>() != null;
         }
 
-        void openCmdPalette() {
+        void openUnifiedSearch({required bool respectTextFocus}) {
+          if (respectTextFocus && isEditingText()) return;
           final ctx = rootNavigatorKey.currentContext;
-          if (ctx != null) showCommandPalette(ctx);
+          if (ctx == null) return;
+          final activeWorldId = ref.read(activeWorldIdProvider);
+          final isLocked = activeWorldId != null
+              ? (ref.read(worldByIdProvider(activeWorldId)).value?.isLocked ??
+                    false)
+              : false;
+          showUnifiedSearchDialog(
+            ctx,
+            activeWorldId: activeWorldId,
+            isWorldLocked: isLocked,
+          );
         }
 
         void openHelp() {
@@ -237,16 +249,20 @@ class _AppState extends ConsumerState<App> {
           });
         }
 
-        void openSearch() {
-          if (isEditingText()) return;
-          _router.push('/search');
-        }
-
         void openNewEntity() {
           if (isEditingText()) return;
           final ctx = rootNavigatorKey.currentContext;
           if (ctx == null) return;
           final activeWorldId = ref.read(activeWorldIdProvider);
+          if (activeWorldId != null) {
+            final isLocked =
+                ref.read(worldByIdProvider(activeWorldId)).value?.isLocked ??
+                false;
+            if (isLocked) {
+              showUiToast(ctx, '已锁定，解除锁定后才能新建');
+              return;
+            }
+          }
           showDialog(
             context: ctx,
             builder: (_) => activeWorldId != null
@@ -265,14 +281,14 @@ class _AppState extends ConsumerState<App> {
 
         return CallbackShortcuts(
           bindings: {
-            const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-                openCmdPalette,
-            const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-                openCmdPalette,
-            const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-                openSearch,
-            const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
-                openSearch,
+            const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+                openUnifiedSearch(respectTextFocus: false),
+            const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+                openUnifiedSearch(respectTextFocus: false),
+            const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+                openUnifiedSearch(respectTextFocus: true),
+            const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () =>
+                openUnifiedSearch(respectTextFocus: true),
             const SingleActivator(LogicalKeyboardKey.keyN, control: true):
                 openNewEntity,
             const SingleActivator(LogicalKeyboardKey.keyN, meta: true):

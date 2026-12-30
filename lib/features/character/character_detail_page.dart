@@ -12,6 +12,7 @@ import '../../core/constants/character_status.dart';
 import '../../core/design/components/confirmation_dialog.dart';
 import '../../core/design/components/oc_avatar.dart';
 import '../../core/design/design_tokens.dart';
+import '../../core/design/ui/ui.dart';
 import 'character_gallery_section.dart';
 import 'character_timeline_section.dart';
 import 'character_description_section.dart';
@@ -29,12 +30,14 @@ class CharacterDetailPage extends ConsumerStatefulWidget {
   final int worldId;
   final int characterId;
   final VoidCallback? onDeleted;
+  final bool embedded;
 
   const CharacterDetailPage({
     super.key,
     required this.worldId,
     required this.characterId,
     this.onDeleted,
+    this.embedded = false,
   });
 
   @override
@@ -83,138 +86,152 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     final accent = AppColors.accent(isDark);
 
     return Scaffold(
-      appBar: AppBar(
-        title: characterAsync.when(
-          data: (c) {
-            final status = CharacterCreationStatus.find(c.status);
-            return Row(
-              children: [
-                Flexible(child: Text(c.name, overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: AppSpacing.sm),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.bg(isDark),
-                    borderRadius: AppRadius.radiusXs,
-                    border: Border.all(color: AppColors.border(isDark)),
-                  ),
-                  child: Text(
-                    status.label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary(isDark),
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: characterAsync.when(
+                data: (c) {
+                  final status = CharacterCreationStatus.find(c.status);
+                  return Row(
+                    children: [
+                      Flexible(
+                        child: Text(c.name, overflow: TextOverflow.ellipsis),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.bg(isDark),
+                          borderRadius: AppRadius.radiusXs,
+                          border: Border.all(color: AppColors.border(isDark)),
+                        ),
+                        child: Text(
+                          status.label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary(isDark),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+                loading: () => const Text('加载中'),
+                error: (err, stack) => const Text('错误'),
+              ),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.art_track_rounded, size: 19),
+                  tooltip: '生成人设长图海报',
+                  onPressed: () {
+                    final character = characterAsync.value;
+                    if (character != null) {
+                      showDialog(
+                        context: context,
+                        builder: (_) => CharacterPosterDialog(
+                          character: character,
+                          worldId: widget.worldId,
+                        ),
+                      );
+                    }
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined, size: 19),
+                  tooltip: '编辑人物',
+                  onPressed: () {
+                    final character = characterAsync.value;
+                    if (character != null) {
+                      showDialog(
+                        context: context,
+                        builder: (_) => CharacterDialog(
+                          worldId: widget.worldId,
+                          character: character,
+                        ),
+                      ).then((_) {
+                        if (!mounted) return;
+                        ref.invalidate(
+                          characterByIdProvider(widget.characterId),
+                        );
+                        ref.invalidate(
+                          charactersByWorldProvider(widget.worldId),
+                        );
+                      });
+                    }
+                  },
+                ),
+                PopupMenuButton(
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: 'history',
+                      child: Row(
+                        children: [
+                          Icon(Icons.history_rounded, size: 18),
+                          SizedBox(width: 8),
+                          Text('设定版本历史'),
+                        ],
+                      ),
                     ),
-                  ),
+                    const PopupMenuItem(
+                      value: 'export_poster',
+                      child: Row(
+                        children: [
+                          Icon(Icons.art_track_rounded, size: 18),
+                          SizedBox(width: 8),
+                          Text('生成长图海报'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'add_field',
+                      child: Text('添加字段'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Text(
+                        '删除人物',
+                        style: TextStyle(color: AppColors.danger),
+                      ),
+                    ),
+                  ],
+                  onSelected: (value) {
+                    if (value == 'history') {
+                      final character = characterAsync.value;
+                      if (character != null) {
+                        RevisionHistoryDialog.show(
+                          context,
+                          worldId: widget.worldId,
+                          entityType: 'character',
+                          entityId: character.id,
+                          entityName: character.name,
+                          currentContent: character.description,
+                          character: character,
+                        );
+                      }
+                    } else if (value == 'export_poster') {
+                      final character = characterAsync.value;
+                      if (character != null) {
+                        showDialog(
+                          context: context,
+                          builder: (_) => CharacterPosterDialog(
+                            character: character,
+                            worldId: widget.worldId,
+                          ),
+                        );
+                      }
+                    } else if (value == 'add_field') {
+                      _showAddFieldDialog(context, ref);
+                    } else if (value == 'delete') {
+                      _confirmDelete(context, ref);
+                    }
+                  },
                 ),
               ],
-            );
-          },
-          loading: () => const Text('加载中'),
-          error: (err, stack) => const Text('错误'),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.art_track_rounded, size: 19),
-            tooltip: '生成人设长图海报',
-            onPressed: () {
-              final character = characterAsync.value;
-              if (character != null) {
-                showDialog(
-                  context: context,
-                  builder: (_) => CharacterPosterDialog(
-                    character: character,
-                    worldId: widget.worldId,
-                  ),
-                );
-              }
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.edit_outlined, size: 19),
-            tooltip: '编辑人物',
-            onPressed: () {
-              final character = characterAsync.value;
-              if (character != null) {
-                showDialog(
-                  context: context,
-                  builder: (_) => CharacterDialog(
-                    worldId: widget.worldId,
-                    character: character,
-                  ),
-                ).then((_) {
-                  if (!mounted) return;
-                  ref.invalidate(characterByIdProvider(widget.characterId));
-                  ref.invalidate(charactersByWorldProvider(widget.worldId));
-                });
-              }
-            },
-          ),
-          PopupMenuButton(
-            itemBuilder: (context) => [
-              const PopupMenuItem(
-                value: 'history',
-                child: Row(
-                  children: [
-                    Icon(Icons.history_rounded, size: 18),
-                    SizedBox(width: 8),
-                    Text('设定版本历史'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(
-                value: 'export_poster',
-                child: Row(
-                  children: [
-                    Icon(Icons.art_track_rounded, size: 18),
-                    SizedBox(width: 8),
-                    Text('生成长图海报'),
-                  ],
-                ),
-              ),
-              const PopupMenuItem(value: 'add_field', child: Text('添加字段')),
-              const PopupMenuItem(
-                value: 'delete',
-                child: Text('删除人物', style: TextStyle(color: AppColors.danger)),
-              ),
-            ],
-            onSelected: (value) {
-              if (value == 'history') {
-                final character = characterAsync.value;
-                if (character != null) {
-                  RevisionHistoryDialog.show(
-                    context,
-                    worldId: widget.worldId,
-                    entityType: 'character',
-                    entityId: character.id,
-                    entityName: character.name,
-                    currentContent: character.description,
-                    character: character,
-                  );
-                }
-              } else if (value == 'export_poster') {
-                final character = characterAsync.value;
-                if (character != null) {
-                  showDialog(
-                    context: context,
-                    builder: (_) => CharacterPosterDialog(
-                      character: character,
-                      worldId: widget.worldId,
-                    ),
-                  );
-                }
-              } else if (value == 'add_field') {
-                _showAddFieldDialog(context, ref);
-              } else if (value == 'delete') {
-                _confirmDelete(context, ref);
-              }
-            },
-          ),
-        ],
-      ),
+            ),
       body: characterAsync.when(
         data: (character) {
           final fields = fieldsAsync.value ?? [];
@@ -231,7 +248,68 @@ class _CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (isLocked) ...[
+                    if (widget.embedded) ...[
+                      Wrap(
+                        spacing: AppUiSpace.s8,
+                        runSpacing: AppUiSpace.s8,
+                        children: [
+                          if (!isLocked)
+                            UiButton.quiet(
+                              label: '编辑',
+                              onPressed: () {
+                                showDialog(
+                                  context: context,
+                                  builder: (_) => CharacterDialog(
+                                    worldId: widget.worldId,
+                                    character: character,
+                                  ),
+                                ).then((_) {
+                                  if (!mounted) return;
+                                  ref.invalidate(
+                                    characterByIdProvider(widget.characterId),
+                                  );
+                                  ref.invalidate(
+                                    charactersByWorldProvider(widget.worldId),
+                                  );
+                                });
+                              },
+                            ),
+                          UiButton.quiet(
+                            label: '生成长图',
+                            onPressed: () {
+                              showDialog(
+                                context: context,
+                                builder: (_) => CharacterPosterDialog(
+                                  character: character,
+                                  worldId: widget.worldId,
+                                ),
+                              );
+                            },
+                          ),
+                          UiButton.quiet(
+                            label: '修改记录',
+                            onPressed: () {
+                              RevisionHistoryDialog.show(
+                                context,
+                                worldId: widget.worldId,
+                                entityType: 'character',
+                                entityId: character.id,
+                                entityName: character.name,
+                                currentContent: character.description,
+                                character: character,
+                              );
+                            },
+                          ),
+                          if (!isLocked)
+                            UiButton.danger(
+                              label: '删除人物',
+                              onPressed: () => _confirmDelete(context, ref),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppUiSpace.s16),
+                    ],
+                    if (isLocked && !widget.embedded) ...[
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,

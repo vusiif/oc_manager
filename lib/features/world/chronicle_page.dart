@@ -3,6 +3,7 @@ import 'chronicle_event_edit_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/timeline_provider.dart';
@@ -12,8 +13,13 @@ import '../../providers/character_provider.dart';
 /// 世界编年史全景页面
 class ChroniclePage extends ConsumerStatefulWidget {
   final int worldId;
+  final bool embedded;
 
-  const ChroniclePage({super.key, required this.worldId});
+  const ChroniclePage({
+    super.key,
+    required this.worldId,
+    this.embedded = false,
+  });
 
   @override
   ConsumerState<ChroniclePage> createState() => _ChroniclePageState();
@@ -44,42 +50,69 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
 
     final isCompact = MediaQuery.sizeOf(context).width < 600;
 
+    final isLocked = worldAsync.value?.isLocked == true;
+
     return Scaffold(
-      appBar: AppBar(
-        title: worldAsync.when(
-          data: (w) => Text(
-            '${w.name} · 编年史大事件',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          loading: () => const Text('世界编年史'),
-          error: (_, _) => const Text('世界编年史'),
-        ),
-        actions: isCompact
-            ? [
-                IconButton(
-                  onPressed: () =>
-                      _openEventDialog(context, ref, characters: characters),
-                  icon: const Icon(Icons.add_rounded),
-                  tooltip: '新撰纪事',
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: worldAsync.when(
+                data: (w) => Text(
+                  '${w.name} · 编年史大事件',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(width: 4),
-              ]
-            : [
-                FilledButton.icon(
-                  onPressed: () =>
-                      _openEventDialog(context, ref, characters: characters),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('新撰纪事'),
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-                const SizedBox(width: 16),
-              ],
-      ),
+                loading: () => const Text('世界编年史'),
+                error: (_, _) => const Text('世界编年史'),
+              ),
+              actions: isCompact
+                  ? [
+                      IconButton(
+                        onPressed: () => _openEventDialog(
+                          context,
+                          ref,
+                          characters: characters,
+                        ),
+                        icon: const Icon(Icons.add_rounded),
+                        tooltip: '新撰纪事',
+                      ),
+                      const SizedBox(width: 4),
+                    ]
+                  : [
+                      FilledButton.icon(
+                        onPressed: () => _openEventDialog(
+                          context,
+                          ref,
+                          characters: characters,
+                        ),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('新撰纪事'),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                    ],
+            ),
       body: Column(
         children: [
+          if (widget.embedded && context.isUiWide && !isLocked)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                context.uiPagePad,
+                AppUiSpace.s8,
+                context.uiPagePad,
+                0,
+              ),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: UiButton.primary(
+                  label: '记一件事',
+                  onPressed: () =>
+                      _openEventDialog(context, ref, characters: characters),
+                ),
+              ),
+            ),
           // 顶部筛选器
           _buildFilterBar(context, characters, effectiveCharFilter),
           const Divider(height: 1),

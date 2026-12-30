@@ -1,0 +1,964 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/design/ui/ui.dart';
+import '../../core/services/global_search_service.dart';
+import '../../core/services/recent_items_service.dart';
+import '../../providers/database_provider.dart';
+import '../../providers/settings_provider.dart';
+import '../../providers/world_provider.dart';
+import '../character/character_dialog.dart';
+import '../shell/app_shell_chrome.dart';
+import '../shell/shortcuts_help_dialog.dart';
+import '../world/booklet_export_dialog.dart';
+import '../world/chronicle_event_edit_dialog.dart';
+import '../world/consistency_checker_dialog.dart';
+import '../world/lore_entity_dialog.dart';
+import '../world/oc_package_dialogs.dart';
+import '../world/world_analytics_dialog.dart';
+import '../world/world_dialog.dart';
+
+bool _isUnifiedSearchOpen = false;
+
+/// Optional shell navigation callbacks so selecting a search hit inside
+/// `MainShell` switches tabs/detail in place instead of pushing duplicate
+/// routes.
+class UnifiedSearchNavigation {
+  final void Function(int worldId, {WorldTab? tab, int? characterId})?
+  onNavigateToWorld;
+
+  const UnifiedSearchNavigation({this.onNavigateToWorld});
+}
+
+/// Opens the unified 3.0 search & command dialog (`a-05` / `a-06`).
+Future<void> showUnifiedSearchDialog(
+  BuildContext context, {
+  int? activeWorldId,
+  bool isWorldLocked = false,
+  UnifiedSearchNavigation? navigation,
+  String initialQuery = '',
+}) async {
+  if (_isUnifiedSearchOpen) return;
+  _isUnifiedSearchOpen = true;
+  _SearchHitEntry? selected;
+  try {
+    selected = await showGeneralDialog<_SearchHitEntry>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '关闭搜索',
+      barrierColor: context.uiColors.shade,
+      transitionDuration: Duration.zero,
+      pageBuilder: (dialogCtx, _, _) => UnifiedSearchDialog(
+        activeWorldId: activeWorldId,
+        isWorldLocked: isWorldLocked,
+        navigation: navigation,
+        initialQuery: initialQuery,
+      ),
+    );
+  } finally {
+    _isUnifiedSearchOpen = false;
+  }
+
+  if (selected != null && context.mounted) {
+    final container = ProviderScope.containerOf(context, listen: false);
+    await selected.onExecute(context, container);
+  }
+}
+
+enum _SearchFilterKind {
+  all('全部'),
+  character('人物'),
+  lore('百科'),
+  timeline('时间线'),
+  story('故事'),
+  action('操作');
+
+  final String label;
+  const _SearchFilterKind(this.label);
+}
+
+class _SearchHitEntry {
+  final _SearchFilterKind kind;
+  final String title;
+  final String subtitle;
+  final FutureOr<void> Function(
+    BuildContext context,
+    ProviderContainer container,
+  )
+  onExecute;
+
+  const _SearchHitEntry({
+    required this.kind,
+    required this.title,
+    required this.subtitle,
+    required this.onExecute,
+  });
+}
+
+/// Unified 3.0 Search & Command modal (`#dlg.top` on wide, full-screen on
+/// narrow) matching prototype `a-05` and `a-06`.
+class UnifiedSearchDialog extends ConsumerStatefulWidget {
+  final int? activeWorldId;
+  final bool isWorldLocked;
+  final UnifiedSearchNavigation? navigation;
+  final String initialQuery;
+
+  const UnifiedSearchDialog({
+    super.key,
+    this.activeWorldId,
+    this.isWorldLocked = false,
+    this.navigation,
+    this.initialQuery = '',
+  });
+
+  @override
+  ConsumerState<UnifiedSearchDialog> createState() =>
+      _UnifiedSearchDialogState();
+}
+
+class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
+  late final TextEditingController _queryController;
+  final FocusNode _inputFocus = FocusNode();
+  final ScrollController _listScroll = ScrollController();
+
+  _SearchFilterKind _selectedKind = _SearchFilterKind.all;
+  List<_SearchHitEntry> _hits = const [];
+  int _selectedIndex = 0;
+  bool _loading = false;
+  Timer? _debounce;
+  int _version = 0;
+
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _queryController = TextEditingController(text: widget.initialQuery);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialized) {
+      _initialized = true;
+      _runSearch(immediate: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _isUnifiedSearchOpen = false;
+    _debounce?.cancel();
+    _queryController.dispose();
+    _inputFocus.dispose();
+    _listScroll.dispose();
+    super.dispose();
+  }
+
+  void _onQueryChanged(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 120), () {
+      _runSearch(immediate: true);
+    });
+  }
+
+  Future<void> _runSearch({required bool immediate}) async {
+    final currentVersion = ++_version;
+    final query = _queryController.text.trim();
+    final kind = _selectedKind;
+
+    if (mounted) {
+      setState(() => _loading = true);
+    }
+
+    try {
+      final results = await _computeHits(query, kind);
+      if (!mounted || currentVersion != _version) return;
+      setState(() {
+        _hits = results;
+        _selectedIndex = 0;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || currentVersion != _version) return;
+      setState(() {
+        _hits = const [];
+        _selectedIndex = 0;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<List<_SearchHitEntry>> _computeHits(
+    String query,
+    _SearchFilterKind kind,
+  ) async {
+    final db = ref.read(databaseProvider);
+    final worldId = widget.activeWorldId ?? ref.read(activeWorldIdProvider);
+    final isLocked = widget.isWorldLocked;
+    final isWide = context.isUiWide;
+    final actions = _buildActions(
+      worldId: worldId,
+      isLocked: isLocked,
+      isWide: isWide,
+    );
+
+    if (query.isEmpty) {
+      if (kind == _SearchFilterKind.all) {
+        final out = <_SearchHitEntry>[];
+        final recents = ref.read(recentItemsProvider);
+        final recentPeople = recents
+            .where((item) => item.type == RecentItemType.character)
+            .take(3);
+        for (final item in recentPeople) {
+          out.add(
+            _SearchHitEntry(
+              kind: _SearchFilterKind.character,
+              title: item.title,
+              subtitle: '最近打开',
+              onExecute: (ctx, container) => _openCharacter(
+                ctx,
+                container,
+                worldId: item.worldId,
+                characterId: item.id,
+              ),
+            ),
+          );
+        }
+        out.addAll(actions.take(5));
+        return out;
+      }
+
+      if (kind == _SearchFilterKind.action) {
+        return actions;
+      }
+
+      // Specific entity category with empty query: list items from current/all worlds.
+      final out = <_SearchHitEntry>[];
+      switch (kind) {
+        case _SearchFilterKind.character:
+          final chars = worldId != null
+              ? await db.characterDao.getCharactersByWorld(worldId)
+              : await db.select(db.characters).get();
+          for (final c in chars.take(30)) {
+            out.add(
+              _SearchHitEntry(
+                kind: _SearchFilterKind.character,
+                title: c.name.isEmpty ? '未命名' : c.name,
+                subtitle: '',
+                onExecute: (ctx, container) => _openCharacter(
+                  ctx,
+                  container,
+                  worldId: c.worldId,
+                  characterId: c.id,
+                ),
+              ),
+            );
+          }
+        case _SearchFilterKind.lore:
+          final rows = worldId != null
+              ? await db.loreDao.getEntitiesByWorld(worldId)
+              : await db.select(db.loreEntities).get();
+          for (final e in rows.take(30)) {
+            out.add(
+              _SearchHitEntry(
+                kind: _SearchFilterKind.lore,
+                title: e.name,
+                subtitle: e.summary,
+                onExecute: (ctx, container) => _openWorldTab(
+                  ctx,
+                  container,
+                  worldId: e.worldId,
+                  tab: WorldTab.lore,
+                ),
+              ),
+            );
+          }
+        case _SearchFilterKind.timeline:
+          final rows = worldId != null
+              ? await db.timelineDao.getEventsByWorld(worldId)
+              : await db.select(db.timelineEvents).get();
+          for (final ev in rows.take(30)) {
+            out.add(
+              _SearchHitEntry(
+                kind: _SearchFilterKind.timeline,
+                title: ev.title,
+                subtitle: ev.year,
+                onExecute: (ctx, container) => _openWorldTab(
+                  ctx,
+                  container,
+                  worldId: ev.worldId,
+                  tab: WorldTab.time,
+                ),
+              ),
+            );
+          }
+        case _SearchFilterKind.story:
+          final works = worldId != null
+              ? await db.storyDao.getWorksByWorld(worldId)
+              : await db.select(db.storyWorks).get();
+          for (final w in works.take(30)) {
+            out.add(
+              _SearchHitEntry(
+                kind: _SearchFilterKind.story,
+                title: w.title,
+                subtitle: w.summary,
+                onExecute: (ctx, container) => _openWorldTab(
+                  ctx,
+                  container,
+                  worldId: w.worldId,
+                  tab: WorldTab.story,
+                ),
+              ),
+            );
+          }
+        case _SearchFilterKind.all:
+        case _SearchFilterKind.action:
+          break;
+      }
+      return out;
+    }
+
+    // Non-empty query: search across all entities + actions.
+    final out = <_SearchHitEntry>[];
+    final lowerQ = query.toLowerCase();
+
+    if (kind != _SearchFilterKind.action) {
+      final rawHits = await GlobalSearchService(db).searchAll(query);
+      for (final hit in rawHits) {
+        final mappedKind = switch (hit.kind) {
+          GlobalSearchEntityKind.character => _SearchFilterKind.character,
+          GlobalSearchEntityKind.lore => _SearchFilterKind.lore,
+          GlobalSearchEntityKind.timeline => _SearchFilterKind.timeline,
+          GlobalSearchEntityKind.storyScene => _SearchFilterKind.story,
+        };
+        if (kind != _SearchFilterKind.all && kind != mappedKind) continue;
+
+        final cleanTitle = _cleanHitTitle(hit);
+        final subtitle = _formatSnippet(hit, query, cleanTitle);
+
+        out.add(
+          _SearchHitEntry(
+            kind: mappedKind,
+            title: cleanTitle,
+            subtitle: subtitle,
+            onExecute: (ctx, container) =>
+                _executeGlobalHit(ctx, container, hit),
+          ),
+        );
+      }
+    }
+
+    if (kind == _SearchFilterKind.all || kind == _SearchFilterKind.action) {
+      for (final act in actions) {
+        if (act.title.toLowerCase().contains(lowerQ)) {
+          out.add(act);
+        }
+      }
+    }
+
+    return out.take(30).toList();
+  }
+
+  String _cleanHitTitle(GlobalSearchHit hit) {
+    if (hit.kind == GlobalSearchEntityKind.timeline &&
+        hit.title.contains(' · ')) {
+      final parts = hit.title.split(' · ');
+      if (parts.length >= 2) return parts.sublist(1).join(' · ');
+    }
+    return hit.title;
+  }
+
+  String _formatSnippet(GlobalSearchHit hit, String query, String title) {
+    if (title.toLowerCase().contains(query.toLowerCase())) return '';
+    final raw = hit.matchedSnippet
+        .replaceAll('[[', '')
+        .replaceAll(']]', '')
+        .replaceAll('\n', ' ')
+        .trim();
+    if (raw.isEmpty) return '';
+    final idx = raw.toLowerCase().indexOf(query.toLowerCase());
+    final cut = idx >= 0
+        ? '${idx > 10 ? '…' : ''}${raw.substring((idx - 10).clamp(0, raw.length), (idx + 22).clamp(0, raw.length))}'
+        : (raw.length > 32 ? '${raw.substring(0, 32)}…' : raw);
+    final label = switch (hit.kind) {
+      GlobalSearchEntityKind.character =>
+        hit.matchedField == '描述/背景' || hit.matchedField == '人物小传'
+            ? '小传'
+            : hit.matchedField,
+      GlobalSearchEntityKind.lore => '正文',
+      GlobalSearchEntityKind.timeline => '内容',
+      GlobalSearchEntityKind.storyScene => '正文',
+    };
+    return '$label：$cut';
+  }
+
+  List<_SearchHitEntry> _buildActions({
+    required int? worldId,
+    required bool isLocked,
+    required bool isWide,
+  }) {
+    final out = <_SearchHitEntry>[];
+    if (worldId != null) {
+      if (!isLocked) {
+        out.addAll([
+          _SearchHitEntry(
+            kind: _SearchFilterKind.action,
+            title: '新建人物',
+            subtitle: '',
+            onExecute: (ctx, _) => showDialog<void>(
+              context: ctx,
+              builder: (_) => CharacterDialog(worldId: worldId),
+            ),
+          ),
+          _SearchHitEntry(
+            kind: _SearchFilterKind.action,
+            title: '新建词条',
+            subtitle: '',
+            onExecute: (ctx, _) => showDialog<void>(
+              context: ctx,
+              builder: (_) => LoreEntityDialog(worldId: worldId),
+            ),
+          ),
+          _SearchHitEntry(
+            kind: _SearchFilterKind.action,
+            title: '记一件事',
+            subtitle: '',
+            onExecute: (ctx, container) async {
+              final chars = await container
+                  .read(databaseProvider)
+                  .characterDao
+                  .getCharactersByWorld(worldId);
+              if (!ctx.mounted) return;
+              await showDialog<void>(
+                context: ctx,
+                builder: (_) => ChronicleEventEditDialog(
+                  worldId: worldId,
+                  characters: chars,
+                ),
+              );
+            },
+          ),
+        ]);
+      }
+      out.addAll([
+        _SearchHitEntry(
+          kind: _SearchFilterKind.action,
+          title: '打开关系图',
+          subtitle: '',
+          onExecute: (ctx, _) => ctx.push('/world/$worldId/graph'),
+        ),
+        _SearchHitEntry(
+          kind: _SearchFilterKind.action,
+          title: '打开家谱',
+          subtitle: '',
+          onExecute: (ctx, _) => ctx.push('/world/$worldId/family-tree'),
+        ),
+        _SearchHitEntry(
+          kind: _SearchFilterKind.action,
+          title: '统计',
+          subtitle: '',
+          onExecute: (ctx, container) async {
+            final world = await container
+                .read(databaseProvider)
+                .worldDao
+                .getWorldById(worldId);
+            if (!ctx.mounted) return;
+            await showDialog<void>(
+              context: ctx,
+              builder: (_) =>
+                  WorldAnalyticsDialog(worldId: worldId, worldName: world.name),
+            );
+          },
+        ),
+        _SearchHitEntry(
+          kind: _SearchFilterKind.action,
+          title: '检查设定矛盾',
+          subtitle: '',
+          onExecute: (ctx, container) async {
+            final world = await container
+                .read(databaseProvider)
+                .worldDao
+                .getWorldById(worldId);
+            if (!ctx.mounted) return;
+            await ConsistencyCheckerDialog.show(
+              ctx,
+              worldId: worldId,
+              worldName: world.name,
+            );
+          },
+        ),
+        _SearchHitEntry(
+          kind: _SearchFilterKind.action,
+          title: '导出设定集',
+          subtitle: '',
+          onExecute: (ctx, container) async {
+            final world = await container
+                .read(databaseProvider)
+                .worldDao
+                .getWorldById(worldId);
+            if (!ctx.mounted) return;
+            await BookletExportDialog.show(ctx, world);
+          },
+        ),
+        _SearchHitEntry(
+          kind: _SearchFilterKind.action,
+          title: '分享这个世界观',
+          subtitle: '',
+          onExecute: (ctx, container) async {
+            final world = await container
+                .read(databaseProvider)
+                .worldDao
+                .getWorldById(worldId);
+            if (!ctx.mounted) return;
+            await OcPackageExportDialog.show(ctx, world);
+          },
+        ),
+      ]);
+    }
+
+    out.addAll([
+      _SearchHitEntry(
+        kind: _SearchFilterKind.action,
+        title: '新建世界观',
+        subtitle: '',
+        onExecute: (ctx, _) =>
+            showDialog<void>(context: ctx, builder: (_) => const WorldDialog()),
+      ),
+      if (!isLocked)
+        _SearchHitEntry(
+          kind: _SearchFilterKind.action,
+          title: '导入分享包',
+          subtitle: '',
+          onExecute: (ctx, _) =>
+              OcPackageImportDialog.show(ctx, targetWorldId: worldId),
+        ),
+      _SearchHitEntry(
+        kind: _SearchFilterKind.action,
+        title: '备份与恢复',
+        subtitle: '',
+        onExecute: (ctx, _) => ctx.push('/settings'),
+      ),
+      _SearchHitEntry(
+        kind: _SearchFilterKind.action,
+        title: '切换深色 / 浅色',
+        subtitle: '',
+        onExecute: (ctx, container) async {
+          final current =
+              container.read(themeModeProvider).value ?? ThemeMode.system;
+          final next = current == ThemeMode.dark
+              ? ThemeMode.light
+              : ThemeMode.dark;
+          await container.read(themeModeProvider.notifier).setThemeMode(next);
+          if (ctx.mounted) {
+            showUiToast(ctx, next == ThemeMode.dark ? '已切换为深色' : '已切换为浅色');
+          }
+        },
+      ),
+      _SearchHitEntry(
+        kind: _SearchFilterKind.action,
+        title: '标签',
+        subtitle: '',
+        onExecute: (ctx, _) => ctx.push('/tags'),
+      ),
+      _SearchHitEntry(
+        kind: _SearchFilterKind.action,
+        title: '人物模板',
+        subtitle: '',
+        onExecute: (ctx, _) => ctx.push('/templates'),
+      ),
+      _SearchHitEntry(
+        kind: _SearchFilterKind.action,
+        title: '草稿箱',
+        subtitle: '',
+        onExecute: (ctx, _) => ctx.push('/drafts'),
+      ),
+      _SearchHitEntry(
+        kind: _SearchFilterKind.action,
+        title: '回收站',
+        subtitle: '',
+        onExecute: (ctx, _) => ctx.push('/trash'),
+      ),
+      if (isWide)
+        _SearchHitEntry(
+          kind: _SearchFilterKind.action,
+          title: '快捷键',
+          subtitle: '',
+          onExecute: (ctx, _) => showShortcutsHelpDialog(ctx),
+        ),
+      _SearchHitEntry(
+        kind: _SearchFilterKind.action,
+        title: '设置',
+        subtitle: '',
+        onExecute: (ctx, _) => ctx.push('/settings'),
+      ),
+    ]);
+
+    return out;
+  }
+
+  void _openCharacter(
+    BuildContext context,
+    ProviderContainer container, {
+    required int worldId,
+    required int characterId,
+  }) {
+    container
+        .read(recentItemsProvider.notifier)
+        .recordCharacterById(worldId, characterId);
+    if (widget.navigation?.onNavigateToWorld != null) {
+      widget.navigation!.onNavigateToWorld!(
+        worldId,
+        tab: WorldTab.people,
+        characterId: characterId,
+      );
+      return;
+    }
+    context.push('/world/$worldId/character/$characterId');
+  }
+
+  void _openWorldTab(
+    BuildContext context,
+    ProviderContainer container, {
+    required int worldId,
+    required WorldTab tab,
+  }) {
+    if (widget.navigation?.onNavigateToWorld != null) {
+      widget.navigation!.onNavigateToWorld!(worldId, tab: tab);
+      return;
+    }
+    final path = switch (tab) {
+      WorldTab.people => '/',
+      WorldTab.rel => '/world/$worldId/graph',
+      WorldTab.lore => '/world/$worldId/lore',
+      WorldTab.time => '/world/$worldId/chronicle',
+      WorldTab.story => '/world/$worldId/story',
+    };
+    if (path == '/') {
+      container.read(activeWorldIdProvider.notifier).select(worldId);
+    } else {
+      context.push(path);
+    }
+  }
+
+  void _executeGlobalHit(
+    BuildContext context,
+    ProviderContainer container,
+    GlobalSearchHit hit,
+  ) {
+    switch (hit.kind) {
+      case GlobalSearchEntityKind.character:
+        _openCharacter(
+          context,
+          container,
+          worldId: hit.worldId,
+          characterId: hit.entityId,
+        );
+      case GlobalSearchEntityKind.lore:
+        _openWorldTab(
+          context,
+          container,
+          worldId: hit.worldId,
+          tab: WorldTab.lore,
+        );
+      case GlobalSearchEntityKind.timeline:
+        _openWorldTab(
+          context,
+          container,
+          worldId: hit.worldId,
+          tab: WorldTab.time,
+        );
+      case GlobalSearchEntityKind.storyScene:
+        _openWorldTab(
+          context,
+          container,
+          worldId: hit.worldId,
+          tab: WorldTab.story,
+        );
+    }
+  }
+
+  void _moveSelection(int delta) {
+    if (_hits.isEmpty) return;
+    setState(() {
+      _selectedIndex = (_selectedIndex + delta + _hits.length) % _hits.length;
+    });
+    if (_listScroll.hasClients) {
+      const approxRowHeight = 52.0;
+      final target = (_selectedIndex * approxRowHeight).clamp(
+        0.0,
+        _listScroll.position.maxScrollExtent,
+      );
+      _listScroll.jumpTo(target);
+    }
+  }
+
+  void _activateSelected() {
+    if (_hits.isEmpty || _selectedIndex >= _hits.length) return;
+    Navigator.of(context).pop(_hits[_selectedIndex]);
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final composing = _queryController.value.composing;
+    final isComposing = composing.isValid && !composing.isCollapsed;
+
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      _moveSelection(1);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      _moveSelection(-1);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      if (isComposing) return KeyEventResult.ignored;
+      _activateSelected();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (isComposing) return KeyEventResult.ignored;
+      Navigator.of(context).pop();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    final isWide = context.isUiWide;
+    final hPad = isWide ? 22.0 : AppUiSize.pagePadNarrow;
+
+    final body = Column(
+      mainAxisSize: isWide ? MainAxisSize.min : MainAxisSize.max,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header
+        ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppUiSize.dialogHeaderMinHeight,
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(hPad, 14, 12, 6),
+            child: Row(
+              children: [
+                Expanded(child: Text('搜索', style: AppUiType.dialogTitle(c))),
+                UiIconButton(
+                  icon: UiIconName.close,
+                  semanticLabel: '关闭',
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        // Input + filter strip
+        Padding(
+          padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              UiTextField(
+                controller: _queryController,
+                focusNode: _inputFocus,
+                autofocus: true,
+                placeholder: '找人物、词条、故事，或者要做的事',
+                onChanged: _onQueryChanged,
+                onSubmitted: (_) => _activateSelected(),
+              ),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (
+                      var i = 0;
+                      i < _SearchFilterKind.values.length;
+                      i++
+                    ) ...[
+                      if (i > 0) const SizedBox(width: AppUiSpace.s8),
+                      UiFilterChip(
+                        label: _SearchFilterKind.values[i].label,
+                        selected: _selectedKind == _SearchFilterKind.values[i],
+                        onPressed: () {
+                          setState(() {
+                            _selectedKind = _SearchFilterKind.values[i];
+                          });
+                          _runSearch(immediate: true);
+                          _inputFocus.requestFocus();
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppUiSpace.s8),
+            ],
+          ),
+        ),
+        // Results list
+        Flexible(
+          fit: isWide ? FlexFit.loose : FlexFit.tight,
+          child: _buildHitsList(c, hPad),
+        ),
+      ],
+    );
+
+    final dialogCard = Material(
+      color: c.card,
+      borderRadius: isWide ? AppUiRadius.brDialog : BorderRadius.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Focus(onKeyEvent: _handleKeyEvent, child: body),
+    );
+
+    if (!isWide) {
+      return SafeArea(child: SizedBox.expand(child: dialogCard));
+    }
+
+    final screenH = MediaQuery.sizeOf(context).height;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 64, 24, 24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: AppUiSize.dialogWidth,
+            maxHeight: (screenH - 88).clamp(240.0, 680.0),
+          ),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              borderRadius: AppUiRadius.brDialog,
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x59000000),
+                  blurRadius: 60,
+                  offset: Offset(0, 16),
+                ),
+              ],
+            ),
+            child: dialogCard,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHitsList(AppUiColors c, double hPad) {
+    if (_loading && _hits.isEmpty) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 20),
+        child: const UiDelayedLoading(
+          placeholder: UiSkeleton(height: 50, borderRadius: AppUiRadius.input),
+        ),
+      );
+    }
+
+    if (_hits.isEmpty) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(hPad + 12, 18, hPad + 12, 24),
+        child: Text('没有找到，换个词试试。', style: AppUiType.body(c, color: c.mute)),
+      );
+    }
+
+    return ListView.builder(
+      controller: _listScroll,
+      shrinkWrap: context.isUiWide,
+      padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 20),
+      itemCount: _hits.length,
+      itemBuilder: (context, index) {
+        final hit = _hits[index];
+        final isSelected = index == _selectedIndex;
+        return _SearchHitRow(
+          hit: hit,
+          selected: isSelected,
+          onHover: () {
+            if (_selectedIndex != index) {
+              setState(() => _selectedIndex = index);
+            }
+          },
+          onTap: () => Navigator.of(context).pop(hit),
+        );
+      },
+    );
+  }
+}
+
+class _SearchHitRow extends StatelessWidget {
+  final _SearchHitEntry hit;
+  final bool selected;
+  final VoidCallback onHover;
+  final VoidCallback onTap;
+
+  const _SearchHitRow({
+    required this.hit,
+    required this.selected,
+    required this.onHover,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${hit.title}，${hit.kind.label}',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => onHover(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 50),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: selected ? c.fill : Colors.transparent,
+                borderRadius: AppUiRadius.brInput,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            hit.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppUiType.body(c, weight: FontWeight.w600),
+                          ),
+                          if (hit.subtitle.isNotEmpty)
+                            Text(
+                              hit.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppUiType.caption(c),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppUiSpace.s14),
+                    Text(hit.kind.label, style: AppUiType.caption(c)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

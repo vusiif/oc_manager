@@ -54,10 +54,9 @@ Future<void> loadRealFontsForShots(
   if (includeMaterialIcons && !_materialIconsLoaded) {
     final fontFile = _findMaterialIconsFont();
     if (fontFile != null && fontFile.existsSync()) {
+      final bytes = fontFile.readAsBytesSync();
       final loader = FontLoader('MaterialIcons');
-      loader.addFont(
-        fontFile.readAsBytes().then((bytes) => ByteData.view(bytes.buffer)),
-      );
+      loader.addFont(Future.value(ByteData.view(bytes.buffer)));
       await loader.load();
       _materialIconsLoaded = true;
     }
