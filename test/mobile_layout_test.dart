@@ -45,7 +45,8 @@ void main() {
 
       // Workspace Hub renders without overflow
       expect(find.text('OC Manager'), findsOneWidget);
-      expect(find.text('欢迎回到 OC Manager 2.0'), findsOneWidget);
+      expect(find.text('我的世界观'), findsOneWidget);
+      expect(find.text('新建世界观'), findsOneWidget);
       expect(find.text('移动端测试世界观'), findsOneWidget);
 
       // Home more menu opens as a bottom sheet on narrow screens (no shortcuts item)

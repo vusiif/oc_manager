@@ -194,9 +194,15 @@ void main() {
         ),
       ];
 
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [visibleRecentItemsProvider.overrideWithValue(items)],
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            visibleRecentItemsProvider.overrideWithValue(items),
+          ],
           child: MaterialApp(
             home: Scaffold(
               appBar: AppBar(
@@ -215,9 +221,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('固定收藏'), findsOneWidget);
-      expect(find.text('最近访问'), findsOneWidget);
+      expect(find.text('继续创作'), findsOneWidget);
+      expect(find.text('清空'), findsOneWidget);
       expect(find.text('赛博新京'), findsNWidgets(2));
+      expect(find.text('已置顶，世界观'), findsOneWidget);
       expect(find.text('林零'), findsOneWidget);
 
       await tester.tap(find.text('林零'));

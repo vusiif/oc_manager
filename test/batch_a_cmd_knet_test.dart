@@ -116,7 +116,7 @@ void main() {
 
         expect(find.byType(CommandPaletteDialog), findsNothing);
         expect(find.byType(WorldDialog), findsOneWidget);
-        expect(find.text('创建世界观'), findsOneWidget);
+        expect(find.text('新建世界观'), findsOneWidget);
 
         // Close WorldDialog and verify 1-arg showCommandPalette(context) also executes onExecute with live ref & context
         await tester.tap(find.text('取消'));

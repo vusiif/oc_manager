@@ -14,7 +14,6 @@ import 'package:oc_manager/features/character/widgets/character_field_rows.dart'
 import 'package:oc_manager/features/main_shell.dart';
 import 'package:oc_manager/features/settings/settings_page.dart';
 import 'package:oc_manager/features/shell/app_shell_chrome.dart';
-import 'package:oc_manager/features/shell/workspace_hub_view.dart';
 import 'package:oc_manager/features/story/story_workbench_page.dart';
 import 'package:oc_manager/features/world/chronicle_page.dart';
 import 'package:oc_manager/features/world/consistency_checker_dialog.dart';
@@ -295,11 +294,14 @@ void main() {
     );
 
     testWidgets(
-      'WorkspaceHubView WorldCard delete opens confirmation dialog and calls worldActionsProvider.delete',
+      'World More menu delete opens confirmation dialog and calls worldActionsProvider.delete',
       (tester) async {
         tester.view.physicalSize = const Size(1024, 800);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db.close);
 
         final world = World(
           id: 42,
@@ -315,37 +317,37 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              databaseProvider.overrideWithValue(db),
               worldsProvider.overrideWith((ref) => Stream.value([world])),
+              worldByIdProvider(42).overrideWith((ref) async => world),
               worldActionsProvider.overrideWith((ref) {
                 trackingActions = _TrackingWorldActions(ref);
                 return trackingActions;
               }),
             ],
-            child: MaterialApp(
-              home: Scaffold(
-                body: WorkspaceHubView(
-                  onSelectWorld: (_) {},
-                  onOpenRecentItem: (_) {},
-                ),
-              ),
-            ),
+            child: const MaterialApp(home: MainShell(initialWorldId: 42)),
           ),
         );
         await tester.pumpAndSettle();
 
-        // Tap WorldCard delete icon button
-        await tester.tap(find.byTooltip('删除世界观'));
+        // Open World More menu and tap 删除世界观
+        await tester.tap(find.byTooltip('更多'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('删除世界观'));
         await tester.pumpAndSettle();
 
-        // Must show confirmation dialog, NOT WorldDialog ('编辑世界观')
-        expect(find.text('删除世界观'), findsOneWidget);
-        expect(find.text('编辑世界观'), findsNothing);
+        // Must show confirmation dialog, NOT WorldDialog ('世界观资料')
+        expect(find.text('删除“待删除世界观”？'), findsOneWidget);
+        expect(find.text('世界观资料'), findsNothing);
 
         // Confirm delete
-        await tester.tap(find.widgetWithText(FilledButton, '删除'));
+        await tester.tap(find.text('移到回收站'));
         await tester.pumpAndSettle();
 
         expect(trackingActions.deletedIds, equals([42]));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
       },
     );
   });

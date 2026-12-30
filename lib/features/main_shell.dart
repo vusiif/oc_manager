@@ -297,7 +297,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           enabled: !isLocked,
           onTap: () {
             if (world != null) {
-              showDialog<void>(
+              showUiDialog<void>(
                 context: context,
                 builder: (_) => WorldDialog(world: world),
               );
@@ -361,7 +361,7 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (confirmed != true || !mounted) return;
 
     try {
-      await ref.read(trashActionsProvider).deleteWorld(world);
+      await ref.read(worldActionsProvider).delete(world.id);
       if (!mounted) return;
       _exitToHome();
       showUiToast(
