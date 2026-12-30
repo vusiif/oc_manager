@@ -1,55 +1,50 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/character_status.dart';
-import '../../../core/design/components/oc_avatar.dart';
 import '../../../core/design/components/oc_draggable.dart';
+import '../../../core/design/ui/ui.dart';
 import '../../../core/services/world_lock_guard.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
 import '../../../providers/group_provider.dart';
 import '../../../providers/world_provider.dart';
+import '../world_people_state.dart';
 
 enum KanbanGroupBy {
-  status, // 按创作状态
-  group, // 按所属分组
+  status, // 按状态
+  group, // 按分组
 }
 
-void _showKanbanErrorSnackBar(BuildContext context, Object error) {
+void _showKanbanError(BuildContext context, Object error) {
   if (!context.mounted) return;
   final message = error is WorldLockedException
       ? error.toString()
-      : '操作失败: $error';
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(message),
-      backgroundColor: Theme.of(context).colorScheme.error,
-    ),
-  );
+      : '操作失败：$error';
+  showUiToast(context, message);
 }
 
-enum _KanbanGroupActionType { add, move, removeCurrent, clearAll }
-
-class _KanbanGroupAction {
-  final _KanbanGroupActionType type;
-  final int? targetGroupId;
-
-  const _KanbanGroupAction(this.type, {this.targetGroupId});
-}
-
-/// 世界观泳道看板视图 (Kanban Board)
+/// 3.0 Character Kanban Board (`c-02`):
+/// - Switch between "按状态" and "按分组"
+/// - Responsive grid (`minItemWidth: 208`, 4 columns on desktop, stacked on
+///   phone)
+/// - Drag-and-drop (long-press on touch) plus full character More menu fallback
 class WorldKanbanView extends ConsumerStatefulWidget {
   final int worldId;
   final List<Character> characters;
   final List<Group> groups;
+  final WorldPeopleMetadata? metadata;
   final void Function(int characterId)? onCharacterSelected;
+  final EdgeInsetsGeometry? padding;
 
   const WorldKanbanView({
     super.key,
     required this.worldId,
     required this.characters,
     required this.groups,
+    this.metadata,
     this.onCharacterSelected,
+    this.padding,
   });
 
   @override
@@ -61,777 +56,488 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.uiColors;
+    final pad = context.uiPagePad;
     final isLocked =
         ref.watch(worldByIdProvider(widget.worldId)).value?.isLocked ?? false;
+    final meta =
+        widget.metadata ??
+        ref.watch(worldPeopleMetadataProvider(widget.worldId)).value ??
+        WorldPeopleMetadata.empty;
 
-    return Column(
-      children: [
-        // 顶部控制条：分列维度切换与统计（支持窄屏换行）
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      '看板维度: ',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    SegmentedButton<KanbanGroupBy>(
-                      segments: const [
-                        ButtonSegment(
-                          value: KanbanGroupBy.status,
-                          label: Text('按创作状态'),
-                          icon: Icon(Icons.tune_rounded, size: 16),
-                        ),
-                        ButtonSegment(
-                          value: KanbanGroupBy.group,
-                          label: Text('按阵营组织'),
-                          icon: Icon(Icons.groups_rounded, size: 16),
+    final lanes = _buildLanes(isLocked, meta);
+
+    return SingleChildScrollView(
+      padding:
+          widget.padding ??
+          EdgeInsets.fromLTRB(
+            pad,
+            AppUiSpace.s8,
+            pad,
+            context.isUiWide ? 48 : 96,
+          ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: AppUiSpace.s8,
+            runSpacing: AppUiSpace.s8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              UiFilterChip(
+                label: '按状态',
+                selected: _groupBy == KanbanGroupBy.status,
+                onPressed: () =>
+                    setState(() => _groupBy = KanbanGroupBy.status),
+              ),
+              UiFilterChip(
+                label: '按分组',
+                selected: _groupBy == KanbanGroupBy.group,
+                onPressed: () => setState(() => _groupBy = KanbanGroupBy.group),
+              ),
+              if (!isLocked)
+                Text('可以拖动，也可以点人物右边的三个点', style: AppUiType.caption(c)),
+            ],
+          ),
+          const SizedBox(height: AppUiSpace.s16),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const minLaneW = 208.0;
+              const gap = AppUiSpace.s14;
+              final maxW = constraints.maxWidth;
+              final cols = ((maxW + gap) / (minLaneW + gap)).floor().clamp(
+                1,
+                lanes.isEmpty ? 1 : lanes.length,
+              );
+              final laneW = (maxW - gap * (cols - 1)) / cols;
+
+              final rows = <Widget>[];
+              for (var i = 0; i < lanes.length; i += cols) {
+                final slice = lanes.sublist(
+                  i,
+                  (i + cols).clamp(0, lanes.length),
+                );
+                rows.add(
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var j = 0; j < cols; j++) ...[
+                        if (j > 0) const SizedBox(width: gap),
+                        SizedBox(
+                          width: laneW,
+                          child: j < slice.length
+                              ? slice[j]
+                              : const SizedBox.shrink(),
                         ),
                       ],
-                      selected: {_groupBy},
-                      onSelectionChanged: (set) {
-                        setState(() => _groupBy = set.first);
-                      },
-                      style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ),
-                  ],
-                ),
-                Text(
-                  '共 ${widget.characters.length} 位人物 · 支持拖拽或卡片菜单流转',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: theme.colorScheme.onSurfaceVariant,
+                    ],
                   ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const Divider(height: 1),
-
-        // 泳道卡片横向滚动区域
-        Expanded(
-          child: _groupBy == KanbanGroupBy.status
-              ? _buildStatusKanban(context, isLocked)
-              : _buildGroupKanban(context, isLocked),
-        ),
-      ],
-    );
-  }
-
-  /// 按创作状态分列
-  Widget _buildStatusKanban(BuildContext context, bool isLocked) {
-    return ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.all(16),
-      itemCount: CharacterCreationStatus.all.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 16),
-      itemBuilder: (context, index) {
-        final status = CharacterCreationStatus.all[index];
-        final columnChars = widget.characters
-            .where((c) => c.status == status.code)
-            .toList();
-
-        return _KanbanColumn(
-          worldId: widget.worldId,
-          isLocked: isLocked,
-          title: status.label,
-          icon: status.icon,
-          color: status.color,
-          count: columnChars.length,
-          characters: columnChars,
-          onCharacterSelected: widget.onCharacterSelected,
-          onAcceptCharacter: (char) async {
-            if (char.status != status.code) {
-              try {
-                await ref
-                    .read(characterActionsProvider)
-                    .updateStatus(char.id, status.code);
-              } catch (e) {
-                if (context.mounted) {
-                  _showKanbanErrorSnackBar(context, e);
-                }
-              }
-            }
-          },
-        );
-      },
-    );
-  }
-
-  /// 按阵营/分组分列
-  Widget _buildGroupKanban(BuildContext context, bool isLocked) {
-    final columns = <_GroupColumnData>[];
-
-    for (final g in widget.groups) {
-      columns.add(_GroupColumnData(groupId: g.id, title: g.name));
-    }
-
-    // 未分组列
-    columns.add(const _GroupColumnData(groupId: null, title: '未归属阵营'));
-
-    return ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.all(16),
-      itemCount: columns.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 16),
-      itemBuilder: (context, index) {
-        final col = columns[index];
-        return _GroupKanbanColumnWrapper(
-          worldId: widget.worldId,
-          isLocked: isLocked,
-          col: col,
-          allGroups: widget.groups,
-          allCharacters: widget.characters,
-          onCharacterSelected: widget.onCharacterSelected,
-        );
-      },
-    );
-  }
-}
-
-class _GroupColumnData {
-  final int? groupId;
-  final String title;
-
-  const _GroupColumnData({required this.groupId, required this.title});
-}
-
-class _GroupKanbanColumnWrapper extends ConsumerWidget {
-  final int worldId;
-  final bool isLocked;
-  final _GroupColumnData col;
-  final List<Group> allGroups;
-  final List<Character> allCharacters;
-  final void Function(int characterId)? onCharacterSelected;
-
-  const _GroupKanbanColumnWrapper({
-    required this.worldId,
-    required this.isLocked,
-    required this.col,
-    required this.allGroups,
-    required this.allCharacters,
-    this.onCharacterSelected,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    if (col.groupId != null) {
-      final charsAsync = ref.watch(charactersByGroupProvider(col.groupId!));
-      final chars = charsAsync.value ?? [];
-
-      return _KanbanColumn(
-        worldId: worldId,
-        isLocked: isLocked,
-        title: col.title,
-        icon: Icons.shield_outlined,
-        color: theme.colorScheme.primary,
-        count: chars.length,
-        characters: chars,
-        onCharacterSelected: onCharacterSelected,
-        availableGroups: allGroups,
-        currentGroupId: col.groupId,
-        showGroupMenu: true,
-        onAcceptCharacter: (char) async {
-          try {
-            final groupActions = ref.read(groupActionsProvider);
-            final currentGroupIds = await groupActions.getGroupIdsByCharacter(
-              char.id,
-            );
-            if (!currentGroupIds.contains(col.groupId!)) {
-              await groupActions.addCharacterToGroup(char.id, col.groupId!);
-            }
-          } catch (e) {
-            if (context.mounted) {
-              _showKanbanErrorSnackBar(context, e);
-            }
-          }
-        },
-      );
-    } else {
-      // 未分组人物筛选与响应式展示
-      final unassignedAsync = ref.watch(
-        unassignedCharactersByWorldProvider(worldId),
-      );
-      final unassignedChars = unassignedAsync.value ?? [];
-
-      return _KanbanColumn(
-        worldId: worldId,
-        isLocked: isLocked,
-        title: col.title,
-        icon: Icons.help_outline_rounded,
-        color: theme.colorScheme.onSurfaceVariant,
-        count: unassignedChars.length,
-        characters: unassignedChars,
-        onCharacterSelected: onCharacterSelected,
-        availableGroups: allGroups,
-        currentGroupId: null,
-        showGroupMenu: true,
-        onAcceptCharacter: (char) async {
-          try {
-            await ref
-                .read(groupActionsProvider)
-                .setCharacterGroups(char.id, []);
-          } catch (e) {
-            if (context.mounted) {
-              _showKanbanErrorSnackBar(context, e);
-            }
-          }
-        },
-      );
-    }
-  }
-}
-
-/// 单个看板列 (Column)
-class _KanbanColumn extends StatefulWidget {
-  final int worldId;
-  final bool isLocked;
-  final String title;
-  final IconData icon;
-  final Color color;
-  final int count;
-  final List<Character> characters;
-  final void Function(int characterId)? onCharacterSelected;
-  final Future<void> Function(Character character) onAcceptCharacter;
-  final List<Group> availableGroups;
-  final int? currentGroupId;
-  final bool showGroupMenu;
-
-  const _KanbanColumn({
-    required this.worldId,
-    required this.isLocked,
-    required this.title,
-    required this.icon,
-    required this.color,
-    required this.count,
-    required this.characters,
-    this.onCharacterSelected,
-    required this.onAcceptCharacter,
-    this.availableGroups = const [],
-    this.currentGroupId,
-    this.showGroupMenu = false,
-  });
-
-  @override
-  State<_KanbanColumn> createState() => _KanbanColumnState();
-}
-
-class _KanbanColumnState extends State<_KanbanColumn> {
-  bool _isDragOver = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Container(
-      width: 280,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.35,
-        ),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: _isDragOver
-              ? widget.color
-              : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-          width: _isDragOver ? 2 : 1,
-        ),
-      ),
-      child: Column(
-        children: [
-          // 列标题栏
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: widget.color.withValues(alpha: 0.08),
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(11),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(widget.icon, size: 17, color: widget.color),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: widget.color.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${widget.count}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: widget.color,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-
-          // 拖拽放入区域与卡片列表
-          Expanded(
-            child: DragTarget<Character>(
-              onWillAcceptWithDetails: (details) {
-                if (widget.isLocked || details.data.worldId != widget.worldId) {
-                  return false;
-                }
-                if (!_isDragOver) {
-                  setState(() => _isDragOver = true);
-                }
-                return true;
-              },
-              onLeave: (_) {
-                if (_isDragOver) {
-                  setState(() => _isDragOver = false);
-                }
-              },
-              onAcceptWithDetails: (details) async {
-                if (_isDragOver) {
-                  setState(() => _isDragOver = false);
-                }
-                if (widget.isLocked || details.data.worldId != widget.worldId) {
-                  return;
-                }
-                await widget.onAcceptCharacter(details.data);
-              },
-              builder: (context, candidateData, rejectedData) {
-                if (widget.characters.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Text(
-                        _isDragOver ? '松开以移动至此列' : '暂无人物\n拖拽卡片至此',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: _isDragOver
-                              ? widget.color
-                              : theme.colorScheme.onSurfaceVariant.withValues(
-                                  alpha: 0.6,
-                                ),
-                        ),
-                      ),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.all(10),
-                  itemCount: widget.characters.length,
-                  itemBuilder: (context, index) {
-                    final char = widget.characters[index];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: RepaintBoundary(
-                        child: _DraggableKanbanCard(
-                          character: char,
-                          availableGroups: widget.availableGroups,
-                          currentGroupId: widget.currentGroupId,
-                          currentGroupTitle: widget.title,
-                          showGroupMenu: widget.showGroupMenu,
-                          onTap: () =>
-                              widget.onCharacterSelected?.call(char.id),
-                        ),
-                      ),
-                    );
-                  },
                 );
-              },
-            ),
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var r = 0; r < rows.length; r++) ...[
+                    if (r > 0) const SizedBox(height: gap),
+                    rows[r],
+                  ],
+                ],
+              );
+            },
           ),
         ],
       ),
     );
   }
+
+  List<Widget> _buildLanes(bool isLocked, WorldPeopleMetadata meta) {
+    if (_groupBy == KanbanGroupBy.status) {
+      return [
+        for (final status in CharacterCreationStatus.all)
+          _KanbanLane(
+            key: ValueKey('kanban_lane_status_${status.code}'),
+            worldId: widget.worldId,
+            isLocked: isLocked,
+            title: status.label,
+            characters: widget.characters
+                .where((ch) => ch.status == status.code)
+                .toList(),
+            groups: widget.groups,
+            onCharacterSelected: widget.onCharacterSelected,
+            onAcceptCharacter: (ch) async {
+              if (ch.status == status.code) return;
+              try {
+                await ref
+                    .read(characterActionsProvider)
+                    .updateStatus(ch.id, status.code);
+              } catch (e) {
+                if (mounted) _showKanbanError(context, e);
+              }
+            },
+          ),
+      ];
+    }
+
+    return [
+      for (final g in widget.groups)
+        _KanbanLane(
+          key: ValueKey('kanban_lane_group_${g.id}'),
+          worldId: widget.worldId,
+          isLocked: isLocked,
+          title: g.name,
+          currentGroupId: g.id,
+          characters: widget.characters
+              .where((ch) => meta.groupIdsOf(ch.id).contains(g.id))
+              .toList(),
+          groups: widget.groups,
+          showGroupActions: true,
+          onCharacterSelected: widget.onCharacterSelected,
+          onAcceptCharacter: (ch) async {
+            try {
+              final groupActions = ref.read(groupActionsProvider);
+              final currentIds = await groupActions.getGroupIdsByCharacter(
+                ch.id,
+              );
+              if (!currentIds.contains(g.id)) {
+                await groupActions.addCharacterToGroup(ch.id, g.id);
+                ref.invalidate(worldPeopleMetadataProvider(widget.worldId));
+              }
+            } catch (e) {
+              if (mounted) _showKanbanError(context, e);
+            }
+          },
+        ),
+      _KanbanLane(
+        key: const ValueKey('kanban_lane_ungrouped'),
+        worldId: widget.worldId,
+        isLocked: isLocked,
+        title: '未分组',
+        currentGroupId: null,
+        characters: widget.characters
+            .where((ch) => meta.groupIdsOf(ch.id).isEmpty)
+            .toList(),
+        groups: widget.groups,
+        showGroupActions: true,
+        onCharacterSelected: widget.onCharacterSelected,
+        onAcceptCharacter: (ch) async {
+          try {
+            await ref.read(groupActionsProvider).setCharacterGroups(ch.id, []);
+            ref.invalidate(worldPeopleMetadataProvider(widget.worldId));
+          } catch (e) {
+            if (mounted) _showKanbanError(context, e);
+          }
+        },
+      ),
+    ];
+  }
 }
 
-/// 看板中的可拖拽角色卡片
-class _DraggableKanbanCard extends ConsumerWidget {
-  final Character character;
-  final VoidCallback onTap;
-  final List<Group> availableGroups;
+class _KanbanLane extends ConsumerStatefulWidget {
+  final int worldId;
+  final bool isLocked;
+  final String title;
+  final List<Character> characters;
+  final List<Group> groups;
   final int? currentGroupId;
-  final String? currentGroupTitle;
-  final bool showGroupMenu;
+  final bool showGroupActions;
+  final void Function(int characterId)? onCharacterSelected;
+  final Future<void> Function(Character character) onAcceptCharacter;
 
-  const _DraggableKanbanCard({
-    required this.character,
-    required this.onTap,
-    this.availableGroups = const [],
+  const _KanbanLane({
+    super.key,
+    required this.worldId,
+    required this.isLocked,
+    required this.title,
+    required this.characters,
+    required this.groups,
     this.currentGroupId,
-    this.currentGroupTitle,
-    this.showGroupMenu = false,
+    this.showGroupActions = false,
+    this.onCharacterSelected,
+    required this.onAcceptCharacter,
   });
 
-  Future<void> _handleGroupAction(
-    BuildContext context,
-    WidgetRef ref,
-    _KanbanGroupAction action,
-  ) async {
-    final groupActions = ref.read(groupActionsProvider);
-    try {
-      switch (action.type) {
-        case _KanbanGroupActionType.add:
-          if (action.targetGroupId != null) {
-            await groupActions.addCharacterToGroup(
-              character.id,
-              action.targetGroupId!,
-            );
-          }
-          break;
-        case _KanbanGroupActionType.move:
-          if (currentGroupId != null && action.targetGroupId != null) {
-            await groupActions.moveCharacterBetweenGroups(
-              character.id,
-              fromGroupId: currentGroupId!,
-              toGroupId: action.targetGroupId!,
-            );
-          }
-          break;
-        case _KanbanGroupActionType.removeCurrent:
-          if (currentGroupId != null) {
-            await groupActions.removeCharacterFromGroup(
-              character.id,
-              currentGroupId!,
-            );
-          }
-          break;
-        case _KanbanGroupActionType.clearAll:
-          await groupActions.setCharacterGroups(character.id, []);
-          break;
-      }
-    } catch (e) {
-      if (context.mounted) {
-        _showKanbanErrorSnackBar(context, e);
-      }
-    }
-  }
+  @override
+  ConsumerState<_KanbanLane> createState() => _KanbanLaneState();
+}
 
-  List<PopupMenuEntry<_KanbanGroupAction>> _buildGroupMenuItems(
-    BuildContext context,
-  ) {
-    final theme = Theme.of(context);
-    final items = <PopupMenuEntry<_KanbanGroupAction>>[];
-    final otherGroups = availableGroups
-        .where((g) => g.id != currentGroupId)
-        .toList();
+class _KanbanLaneState extends ConsumerState<_KanbanLane> {
+  bool _isDragOver = false;
 
-    for (final g in otherGroups) {
-      if (currentGroupId != null) {
-        items.add(
-          PopupMenuItem(
-            value: _KanbanGroupAction(
-              _KanbanGroupActionType.move,
-              targetGroupId: g.id,
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+
+    return DragTarget<Character>(
+      onWillAcceptWithDetails: (details) {
+        if (widget.isLocked || details.data.worldId != widget.worldId) {
+          return false;
+        }
+        if (!_isDragOver) setState(() => _isDragOver = true);
+        return true;
+      },
+      onLeave: (_) {
+        if (_isDragOver) setState(() => _isDragOver = false);
+      },
+      onAcceptWithDetails: (details) async {
+        if (_isDragOver) setState(() => _isDragOver = false);
+        if (widget.isLocked || details.data.worldId != widget.worldId) return;
+        await widget.onAcceptCharacter(details.data);
+      },
+      builder: (context, _, _) {
+        return ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 110),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: c.fill,
+              borderRadius: AppUiRadius.brCard,
+              border: _isDragOver ? Border.all(color: c.pri, width: 2) : null,
             ),
-            child: Row(
-              children: [
-                const Icon(Icons.drive_file_move_outlined, size: 16),
-                const SizedBox(width: 8),
-                Flexible(child: Text('移至「${g.name}」')),
-              ],
+            child: Padding(
+              padding: const EdgeInsets.all(AppUiSpace.s14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.title,
+                    style: AppUiType.body(c, weight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: AppUiSpace.s8),
+                  for (var i = 0; i < widget.characters.length; i++) ...[
+                    if (i > 0) const SizedBox(height: AppUiSpace.s8),
+                    _KanbanItemCard(
+                      key: ValueKey(
+                        'kanban_card_${widget.currentGroupId}_${widget.characters[i].id}',
+                      ),
+                      character: widget.characters[i],
+                      groups: widget.groups,
+                      currentGroupId: widget.currentGroupId,
+                      currentGroupTitle: widget.title,
+                      showGroupActions: widget.showGroupActions,
+                      isLocked: widget.isLocked,
+                      onTap: () => widget.onCharacterSelected?.call(
+                        widget.characters[i].id,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         );
+      },
+    );
+  }
+}
+
+class _KanbanItemCard extends ConsumerStatefulWidget {
+  final Character character;
+  final List<Group> groups;
+  final int? currentGroupId;
+  final String currentGroupTitle;
+  final bool showGroupActions;
+  final bool isLocked;
+  final VoidCallback onTap;
+
+  const _KanbanItemCard({
+    super.key,
+    required this.character,
+    required this.groups,
+    this.currentGroupId,
+    required this.currentGroupTitle,
+    required this.showGroupActions,
+    required this.isLocked,
+    required this.onTap,
+  });
+
+  @override
+  ConsumerState<_KanbanItemCard> createState() => _KanbanItemCardState();
+}
+
+class _KanbanItemCardState extends ConsumerState<_KanbanItemCard> {
+  final GlobalKey _moreKey = GlobalKey();
+
+  List<UiMenuItem> _buildGroupMoveItems(BuildContext context) {
+    if (!widget.showGroupActions) return const [];
+    final items = <UiMenuItem>[];
+    final others = widget.groups
+        .where((g) => g.id != widget.currentGroupId)
+        .toList();
+
+    for (final g in others) {
+      if (widget.currentGroupId != null) {
         items.add(
-          PopupMenuItem(
-            value: _KanbanGroupAction(
-              _KanbanGroupActionType.add,
-              targetGroupId: g.id,
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.group_add_outlined, size: 16),
-                const SizedBox(width: 8),
-                Flexible(child: Text('同时加入「${g.name}」')),
-              ],
+          UiMenuItem(
+            label: '移至“${g.name}”',
+            enabled: !widget.isLocked,
+            onTap: () => _runGroupOp(
+              context,
+              () => ref
+                  .read(groupActionsProvider)
+                  .moveCharacterBetweenGroups(
+                    widget.character.id,
+                    fromGroupId: widget.currentGroupId!,
+                    toGroupId: g.id,
+                  ),
             ),
           ),
         );
       } else {
         items.add(
-          PopupMenuItem(
-            value: _KanbanGroupAction(
-              _KanbanGroupActionType.add,
-              targetGroupId: g.id,
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.group_add_outlined, size: 16),
-                const SizedBox(width: 8),
-                Flexible(child: Text('加入「${g.name}」')),
-              ],
+          UiMenuItem(
+            label: '加入“${g.name}”',
+            enabled: !widget.isLocked,
+            onTap: () => _runGroupOp(
+              context,
+              () => ref
+                  .read(groupActionsProvider)
+                  .addCharacterToGroup(widget.character.id, g.id),
             ),
           ),
         );
       }
     }
 
-    if (currentGroupId != null) {
-      if (items.isNotEmpty) {
-        items.add(const PopupMenuDivider());
-      }
+    if (widget.currentGroupId != null) {
       items.add(
-        PopupMenuItem(
-          value: const _KanbanGroupAction(_KanbanGroupActionType.removeCurrent),
-          child: Row(
-            children: [
-              Icon(
-                Icons.person_remove_outlined,
-                size: 16,
-                color: theme.colorScheme.error,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  '移出「${currentGroupTitle ?? '当前分组'}」',
-                  style: TextStyle(color: theme.colorScheme.error),
+        UiMenuItem(
+          label: '移出“${widget.currentGroupTitle}”',
+          enabled: !widget.isLocked,
+          onTap: () => _runGroupOp(
+            context,
+            () => ref
+                .read(groupActionsProvider)
+                .removeCharacterFromGroup(
+                  widget.character.id,
+                  widget.currentGroupId!,
                 ),
-              ),
-            ],
           ),
         ),
       );
       items.add(
-        PopupMenuItem(
-          value: const _KanbanGroupAction(_KanbanGroupActionType.clearAll),
-          child: Row(
-            children: [
-              Icon(
-                Icons.clear_all_rounded,
-                size: 16,
-                color: theme.colorScheme.error,
-              ),
-              const SizedBox(width: 8),
-              Text('移出所有分组', style: TextStyle(color: theme.colorScheme.error)),
-            ],
+        UiMenuItem(
+          label: '移出所有分组',
+          isDanger: true,
+          enabled: !widget.isLocked,
+          onTap: () => _runGroupOp(
+            context,
+            () => ref
+                .read(groupActionsProvider)
+                .setCharacterGroups(widget.character.id, []),
           ),
         ),
       );
-    }
-
-    if (items.isEmpty) {
-      items.add(const PopupMenuItem(enabled: false, child: Text('暂无可用分组')));
     }
 
     return items;
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final statusConfig = CharacterCreationStatus.find(character.status);
+  Future<void> _runGroupOp(
+    BuildContext context,
+    Future<void> Function() op,
+  ) async {
+    try {
+      await op();
+      ref.invalidate(worldPeopleMetadataProvider(widget.character.worldId));
+    } catch (e) {
+      if (context.mounted) _showKanbanError(context, e);
+    }
+  }
 
-    final cardContent = Container(
-      width: 258,
-      padding: const EdgeInsets.all(10),
+  void _openMore(BuildContext context, {Offset? pos}) {
+    showCharacterMoreMenu(
+      context: context,
+      ref: ref,
+      character: widget.character,
+      groups: widget.groups,
+      isLocked: widget.isLocked,
+      anchorContext: pos == null ? (_moreKey.currentContext ?? context) : null,
+      anchorPosition: pos,
+      extraTopItems: _buildGroupMoveItems(context),
+    );
+  }
+
+  Widget _buildCardContent(
+    BuildContext context, {
+    required bool attachAnchorKey,
+  }) {
+    final c = context.uiColors;
+    final ch = widget.character;
+    final moreBtn = UiIconButton(
+      icon: UiIconName.more,
+      color: c.mute,
+      semanticLabel: '${ch.name}的更多操作',
+      onPressed: () => _openMore(context),
+    );
+
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: character.isPinned
-              ? theme.colorScheme.primary.withValues(alpha: 0.5)
-              : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-          width: character.isPinned ? 1.5 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
-          ),
-        ],
+        color: c.card,
+        borderRadius: AppUiRadius.brInput,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          // 头像 + 姓名 + 置顶/收藏图标
-          Row(
-            children: [
-              OcAvatar(
-                avatarPath: character.avatarPath,
-                name: character.name,
-                gender: character.gender,
-                size: 32,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      character.name,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (character.gender.isNotEmpty) ...[
-                      const SizedBox(height: 1),
-                      Text(
-                        character.gender,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (character.isPinned)
-                Icon(
-                  Icons.push_pin_rounded,
-                  size: 14,
-                  color: theme.colorScheme.primary,
-                ),
-              if (character.isFavorite) ...[
-                const SizedBox(width: 4),
-                const Icon(
-                  Icons.star_rounded,
-                  size: 15,
-                  color: Color(0xFFF59E0B),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // 底部状态微标与操作菜单
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: statusConfig.color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(4),
-                ),
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTap,
+              onSecondaryTapDown: (d) =>
+                  _openMore(context, pos: d.globalPosition),
+              child: Padding(
+                padding: const EdgeInsets.all(AppUiSpace.s8),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      statusConfig.icon,
-                      size: 11,
-                      color: statusConfig.color,
+                    CharacterPortraitImage(
+                      avatarPath: ch.avatarPath,
+                      width: 44,
+                      height: 44,
+                      borderRadius: 9,
                     ),
-                    const SizedBox(width: 3),
-                    Text(
-                      statusConfig.label,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: statusConfig.color,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        ch.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppUiType.body(c, weight: FontWeight.w500),
                       ),
                     ),
                   ],
                 ),
               ),
-              const Spacer(),
-              if (showGroupMenu)
-                PopupMenuButton<_KanbanGroupAction>(
-                  icon: const Icon(Icons.groups_outlined, size: 16),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  tooltip: '管理阵营分组',
-                  itemBuilder: _buildGroupMenuItems,
-                  onSelected: (action) =>
-                      _handleGroupAction(context, ref, action),
-                ),
-              PopupMenuButton<int>(
-                icon: const Icon(Icons.more_horiz_rounded, size: 16),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                tooltip: '修改状态',
-                itemBuilder: (context) => [
-                  for (final s in CharacterCreationStatus.all)
-                    PopupMenuItem(
-                      value: s.code,
-                      child: Row(
-                        children: [
-                          Icon(s.icon, size: 16, color: s.color),
-                          const SizedBox(width: 8),
-                          Text(s.label),
-                        ],
-                      ),
-                    ),
-                ],
-                onSelected: (newCode) async {
-                  try {
-                    await ref
-                        .read(characterActionsProvider)
-                        .updateStatus(character.id, newCode);
-                  } catch (e) {
-                    if (context.mounted) {
-                      _showKanbanErrorSnackBar(context, e);
-                    }
-                  }
-                },
-              ),
-            ],
+            ),
           ),
+          if (attachAnchorKey)
+            KeyedSubtree(key: _moreKey, child: moreBtn)
+          else
+            moreBtn,
         ],
       ),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ch = widget.character;
+    final primaryCard = _buildCardContent(context, attachAnchorKey: true);
+
+    if (widget.isLocked) return primaryCard;
 
     return OcDraggable<Character>(
-      data: character,
+      data: ch,
       feedback: Material(
-        elevation: 6,
-        borderRadius: BorderRadius.circular(8),
-        child: Opacity(opacity: 0.9, child: cardContent),
+        color: Colors.transparent,
+        child: SizedBox(
+          width: 220,
+          child: _buildCardContent(context, attachAnchorKey: false),
+        ),
       ),
-      childWhenDragging: Opacity(opacity: 0.35, child: cardContent),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: cardContent,
+      childWhenDragging: Opacity(
+        opacity: 0.4,
+        child: _buildCardContent(context, attachAnchorKey: false),
       ),
+      child: primaryCard,
     );
   }
 }

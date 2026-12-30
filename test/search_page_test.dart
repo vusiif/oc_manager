@@ -212,7 +212,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: resultTile, matching: find.text('已定稿')),
+        find.descendant(of: resultTile, matching: find.text('定稿')),
         findsOneWidget,
       );
     });

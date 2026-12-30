@@ -83,11 +83,11 @@ void main() {
 
     test('CharacterCreationStatus metadata and find fallback', () {
       expect(CharacterCreationStatus.all.length, equals(4));
-      expect(CharacterCreationStatus.find(0).label, equals('细化中'));
-      expect(CharacterCreationStatus.find(1).label, equals('构思草稿'));
-      expect(CharacterCreationStatus.find(2).label, equals('已定稿'));
-      expect(CharacterCreationStatus.find(3).label, equals('历史归档'));
-      expect(CharacterCreationStatus.find(999).label, equals('细化中')); // 默认回退
+      expect(CharacterCreationStatus.find(0).label, equals('设定中'));
+      expect(CharacterCreationStatus.find(1).label, equals('草稿'));
+      expect(CharacterCreationStatus.find(2).label, equals('定稿'));
+      expect(CharacterCreationStatus.find(3).label, equals('归档'));
+      expect(CharacterCreationStatus.find(999).label, equals('设定中')); // 默认回退
     });
 
     test('CharacterActions.updateStatus updates database state', () async {
@@ -140,14 +140,14 @@ void main() {
       await tester.pumpAndSettle();
 
       // 验证看板维度控制条
-      expect(find.text('按创作状态'), findsOneWidget);
-      expect(find.text('按阵营组织'), findsOneWidget);
+      expect(find.text('按状态'), findsOneWidget);
+      expect(find.text('按分组'), findsOneWidget);
 
       // 验证 4 列标题
-      expect(find.text('构思草稿'), findsWidgets);
-      expect(find.text('细化中'), findsWidgets);
-      expect(find.text('已定稿'), findsWidgets);
-      expect(find.text('历史归档'), findsWidgets);
+      expect(find.text('草稿'), findsWidgets);
+      expect(find.text('设定中'), findsWidgets);
+      expect(find.text('定稿'), findsWidgets);
+      expect(find.text('归档'), findsWidgets);
 
       // 验证各个角色在对应列的卡片渲染
       expect(find.text('捷风 Jett'), findsOneWidget);
@@ -177,9 +177,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // 验证表格表头
-      expect(find.text('姓名'), findsOneWidget);
-      expect(find.text('创作阶段'), findsOneWidget);
-      expect(find.text('最近更新'), findsOneWidget);
+      expect(find.text('名字'), findsOneWidget);
+      expect(find.text('状态'), findsOneWidget);
+      expect(find.text('修改'), findsOneWidget);
 
       // 验证角色行
       expect(find.text('捷风 Jett'), findsOneWidget);
@@ -195,7 +195,7 @@ void main() {
       expect(find.text('幽影 Omen'), findsNothing);
 
       // 清空搜索
-      await tester.tap(find.byIcon(Icons.clear));
+      await tester.tap(find.byTooltip('清除搜索'));
       await tester.pumpAndSettle();
 
       expect(find.text('零 Cypher'), findsOneWidget);
@@ -214,6 +214,13 @@ void main() {
     testWidgets(
       'WorldDetailPage switches between cards, kanban and table views',
       (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -231,23 +238,29 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 默认是卡片流视图
+        // 默认是卡片视图
         expect(find.text('瓦罗兰特'), findsOneWidget);
-        expect(find.byType(SegmentedButton<WorldViewMode>), findsOneWidget);
+        expect(find.text('显示：卡片'), findsOneWidget);
 
-        // 切换到看板视图
-        await tester.tap(find.byIcon(Icons.view_kanban_rounded));
+        // 通过“显示”菜单切换到看板视图
+        await tester.tap(find.text('显示：卡片'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('看板'));
         await tester.pumpAndSettle();
         expect(find.byType(WorldKanbanView), findsOneWidget);
-        expect(find.text('构思草稿'), findsWidgets);
+        expect(find.text('草稿'), findsWidgets);
 
         // 切换到表格视图
-        await tester.tap(find.byIcon(Icons.table_chart_rounded));
+        await tester.tap(find.text('显示：看板'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('表格'));
         await tester.pumpAndSettle();
         expect(find.byType(WorldTableView), findsOneWidget);
 
         // 切换回卡片视图
-        await tester.tap(find.byIcon(Icons.grid_view_rounded));
+        await tester.tap(find.text('显示：表格'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('卡片'));
         await tester.pumpAndSettle();
         expect(find.byType(WorldTableView), findsNothing);
         expect(find.byType(WorldKanbanView), findsNothing);

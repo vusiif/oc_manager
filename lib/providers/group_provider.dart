@@ -167,4 +167,70 @@ class GroupActions {
   Future<List<int>> getGroupIdsByCharacter(int characterId) async {
     return _ref.read(groupDaoProvider).getGroupIdsByCharacter(characterId);
   }
+
+  /// Atomically applies creates, renames, sort-order updates, and deletions
+  /// from the 3.0 Group Manager dialog in a single transaction.
+  Future<void> saveWorldGroups(
+    int worldId,
+    List<({int? existingId, String name})> entries,
+  ) async {
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, worldId);
+
+    await db.transaction(() async {
+      final existingGroups = await (db.select(
+        db.groups,
+      )..where((g) => g.worldId.equals(worldId))).get();
+      final existingById = {for (final g in existingGroups) g.id: g};
+
+      final cleaned = <({int? existingId, String name})>[];
+      final seenNames = <String>{};
+      for (final entry in entries) {
+        final trimmed = entry.name.trim();
+        if (trimmed.isEmpty) continue;
+        if (!seenNames.add(trimmed)) continue;
+        cleaned.add((existingId: entry.existingId, name: trimmed));
+      }
+
+      final survivingIds = cleaned
+          .map((e) => e.existingId)
+          .whereType<int>()
+          .toSet();
+
+      for (final old in existingGroups) {
+        if (!survivingIds.contains(old.id)) {
+          await (db.delete(
+            db.characterGroups,
+          )..where((cg) => cg.groupId.equals(old.id))).go();
+          await (db.delete(db.groups)..where((g) => g.id.equals(old.id))).go();
+        }
+      }
+
+      for (var i = 0; i < cleaned.length; i++) {
+        final item = cleaned[i];
+        final old = item.existingId != null
+            ? existingById[item.existingId!]
+            : null;
+        if (old != null) {
+          if (old.name != item.name || old.sortOrder != i) {
+            await db
+                .update(db.groups)
+                .replace(old.copyWith(name: item.name, sortOrder: i));
+          }
+        } else {
+          await db
+              .into(db.groups)
+              .insert(
+                GroupsCompanion(
+                  worldId: Value(worldId),
+                  name: Value(item.name),
+                  sortOrder: Value(i),
+                ),
+              );
+        }
+      }
+    });
+
+    _invalidateGroupProviders();
+  }
 }

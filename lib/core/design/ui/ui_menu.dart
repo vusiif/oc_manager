@@ -33,12 +33,13 @@ class UiMenuItem {
       enabled = false;
 }
 
-/// Opens a menu anchored near [anchorContext] on wide screens, or as a bottom
-/// sheet on narrow screens.
+/// Opens a menu anchored near [anchorPosition] or [anchorContext] on wide
+/// screens, or as a bottom sheet on narrow screens.
 Future<void> showUiMenu({
   required BuildContext context,
   required List<UiMenuItem> items,
   BuildContext? anchorContext,
+  Offset? anchorPosition,
 }) async {
   if (items.isEmpty) return;
 
@@ -78,11 +79,15 @@ Future<void> showUiMenu({
   }
 
   Rect? anchorRect;
-  final sourceCtx = anchorContext ?? context;
-  final box = sourceCtx.findRenderObject() as RenderBox?;
-  if (box != null && box.hasSize) {
-    final topLeft = box.localToGlobal(Offset.zero);
-    anchorRect = topLeft & box.size;
+  if (anchorPosition != null) {
+    anchorRect = Rect.fromLTWH(anchorPosition.dx, anchorPosition.dy, 1, 1);
+  } else {
+    final sourceCtx = anchorContext ?? context;
+    final box = sourceCtx.findRenderObject() as RenderBox?;
+    if (box != null && box.hasSize) {
+      final topLeft = box.localToGlobal(Offset.zero);
+      anchorRect = topLeft & box.size;
+    }
   }
 
   await showGeneralDialog<void>(
@@ -327,7 +332,10 @@ class _UiMenuRowState extends State<_UiMenuRow> {
                         ),
                         if (widget.item.isSelected) ...[
                           const SizedBox(width: 18),
-                          Text('✓', style: AppUiType.action(c, color: c.link)),
+                          CustomPaint(
+                            size: const Size.square(16),
+                            painter: _MenuCheckmarkPainter(color: c.link),
+                          ),
                         ],
                       ],
                     ),
@@ -340,4 +348,31 @@ class _UiMenuRowState extends State<_UiMenuRow> {
       ),
     );
   }
+}
+
+class _MenuCheckmarkPainter extends CustomPainter {
+  final Color color;
+
+  const _MenuCheckmarkPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(size.width * 0.18, size.height * 0.52)
+      ..lineTo(size.width * 0.42, size.height * 0.76)
+      ..lineTo(size.width * 0.84, size.height * 0.24);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MenuCheckmarkPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

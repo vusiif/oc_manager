@@ -6,8 +6,10 @@ import 'package:oc_manager/core/design/components/world_card.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/world/world_detail_page.dart';
 import 'package:oc_manager/features/world/world_list_page.dart';
+import 'package:oc_manager/features/world/world_people_state.dart';
 import 'package:oc_manager/providers/character_provider.dart';
 import 'package:oc_manager/providers/group_provider.dart';
+import 'package:oc_manager/providers/tag_provider.dart';
 import 'package:oc_manager/providers/world_provider.dart';
 
 void main() {
@@ -97,7 +99,7 @@ void main() {
     });
 
     testWidgets(
-      'WorldDetailPage folds secondary navigation into tools menu on narrow screens',
+      'WorldDetailPage folds view/sort/filter controls into display sheet on narrow screens',
       (tester) async {
         tester.view.physicalSize = const Size(420, 800);
         tester.view.devicePixelRatio = 1.0;
@@ -112,19 +114,24 @@ void main() {
                 1,
               ).overrideWith((ref) => Stream.value([])),
               groupsByWorldProvider(1).overrideWith((ref) => Stream.value([])),
+              tagsProvider.overrideWith((ref) => Stream.value([])),
+              worldPeopleMetadataProvider(
+                1,
+              ).overrideWith((ref) async => WorldPeopleMetadata.empty),
             ],
             child: const MaterialApp(home: WorldDetailPage(worldId: 1)),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(find.byTooltip('工具与更多操作'), findsOneWidget);
-        await tester.tap(find.byTooltip('工具与更多操作'));
+        expect(find.byTooltip('显示方式'), findsOneWidget);
+        await tester.tap(find.byTooltip('显示方式'));
         await tester.pumpAndSettle();
 
-        expect(find.text('编年史大事件'), findsOneWidget);
-        expect(find.text('世界百科 (Lore)'), findsOneWidget);
-        expect(find.text('全景数据大盘'), findsOneWidget);
+        expect(find.text('卡片'), findsOneWidget);
+        expect(find.text('看板'), findsOneWidget);
+        expect(find.text('表格'), findsOneWidget);
+        expect(find.text('只看一部分…'), findsOneWidget);
       },
     );
   });

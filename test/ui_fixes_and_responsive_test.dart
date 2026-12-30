@@ -28,11 +28,13 @@ import 'package:oc_manager/features/world/views/world_table_view.dart';
 import 'package:oc_manager/features/world/widgets/analytics_metrics_row.dart';
 import 'package:oc_manager/features/world/world_analytics_dialog.dart';
 import 'package:oc_manager/features/world/world_detail_page.dart';
+import 'package:oc_manager/features/world/world_people_state.dart';
 import 'package:oc_manager/providers/character_provider.dart';
 import 'package:oc_manager/providers/consistency_provider.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/providers/group_provider.dart';
 import 'package:oc_manager/providers/lore_provider.dart';
+import 'package:oc_manager/providers/tag_provider.dart';
 import 'package:oc_manager/providers/relation_provider.dart';
 import 'package:oc_manager/providers/revision_provider.dart';
 import 'package:oc_manager/providers/settings_provider.dart';
@@ -216,6 +218,10 @@ void main() {
                 1,
               ).overrideWith((ref) => Stream.value([pinnedDraft, normalDraft])),
               groupsByWorldProvider(1).overrideWith((ref) => Stream.value([])),
+              tagsProvider.overrideWith((ref) => Stream.value([])),
+              worldPeopleMetadataProvider(
+                1,
+              ).overrideWith((ref) async => WorldPeopleMetadata.empty),
             ],
             child: MaterialApp(
               home: WorldDetailPage(
@@ -228,11 +234,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Pinned draft should appear only once (in Pinned section, not duplicated in Drafts)
+        // Pinned draft should appear only once and sort before unpinned draft
         expect(find.text('置顶草稿角色'), findsOneWidget);
-        expect(find.text('置顶 (1)'), findsOneWidget);
-        expect(find.text('构思草稿 (1)'), findsOneWidget);
         expect(find.text('普通草稿角色'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('置顶草稿角色')).dx,
+          lessThan(tester.getTopLeft(find.text('普通草稿角色')).dx),
+        );
       },
     );
 
@@ -391,6 +399,22 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
+            overrides: [
+              worldByIdProvider(1).overrideWith(
+                (ref) async => World(
+                  id: 1,
+                  name: '表格测试世界',
+                  description: '',
+                  isLocked: false,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              ),
+              groupsByWorldProvider(1).overrideWith((ref) => Stream.value([])),
+              worldPeopleMetadataProvider(
+                1,
+              ).overrideWith((ref) async => WorldPeopleMetadata.empty),
+            ],
             child: MaterialApp(
               home: Scaffold(
                 body: WorldTableView(worldId: 1, characters: chars),
@@ -406,7 +430,7 @@ void main() {
         expect(find.text('莫甘娜'), findsNothing);
 
         // Tap clear button
-        await tester.tap(find.byIcon(Icons.clear));
+        await tester.tap(find.byTooltip('清除搜索'));
         await tester.pumpAndSettle();
 
         // Visible text in TextField must be empty and both characters restored

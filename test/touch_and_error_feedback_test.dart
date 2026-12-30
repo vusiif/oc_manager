@@ -165,10 +165,10 @@ void main() {
           body: CharacterDialog(worldId: worldId, character: character),
         ),
       );
-      expect(find.text('已定稿'), findsOneWidget);
-      await tester.tap(find.text('已定稿'));
+      expect(find.text('定稿'), findsOneWidget);
+      await tester.tap(find.text('定稿'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('历史归档').last);
+      await tester.tap(find.text('归档').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();

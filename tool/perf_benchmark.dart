@@ -29,7 +29,6 @@ import 'package:oc_manager/features/relation_editor/export/scene_exporter.dart';
 import 'package:oc_manager/features/relation_editor/geometry/scene_geometry_builder.dart';
 import 'package:oc_manager/features/relation_editor/geometry/scene_hit_tester.dart';
 import 'package:oc_manager/features/relation_editor/rendering/relation_canvas_painter.dart';
-import 'package:oc_manager/features/sidebar/tree_sidebar.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_layout_engine.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_models.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_painter.dart';
@@ -964,28 +963,24 @@ void main() {
         '${swLore.elapsedMilliseconds}ms',
       );
 
-      // 6E. TreeSidebar (expanding 1 world with 1,000 ungrouped characters)
+      // 6E. WorldDetailPage group filter switch (1,000 characters)
       await tester.pumpWidget(
         ProviderScope(
           overrides: [databaseProvider.overrideWithValue(db)],
-          child: MaterialApp(
-            home: Scaffold(
-              body: TreeSidebar(
-                selectedWorldId: worldId,
-                onSelectLocation: (_, _, _) {},
-              ),
-            ),
-          ),
+          child: MaterialApp(home: WorldDetailPage(worldId: worldId)),
         ),
       );
       await tester.pumpAndSettle();
-      final swExpand = Stopwatch()..start();
-      await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded).first);
-      await tester.pumpAndSettle();
-      swExpand.stop();
+      final swFilter = Stopwatch()..start();
+      final ungroupedChip = find.textContaining('未分组');
+      if (ungroupedChip.evaluate().isNotEmpty) {
+        await tester.tap(ungroupedChip.first);
+        await tester.pumpAndSettle();
+      }
+      swFilter.stop();
       debugPrint(
-        '[PERF] UI.TreeSidebar_expand_1000C_nonVirtualizedColumn | '
-        '${swExpand.elapsedMilliseconds}ms',
+        '[PERF] UI.WorldDetailPage_groupSwitch_1000C | '
+        '${swFilter.elapsedMilliseconds}ms',
       );
 
       await tester.pumpWidget(const SizedBox.shrink());

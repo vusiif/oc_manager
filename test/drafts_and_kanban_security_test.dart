@@ -269,7 +269,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Switch to group mode
-        await tester.tap(find.text('按阵营组织'));
+        await tester.tap(find.text('按分组'));
         await tester.pumpAndSettle();
 
         // Drag card from Group A onto Group B column -> must preserve Group A!
@@ -277,7 +277,7 @@ void main() {
         final targetColFinder = find.text('星辉学院');
         final startOffset = tester.getCenter(cardFinder);
         final endOffset =
-            tester.getCenter(targetColFinder) + const Offset(0, 120);
+            tester.getCenter(targetColFinder) + const Offset(0, 60);
 
         // Tests run as Android, where a drag starts with a long press.
         final gesture = await tester.startGesture(startOffset);
@@ -290,28 +290,27 @@ void main() {
         var memberships = await db.groupDao.getGroupIdsByCharacter(charId);
         expect(memberships.toSet(), equals({groupAId, groupBId}));
 
-        // Touch-friendly alternative: use group menu on card in Group A column to move A -> C while keeping B!
-        final groupMenuButtons = find.byTooltip('管理阵营分组');
-        expect(groupMenuButtons, findsWidgets);
-        await tester.tap(groupMenuButtons.first);
+        // Touch-friendly alternative: use character More menu on card in Group A lane to move A -> C while keeping B!
+        final moreButtons = find.byTooltip('双栖骑士的更多操作');
+        expect(moreButtons, findsWidgets);
+        await tester.tap(moreButtons.first);
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('移至「议会」'));
+        await tester.tap(find.text('移至“议会”'));
         await tester.pumpAndSettle();
 
         memberships = await db.groupDao.getGroupIdsByCharacter(charId);
         expect(memberships.toSet(), equals({groupBId, groupCId}));
 
-        // Lock world -> touch menu action must be blocked and show error SnackBar
+        // Lock world -> touch menu move/remove actions are disabled and cannot mutate memberships
         await container.read(worldActionsProvider).toggleLock(worldId);
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byTooltip('管理阵营分组').first);
+        await tester.tap(find.byTooltip('双栖骑士的更多操作').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('移出所有分组'));
+        await tester.tap(find.text('移出所有分组'), warnIfMissed: false);
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('已开启只读防误改锁定'), findsOneWidget);
         memberships = await db.groupDao.getGroupIdsByCharacter(charId);
         expect(memberships.toSet(), equals({groupBId, groupCId}));
 
@@ -354,8 +353,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('按创作状态'), findsOneWidget);
-        expect(find.text('按阵营组织'), findsOneWidget);
+        expect(find.text('按状态'), findsOneWidget);
+        expect(find.text('按分组'), findsOneWidget);
 
         await disposeWidgetTree(tester);
       },

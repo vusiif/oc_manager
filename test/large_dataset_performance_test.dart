@@ -4,12 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/analytics/world_analytics_engine.dart';
-import 'package:oc_manager/core/design/components/oc_card.dart';
 import 'package:oc_manager/core/services/global_search_service.dart';
 import 'package:oc_manager/core/util/graph_viewport_culling.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/world/views/world_table_view.dart';
 import 'package:oc_manager/features/world/world_detail_page.dart';
+import 'package:oc_manager/features/world/world_people_state.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 
 void main() {
@@ -117,7 +117,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final builtCards = tester.widgetList<OcCard>(find.byType(OcCard));
+        final builtCards = tester.widgetList<WorldPortraitCard>(
+          find.byType(WorldPortraitCard),
+        );
         expect(builtCards.length, greaterThan(0));
         expect(
           builtCards.length,
@@ -153,6 +155,7 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
+            overrides: [databaseProvider.overrideWithValue(db)],
             child: MaterialApp(
               home: Scaffold(
                 body: WorldTableView(worldId: 1, characters: chars),
@@ -171,6 +174,9 @@ void main() {
 
         expect(find.text('第 2 / 4 页 · 共 160 条'), findsOneWidget);
         expect(find.text('表格角色_051'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
       },
     );
 

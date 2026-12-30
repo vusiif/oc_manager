@@ -136,7 +136,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('星尘档案馆'), findsOneWidget);
-          expect(find.text('1 角色'), findsOneWidget);
+          expect(find.text('全部'), findsOneWidget);
           expect(find.text('艾莉丝'), findsOneWidget);
           expect(tester.takeException(), isNull);
 

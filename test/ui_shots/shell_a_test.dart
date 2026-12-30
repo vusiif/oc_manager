@@ -173,12 +173,12 @@ void main() {
         );
         expect(chip.selected, isTrue);
 
-        // Verify temporary Step-1 group manager entry opens
+        // Verify Group Manager dialog opens and closes cleanly
         await tester.tap(find.text('管理分组'));
         await tester.pumpAndSettle();
         expect(find.byType(UiDialog), findsOneWidget);
         expect(find.text('新建分组'), findsOneWidget);
-        await tester.tap(find.text('完成'));
+        await tester.tap(find.text('取消'));
         await tester.pumpAndSettle();
 
         // Enter character detail and verify Esc returns to world, then Home
