@@ -218,18 +218,18 @@ void main() {
         await tester.pumpAndSettle();
 
         // Verify title & entity name
-        expect(find.text('设定版本历史与快照恢复'), findsOneWidget);
-        expect(find.textContaining('梅林'), findsWidgets);
+        expect(find.text('梅林的修改记录'), findsOneWidget);
+        expect(find.text('和现在相比'), findsOneWidget);
 
-        // Verify snapshot item in list and preview panel header
-        expect(find.text('最初设定'), findsNWidgets(2));
+        // Verify snapshot item in list
+        expect(find.text('最初设定'), findsOneWidget);
 
-        // Verify content preview
-        expect(find.text('第一代人设：隐世贤者'), findsOneWidget);
+        // Verify diff content rendered
+        expect(find.textContaining('第一代人设：隐世贤者'), findsOneWidget);
 
         // Verify action buttons
-        expect(find.text('恢复为此版本'), findsOneWidget);
-        expect(find.text('保存新快照'), findsOneWidget);
+        expect(find.text('恢复到这一版…'), findsOneWidget);
+        expect(find.text('记下现在这一版'), findsOneWidget);
       },
     );
   });

@@ -67,17 +67,17 @@ void main() {
 
         // 验证标题与基本信息渲染
         expect(find.textContaining('极光骑士罗兰'), findsWidgets);
-        expect(find.text('导出 PNG 海报'), findsOneWidget);
-        expect(find.text('排版视觉风格'), findsOneWidget);
+        expect(find.text('保存图片'), findsOneWidget);
+        expect(find.text('样子'), findsOneWidget);
 
         // 切换风格并验证
-        await tester.tap(find.text('古典传奇风'));
+        await tester.tap(find.text('古典'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('赛博霓虹风'));
+        await tester.tap(find.text('霓虹'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('绝密档案风'));
+        await tester.tap(find.text('档案'));
         await tester.pumpAndSettle();
 
         // 卸载 Widget 树

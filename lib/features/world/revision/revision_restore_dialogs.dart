@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/design/ui/ui.dart';
 import '../../../data/database/app_database.dart';
 import '../../../core/history/diff/character_revision_diff.dart';
 import '../../../core/history/diff/lore_revision_diff.dart';
@@ -54,139 +55,80 @@ class RevisionRestoreDialogs {
       restoreTags = true;
     }
 
-    final confirmed = await showDialog<bool>(
+    final dt = revision.createdAt;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final d = DateTime(dt.year, dt.month, dt.day);
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final diffDays = today.difference(d).inDays;
+    final whenText = diffDays == 0
+        ? '今天 $hh:$mm'
+        : diffDays == 1
+        ? '昨天 $hh:$mm'
+        : '${dt.month} 月 ${dt.day} 日';
+
+    final confirmed = await showUiDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) {
+          final c = dialogCtx.uiColors;
           final options = SelectiveRestoreOptions(
             restoreBasicInfo: restoreBasic,
             restoreDescription: restoreDesc,
             restoreCustomFields: restoreCustom,
             restoreTags: restoreTags,
           );
-          final affectedCount = diff.countAffectedFields(options);
 
-          return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            title: Row(
+          return UiDialog(
+            title: '恢复哪些内容',
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(
-                  Icons.restore_rounded,
-                  color: Theme.of(context).colorScheme.primary,
-                  size: 22,
+                Text(
+                  '恢复到“${revision.title}”（$whenText）。没有勾选的保持现在的样子。',
+                  style: AppUiType.body(c),
                 ),
-                const SizedBox(width: 8),
-                const Text('选择性安全恢复历史设定'),
+                const SizedBox(height: AppUiSpace.s14),
+                UiCheckbox(
+                  label: '小传',
+                  subtitle: diff.hasDescriptionChanges ? '有改动' : '没有改动',
+                  value: restoreDesc,
+                  onChanged: (val) => setDialogState(() => restoreDesc = val),
+                ),
+                UiCheckbox(
+                  label: '名字、性别和图片',
+                  subtitle: diff.hasBasicInfoChanges ? '有改动' : '没有改动',
+                  value: restoreBasic,
+                  onChanged: (val) => setDialogState(() => restoreBasic = val),
+                ),
+                UiCheckbox(
+                  label: '资料',
+                  subtitle: diff.hasCustomFieldChanges ? '有改动' : '没有改动',
+                  value: restoreCustom,
+                  onChanged: (val) => setDialogState(() => restoreCustom = val),
+                ),
+                UiCheckbox(
+                  label: '标签',
+                  subtitle: diff.hasTagChanges ? '有改动' : '没有改动',
+                  value: restoreTags,
+                  onChanged: (val) => setDialogState(() => restoreTags = val),
+                ),
+                const SizedBox(height: AppUiSpace.s14),
+                Text('恢复之前会先记下现在的内容，随时可以换回来。', style: AppUiType.caption(c)),
               ],
             ),
-            content: SizedBox(
-              width: 440,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.primary.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '准备将设定回滚至快照 “${revision.title}”。\n系统将在恢复前自动为您创建当前最新状态的归档备份，且人物既有的关联关系与相册媒体绝对不会丢失。',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.5,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      '请选择要恢复的设定维度：',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    CheckboxListTile(
-                      value: restoreDesc,
-                      onChanged: (val) =>
-                          setDialogState(() => restoreDesc = val ?? false),
-                      title: const Text('人设小传正文 (Description)'),
-                      subtitle: Text(
-                        diff.hasDescriptionChanges
-                            ? '差异: ${diff.charCountDelta >= 0 ? "+" : ""}${diff.charCountDelta} 字'
-                            : '小传无内容差异',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                    ),
-                    CheckboxListTile(
-                      value: restoreBasic,
-                      onChanged: (val) =>
-                          setDialogState(() => restoreBasic = val ?? false),
-                      title: const Text('基本信息 (姓名、性别、年龄、立绘)'),
-                      subtitle: Text(
-                        diff.hasBasicInfoChanges ? '存在姓名/性别/立绘变动' : '基本信息无差异',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                    ),
-                    CheckboxListTile(
-                      value: restoreCustom,
-                      onChanged: (val) =>
-                          setDialogState(() => restoreCustom = val ?? false),
-                      title: const Text('自定义扩展属性 (Custom Fields)'),
-                      subtitle: Text(
-                        diff.hasCustomFieldChanges ? '存在键值对属性差异' : '属性无差异',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                    ),
-                    CheckboxListTile(
-                      value: restoreTags,
-                      onChanged: (val) =>
-                          setDialogState(() => restoreTags = val ?? false),
-                      title: const Text('角色所属标签体系 (Tags)'),
-                      subtitle: Text(
-                        diff.hasTagChanges ? '存在标签增减变动' : '标签无差异',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '本次还原将影响约 $affectedCount 项字段变动。',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
             actions: [
-              TextButton(
+              UiButton.quiet(
+                label: '取消',
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('取消'),
               ),
-              FilledButton(
+              UiButton.primary(
+                label: '恢复',
                 onPressed: options.hasAnySelected
                     ? () => Navigator.pop(ctx, true)
                     : null,
-                child: const Text('确认并安全恢复'),
               ),
             ],
           );

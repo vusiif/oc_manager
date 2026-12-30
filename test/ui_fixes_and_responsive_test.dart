@@ -551,6 +551,9 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
 
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(() async => db.close());
+
         final character = Character(
           id: 1,
           worldId: 1,
@@ -580,11 +583,22 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              databaseProvider.overrideWithValue(db),
               revisionsProvider((
                 entityType: 'character',
                 entityId: 1,
               )).overrideWith((ref) async => revisions),
               characterByIdProvider(1).overrideWith((ref) async => character),
+              worldByIdProvider(1).overrideWith(
+                (ref) async => World(
+                  id: 1,
+                  name: '历史测试世界',
+                  description: '',
+                  isLocked: false,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              ),
             ],
             child: MaterialApp(
               home: Scaffold(
@@ -602,13 +616,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Snapshot list view renders cleanly
+        // Snapshot list view & diff workspace render cleanly at 360px
         expect(find.text('初版快照'), findsOneWidget);
 
-        // Tapping snapshot switches cleanly to diff workspace view
         await tester.tap(find.text('初版快照'));
         await tester.pumpAndSettle();
-        expect(find.text('差异与恢复'), findsOneWidget);
+        expect(find.text('和现在相比'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));

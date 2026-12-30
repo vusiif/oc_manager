@@ -1,23 +1,26 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../core/design/ui/ui.dart';
 import '../../core/history/diff/character_revision_diff.dart';
 import '../../core/history/diff/lore_revision_diff.dart';
+import '../../core/history/diff/text_diff_util.dart';
 import '../../core/history/models/character_snapshot.dart';
+import '../../core/history/models/event_snapshot.dart';
 import '../../core/history/models/lore_snapshot.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../data/database/daos/revision_dao.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/revision_provider.dart';
-import 'revision/character_revision_workspace.dart';
-import 'revision/event_revision_workspace.dart';
-import 'revision/lore_revision_workspace.dart';
+import '../../providers/world_provider.dart';
 import 'revision/revision_create_snapshot_dialog.dart';
-import 'revision/revision_list_sidebar.dart';
 import 'revision/revision_restore_dialogs.dart';
 
-/// 设定版本历史、差异对比与选择性恢复工作台 (HISTORY-001 ~ HISTORY-004)
+/// 3.0 Revision History dialog (`d-13` & `d-14`):
+/// Works for characters, lore entities, and timeline events with live diff
+/// comparison ("和现在相比"), milestone protection ("永久保留"), snapshot
+/// creation ("记下现在这一版"), and selective restore ("恢复到这一版…").
 class RevisionHistoryDialog extends ConsumerStatefulWidget {
   final int worldId;
   final String entityType; // 'character', 'lore', 'event'
@@ -54,7 +57,7 @@ class RevisionHistoryDialog extends ConsumerStatefulWidget {
     TimelineEvent? event,
     Future<void> Function(EntityRevision revision)? onRestore,
   }) {
-    return showDialog(
+    return showUiDialog<void>(
       context: context,
       builder: (_) => RevisionHistoryDialog(
         worldId: worldId,
@@ -75,25 +78,11 @@ class RevisionHistoryDialog extends ConsumerStatefulWidget {
       _RevisionHistoryDialogState();
 }
 
-class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
-    with SingleTickerProviderStateMixin {
-  EntityRevision? _selectedRevision;
-  bool _mobileShowWorkspace = false;
-  late TabController _tabController;
+class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog> {
+  int? _selectedRevisionId;
+  bool _isBusy = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 2, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  Character? _getEffectiveCharacter() {
+  Character? _effectiveCharacter() {
     if (widget.character != null) return widget.character;
     if (widget.entityType == 'character') {
       return ref.watch(characterByIdProvider(widget.entityId)).value;
@@ -101,19 +90,14 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
     return null;
   }
 
-  /// Runs [action] and shows why it failed, for example on a locked world.
   Future<bool> _guarded(Future<void> Function() action) async {
     try {
       await action();
       return true;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e is WorldLockedException ? '$e' : '操作失败：$e'),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        final msg = e is WorldLockedException ? e.toString() : '操作失败：$e';
+        showUiToast(context, msg);
       }
       return false;
     }
@@ -122,103 +106,61 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
   Future<void> _createSnapshot() async {
     final result = await showCreateSnapshotDialog(context);
     if (result == null || !mounted) return;
-
-    await _guarded(() => _recordSnapshot(result));
-  }
-
-  Future<void> _recordSnapshot(SnapshotDialogResult result) async {
-    final actions = ref.read(revisionActionsProvider);
-    final customTitle = result.title;
-    final customNote = result.note;
-    final isMilestone = result.isMilestone;
-
-    final character = _getEffectiveCharacter();
-    if (character != null) {
-      await actions.recordCharacterSnapshot(
-        character: character,
-        title: customTitle.isNotEmpty ? customTitle : null,
-        source: 'manual',
-        isMilestone: isMilestone,
-        note: customNote.isNotEmpty ? customNote : null,
-      );
-    } else if (widget.lore != null) {
-      await actions.recordLoreSnapshot(
-        lore: widget.lore!,
-        title: customTitle.isNotEmpty ? customTitle : null,
-        source: 'manual',
-        isMilestone: isMilestone,
-        note: customNote.isNotEmpty ? customNote : null,
-      );
-    } else if (widget.event != null) {
-      await actions.recordEventSnapshot(
-        event: widget.event!,
-        title: customTitle.isNotEmpty ? customTitle : null,
-        source: 'manual',
-        isMilestone: isMilestone,
-        note: customNote.isNotEmpty ? customNote : null,
-      );
-    } else {
-      await actions.recordRevision(
-        worldId: widget.worldId,
-        entityType: widget.entityType,
-        entityId: widget.entityId,
-        content: widget.currentContent,
-        title: customTitle.isNotEmpty ? customTitle : null,
-      );
+    setState(() => _isBusy = true);
+    try {
+      await _guarded(() async {
+        final actions = ref.read(revisionActionsProvider);
+        final title = result.title.trim().isNotEmpty
+            ? result.title.trim()
+            : null;
+        final note = result.note.trim().isNotEmpty ? result.note.trim() : null;
+        final character = _effectiveCharacter();
+        if (character != null) {
+          await actions.recordCharacterSnapshot(
+            character: character,
+            title: title,
+            source: 'manual',
+            isMilestone: result.isMilestone,
+            note: note,
+          );
+        } else if (widget.lore != null) {
+          await actions.recordLoreSnapshot(
+            lore: widget.lore!,
+            title: title,
+            source: 'manual',
+            isMilestone: result.isMilestone,
+            note: note,
+          );
+        } else if (widget.event != null) {
+          await actions.recordEventSnapshot(
+            event: widget.event!,
+            title: title,
+            source: 'manual',
+            isMilestone: result.isMilestone,
+            note: note,
+          );
+        } else {
+          await actions.recordRevision(
+            worldId: widget.worldId,
+            entityType: widget.entityType,
+            entityId: widget.entityId,
+            content: widget.currentContent,
+            title: title,
+          );
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
     }
   }
 
-  Future<void> _handleDelete(EntityRevision revision) async {
-    final isMilestone = RevisionDao.isMilestoneContent(revision.content);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('确认删除此快照？'),
-        content: Text(
-          isMilestone
-              ? '该快照已被标记为【重要里程碑快照 (⭐)】，确认仍要永久删除 “${revision.title}” 吗？'
-              : '确认删除快照 “${revision.title}” 吗？',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      final deleted = await _guarded(
-        () => ref
-            .read(revisionActionsProvider)
-            .deleteRevision(
-              revision.id,
-              entityType: widget.entityType,
-              entityId: widget.entityId,
-            ),
-      );
-      if (deleted && mounted && _selectedRevision?.id == revision.id) {
-        setState(() => _selectedRevision = null);
-      }
-    }
-  }
-
-  Future<void> _toggleMilestone(EntityRevision revision) async {
-    final isMilestone = RevisionDao.isMilestoneContent(revision.content);
+  Future<void> _toggleMilestone(EntityRevision rev) async {
+    final isMilestone = RevisionDao.isMilestoneContent(rev.content);
     await _guarded(
       () => ref
           .read(revisionActionsProvider)
           .toggleMilestone(
-            revisionId: revision.id,
+            revisionId: rev.id,
             isMilestone: !isMilestone,
             entityType: widget.entityType,
             entityId: widget.entityId,
@@ -226,72 +168,126 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
     );
   }
 
-  Future<void> _restoreCharacter(EntityRevision revision) async {
-    final character = _getEffectiveCharacter();
-    final baseSnapshot = CharacterSnapshot.parse(
-      revision.content,
-      defaultName: widget.entityName,
-      defaultTimestamp: revision.createdAt,
+  Future<void> _confirmDelete(EntityRevision rev) async {
+    final confirmed = await showUiDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => UiDialog(
+        title: '删除这条记录？',
+        mini: true,
+        body: Text(
+          '只删除这条记录，现在的内容不受影响。',
+          style: AppUiType.body(dialogCtx.uiColors),
+        ),
+        actions: [
+          UiButton.quiet(
+            label: '取消',
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+          ),
+          UiButton.dangerConfirm(
+            label: '删除记录',
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+          ),
+        ],
+      ),
     );
-    final currentSnapshot = character != null
-        ? await ref
-              .read(revisionActionsProvider)
-              .buildCurrentCharacterSnapshot(character)
-        : CharacterSnapshot(
-            name: widget.entityName,
-            description: widget.currentContent,
-            timestamp: DateTime.now(),
-          );
-    if (!mounted) return;
-    final diff = CharacterRevisionDiffEngine.compare(
-      base: baseSnapshot,
-      current: currentSnapshot,
+    if (confirmed != true || !mounted) return;
+    final ok = await _guarded(
+      () => ref
+          .read(revisionActionsProvider)
+          .deleteRevision(
+            rev.id,
+            entityType: widget.entityType,
+            entityId: widget.entityId,
+          ),
     );
-
-    RevisionRestoreDialogs.showCharacterSelectiveRestoreDialog(
-      context,
-      ref,
-      revision: revision,
-      diff: diff,
-      character: character,
-      onFallbackRestore: widget.onRestore,
-    );
+    if (ok && mounted && _selectedRevisionId == rev.id) {
+      setState(() => _selectedRevisionId = null);
+    }
   }
 
-  void _restoreLore(EntityRevision revision, LoreEntity lore) {
-    final baseSnapshot = LoreSnapshot.parse(
-      revision.content,
-      defaultName: lore.name,
-      defaultType: lore.entityType,
-      defaultTimestamp: revision.createdAt,
-    );
-    final currentSnapshot = LoreSnapshot.fromEntity(lore);
-    final diff = LoreRevisionDiffEngine.compare(
-      base: baseSnapshot,
-      current: currentSnapshot,
-    );
+  Future<void> _handleRestore(EntityRevision rev) async {
+    final character = _effectiveCharacter();
+    if (widget.entityType == 'character' && character != null) {
+      final currentSnap = await ref
+          .read(revisionActionsProvider)
+          .buildCurrentCharacterSnapshot(character);
+      final baseSnap = CharacterSnapshot.parse(
+        rev.content,
+        defaultName: character.name,
+        defaultTimestamp: rev.createdAt,
+      );
+      final diff = CharacterRevisionDiffEngine.compare(
+        base: baseSnap,
+        current: currentSnap,
+      );
+      if (!mounted) return;
+      await RevisionRestoreDialogs.showCharacterSelectiveRestoreDialog(
+        context,
+        ref,
+        revision: rev,
+        diff: diff,
+        character: character,
+        onFallbackRestore: widget.onRestore,
+      );
+      return;
+    }
 
-    RevisionRestoreDialogs.showLoreSelectiveRestoreDialog(
-      context,
-      ref,
-      revision: revision,
-      diff: diff,
-      lore: lore,
-    );
+    if (widget.entityType == 'lore' && widget.lore != null) {
+      final currentSnap = ref
+          .read(revisionActionsProvider)
+          .buildCurrentLoreSnapshot(widget.lore!);
+      final baseSnap = LoreSnapshot.parse(
+        rev.content,
+        defaultName: widget.lore!.name,
+        defaultTimestamp: rev.createdAt,
+      );
+      final diff = LoreRevisionDiffEngine.compare(
+        base: baseSnap,
+        current: currentSnap,
+      );
+      await RevisionRestoreDialogs.showLoreSelectiveRestoreDialog(
+        context,
+        ref,
+        revision: rev,
+        diff: diff,
+        lore: widget.lore!,
+      );
+      return;
+    }
+
+    if (widget.entityType == 'event' && widget.event != null) {
+      await RevisionRestoreDialogs.showEventRestoreDialog(
+        context,
+        ref,
+        revision: rev,
+        event: widget.event!,
+      );
+      return;
+    }
+
+    if (widget.onRestore != null) {
+      await _guarded(() => widget.onRestore!(rev));
+    }
   }
 
-  void _restoreEvent(EntityRevision revision, TimelineEvent event) {
-    RevisionRestoreDialogs.showEventRestoreDialog(
-      context,
-      ref,
-      revision: revision,
-      event: event,
-    );
+  String _formatRevisionTime(DateTime dt) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final d = DateTime(dt.year, dt.month, dt.day);
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final diffDays = today.difference(d).inDays;
+    if (diffDays == 0) return '今天 $hh:$mm';
+    if (diffDays == 1) return '昨天 $hh:$mm';
+    return '${dt.month} 月 ${dt.day} 日';
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.uiColors;
+    final isWide = context.isUiWide;
+    final isLocked =
+        ref.watch(worldByIdProvider(widget.worldId)).value?.isLocked ?? false;
     final revisionsAsync = ref.watch(
       revisionsProvider((
         entityType: widget.entityType,
@@ -299,326 +295,513 @@ class _RevisionHistoryDialogState extends ConsumerState<RevisionHistoryDialog>
       )),
     );
 
-    final isCompactScreen = MediaQuery.sizeOf(context).width < 720;
+    final revisions = revisionsAsync.value ?? const <EntityRevision>[];
+    final selected =
+        revisions.where((r) => r.id == _selectedRevisionId).firstOrNull ??
+        (revisions.isNotEmpty ? revisions.first : null);
 
-    return Dialog(
-      insetPadding: isCompactScreen
-          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 16)
-          : null,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 880, maxHeight: 760),
+    Widget buildBody() {
+      if (revisionsAsync.isLoading && revisions.isEmpty) {
+        return const UiDelayedLoading(placeholder: UiSkeleton(height: 160));
+      }
+      if (revisionsAsync.hasError) {
+        return UiErrorState(
+          onRetry: () => ref.invalidate(
+            revisionsProvider((
+              entityType: widget.entityType,
+              entityId: widget.entityId,
+            )),
+          ),
+        );
+      }
+      if (revisions.isEmpty) {
+        return const UiEmptyState(
+          title: '还没有修改记录',
+          description: '点下面的“记下现在这一版”，随时留存一版备份。',
+        );
+      }
+
+      final listWidget = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final rev in revisions)
+            _RevisionListTile(
+              title: rev.title,
+              subtitle: _formatRevisionTime(rev.createdAt),
+              isMilestone: RevisionDao.isMilestoneContent(rev.content),
+              selected: selected?.id == rev.id,
+              onTap: () => setState(() => _selectedRevisionId = rev.id),
+            ),
+        ],
+      );
+
+      final diffPane = selected == null
+          ? const SizedBox.shrink()
+          : _RevisionDiffPane(
+              worldId: widget.worldId,
+              entityType: widget.entityType,
+              entityName: widget.entityName,
+              currentContent: widget.currentContent,
+              revision: selected,
+              character: _effectiveCharacter(),
+              lore: widget.lore,
+              event: widget.event,
+              isLocked: isLocked,
+              onToggleMilestone: () => _toggleMilestone(selected),
+              onDelete: () => _confirmDelete(selected),
+            );
+
+      if (isWide) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 240, child: listWidget),
+            const SizedBox(width: 20),
+            Expanded(child: diffPane),
+          ],
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          listWidget,
+          const SizedBox(height: AppUiSpace.s22),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: c.line)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(top: AppUiSpace.s16),
+              child: diffPane,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return UiDialog(
+      title: '${widget.entityName}的修改记录',
+      large: true,
+      body: buildBody(),
+      actions: isLocked
+          ? null
+          : [
+              UiButton.quiet(
+                label: '记下现在这一版',
+                onPressed: _isBusy ? null : _createSnapshot,
+              ),
+              UiButton.primary(
+                label: '恢复到这一版…',
+                onPressed: (_isBusy || selected == null)
+                    ? null
+                    : () => _handleRestore(selected),
+              ),
+            ],
+    );
+  }
+}
+
+class _RevisionListTile extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final bool isMilestone;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _RevisionListTile({
+    required this.title,
+    required this.subtitle,
+    required this.isMilestone,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: AppUiRadius.brButton,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected ? c.fill : Colors.transparent,
+          borderRadius: AppUiRadius.brButton,
+        ),
         child: Padding(
-          padding: EdgeInsets.all(isCompactScreen ? 14 : 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
             children: [
-              // 顶栏：标题与操作
-              if (isCompactScreen)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.12,
-                            ),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Icon(
-                            Icons.history_rounded,
-                            color: theme.colorScheme.primary,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '设定版本历史与快照恢复',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                '${widget.entityName} · 版本追踪与差异比对',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.outline,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => Navigator.pop(context),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton.tonalIcon(
-                        onPressed: _createSnapshot,
-                        icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                        label: const Text('保存新快照'),
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              else
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primary.withValues(
-                          alpha: 0.12,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        Icons.history_rounded,
-                        color: theme.colorScheme.primary,
-                        size: 22,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '设定版本历史与快照恢复',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            '${widget.entityName} · 本地版本追踪、全字段差异比对与选择性恢复',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.outline,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: _createSnapshot,
-                      icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-                      label: const Text('保存新快照'),
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
-                ),
-              const SizedBox(height: 12),
-
               Expanded(
-                child: revisionsAsync.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (err, _) => Center(child: Text('加载历史快照失败：$err')),
-                  data: (revisions) {
-                    if (revisions.isEmpty) {
-                      return _buildEmptyRevisions(context);
-                    }
-
-                    _selectedRevision ??= revisions.first;
-                    if (!revisions.any((r) => r.id == _selectedRevision?.id)) {
-                      _selectedRevision = revisions.first;
-                    }
-
-                    return LayoutBuilder(
-                      builder: (context, constraints) {
-                        final isNarrow =
-                            isCompactScreen || constraints.maxWidth < 620;
-                        if (isNarrow) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SegmentedButton<bool>(
-                                segments: [
-                                  ButtonSegment<bool>(
-                                    value: false,
-                                    icon: const Icon(
-                                      Icons.list_alt_rounded,
-                                      size: 16,
-                                    ),
-                                    label: Text('快照列表 (${revisions.length})'),
-                                  ),
-                                  const ButtonSegment<bool>(
-                                    value: true,
-                                    icon: Icon(
-                                      Icons.difference_outlined,
-                                      size: 16,
-                                    ),
-                                    label: Text('差异与恢复'),
-                                  ),
-                                ],
-                                selected: {_mobileShowWorkspace},
-                                onSelectionChanged: (set) => setState(
-                                  () => _mobileShowWorkspace = set.first,
-                                ),
-                                style: const ButtonStyle(
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Expanded(
-                                child: _mobileShowWorkspace
-                                    ? (_selectedRevision != null
-                                          ? _buildRightWorkspace(
-                                              context,
-                                              _selectedRevision!,
-                                            )
-                                          : const SizedBox())
-                                    : SizedBox(
-                                        width: double.infinity,
-                                        child: RevisionListSidebar(
-                                          revisions: revisions,
-                                          selectedRevision: _selectedRevision,
-                                          onSelectRevision: (rev) =>
-                                              setState(() {
-                                                _selectedRevision = rev;
-                                                _mobileShowWorkspace = true;
-                                              }),
-                                          onToggleMilestone: _toggleMilestone,
-                                        ),
-                                      ),
-                              ),
-                            ],
-                          );
-                        }
-
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // 左侧版本列表栏 (290 宽)
-                            RevisionListSidebar(
-                              revisions: revisions,
-                              selectedRevision: _selectedRevision,
-                              onSelectRevision: (rev) =>
-                                  setState(() => _selectedRevision = rev),
-                              onToggleMilestone: _toggleMilestone,
-                            ),
-                            const SizedBox(width: 16),
-
-                            // 右侧工作区
-                            Expanded(
-                              child: _selectedRevision != null
-                                  ? _buildRightWorkspace(
-                                      context,
-                                      _selectedRevision!,
-                                    )
-                                  : const SizedBox(),
-                            ),
-                          ],
-                        );
-                      },
-                    );
-                  },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: AppUiType.body(c, weight: FontWeight.w600),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: AppUiType.caption(c)),
+                  ],
                 ),
               ),
+              if (isMilestone) ...[
+                const SizedBox(width: AppUiSpace.s8),
+                Text('永久保留', style: AppUiType.caption(c)),
+              ],
             ],
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _buildEmptyRevisions(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.history_toggle_off_rounded,
-              size: 56,
-              color: theme.colorScheme.outline,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '暂无历史版本快照',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
+class _RevisionDiffPane extends ConsumerWidget {
+  final int worldId;
+  final String entityType;
+  final String entityName;
+  final String currentContent;
+  final EntityRevision revision;
+  final Character? character;
+  final LoreEntity? lore;
+  final TimelineEvent? event;
+  final bool isLocked;
+  final VoidCallback onToggleMilestone;
+  final VoidCallback onDelete;
+
+  const _RevisionDiffPane({
+    required this.worldId,
+    required this.entityType,
+    required this.entityName,
+    required this.currentContent,
+    required this.revision,
+    required this.character,
+    required this.lore,
+    required this.event,
+    required this.isLocked,
+    required this.onToggleMilestone,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.uiColors;
+    final isMilestone = RevisionDao.isMilestoneContent(revision.content);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('和现在相比', style: AppUiType.sectionTitle(c)),
+        const SizedBox(height: AppUiSpace.s14),
+        _buildDiffContent(context, ref),
+        if (!isLocked) ...[
+          const SizedBox(height: AppUiSpace.s16),
+          Wrap(
+            spacing: AppUiSpace.s8,
+            runSpacing: AppUiSpace.s8,
+            children: [
+              UiButton.quiet(
+                label: isMilestone ? '不再永久保留' : '永久保留',
+                onPressed: onToggleMilestone,
               ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '在人设修改演进过程中，您可以随时保存快照或标记里程碑；支持全字段差异对比与选择性安全还原。',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.outline,
-              ),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: _createSnapshot,
-              icon: const Icon(Icons.bookmark_add_outlined, size: 16),
-              label: const Text('保存当前内容为第一条快照'),
-            ),
-          ],
-        ),
-      ),
+              UiButton.danger(label: '删除这条记录', onPressed: onDelete),
+            ],
+          ),
+        ],
+      ],
     );
   }
 
-  Widget _buildRightWorkspace(BuildContext context, EntityRevision revision) {
-    if (widget.lore != null) {
-      return LoreRevisionWorkspace(
-        revision: revision,
-        lore: widget.lore!,
-        tabController: _tabController,
-        onDelete: () => _handleDelete(revision),
-        onRestore: () => _restoreLore(revision, widget.lore!),
-      );
-    }
-    if (widget.event != null) {
-      return EventRevisionWorkspace(
-        revision: revision,
-        event: widget.event!,
-        tabController: _tabController,
-        onDelete: () => _handleDelete(revision),
-        onRestore: () => _restoreEvent(revision, widget.event!),
+  Widget _buildDiffContent(BuildContext context, WidgetRef ref) {
+    final c = context.uiColors;
+
+    if (entityType == 'character' && character != null) {
+      return FutureBuilder<CharacterSnapshot>(
+        future: ref
+            .read(revisionActionsProvider)
+            .buildCurrentCharacterSnapshot(character!),
+        builder: (context, snap) {
+          if (!snap.hasData) {
+            return const UiSkeleton(height: 64);
+          }
+          final currentSnap = snap.data!;
+          final baseSnap = CharacterSnapshot.parse(
+            revision.content,
+            defaultName: character!.name,
+            defaultTimestamp: revision.createdAt,
+          );
+          final diff = CharacterRevisionDiffEngine.compare(
+            base: baseSnap,
+            current: currentSnap,
+          );
+          if (!diff.hasAnyChanges) {
+            return Text('这一版和现在的内容相同。', style: AppUiType.body(c));
+          }
+
+          final rows = <({String label, String oldText, String newText})>[];
+          for (final f in diff.basicFieldDiffs.where((x) => x.hasChanged)) {
+            rows.add((
+              label: f.label ?? f.key,
+              oldText: f.oldValue ?? '',
+              newText: f.newValue ?? '',
+            ));
+          }
+          for (final f in diff.customFieldDiffs.where((x) => x.hasChanged)) {
+            rows.add((
+              label: f.label ?? f.key,
+              oldText: f.oldValue ?? '',
+              newText: f.newValue ?? '',
+            ));
+          }
+          if (diff.hasDescriptionChanges) {
+            rows.add((
+              label: '小传',
+              oldText: baseSnap.description,
+              newText: currentSnap.description,
+            ));
+          }
+          if (diff.hasTagChanges) {
+            rows.add((
+              label: '标签',
+              oldText: baseSnap.tags.join('、'),
+              newText: currentSnap.tags.join('、'),
+            ));
+          }
+
+          return _DiffRowsBlock(rows: rows);
+        },
       );
     }
 
-    final character = _getEffectiveCharacter();
-    return CharacterRevisionWorkspace(
-      revision: revision,
-      character: character,
-      entityName: widget.entityName,
-      currentContent: widget.currentContent,
-      tabController: _tabController,
-      onDelete: () => _handleDelete(revision),
-      onRestore: () => _restoreCharacter(revision),
+    if (entityType == 'lore' && lore != null) {
+      final currentSnap = ref
+          .read(revisionActionsProvider)
+          .buildCurrentLoreSnapshot(lore!);
+      final baseSnap = LoreSnapshot.parse(
+        revision.content,
+        defaultName: lore!.name,
+        defaultTimestamp: revision.createdAt,
+      );
+      final diff = LoreRevisionDiffEngine.compare(
+        base: baseSnap,
+        current: currentSnap,
+      );
+      if (!diff.hasAnyChanges) {
+        return Text('这一版和现在的内容相同。', style: AppUiType.body(c));
+      }
+      final rows = <({String label, String oldText, String newText})>[
+        if (baseSnap.name != currentSnap.name)
+          (label: '名称', oldText: baseSnap.name, newText: currentSnap.name),
+        if (baseSnap.summary != currentSnap.summary)
+          (
+            label: '一句话介绍',
+            oldText: baseSnap.summary,
+            newText: currentSnap.summary,
+          ),
+        if (baseSnap.content != currentSnap.content)
+          (
+            label: '详细内容',
+            oldText: baseSnap.content,
+            newText: currentSnap.content,
+          ),
+      ];
+      if (rows.isEmpty) {
+        return Text('这一版在标签或资料项上有改动。', style: AppUiType.body(c));
+      }
+      return _DiffRowsBlock(rows: rows);
+    }
+
+    if (entityType == 'event' && event != null) {
+      final baseSnap = EventSnapshot.parse(
+        revision.content,
+        defaultTitle: event!.title,
+        defaultTimestamp: revision.createdAt,
+      );
+      final rows = <({String label, String oldText, String newText})>[
+        if (baseSnap.year != event!.year)
+          (label: '时间', oldText: baseSnap.year, newText: event!.year),
+        if (baseSnap.title != event!.title)
+          (label: '标题', oldText: baseSnap.title, newText: event!.title),
+        if (baseSnap.description != event!.description)
+          (
+            label: '经过',
+            oldText: baseSnap.description,
+            newText: event!.description,
+          ),
+      ];
+      if (rows.isEmpty) {
+        return Text('这一版和现在的内容相同。', style: AppUiType.body(c));
+      }
+      return _DiffRowsBlock(rows: rows);
+    }
+
+    // Plain-text fallback
+    final oldRaw = revision.content;
+    if (oldRaw == currentContent) {
+      return Text('这一版和现在的内容相同。', style: AppUiType.body(c));
+    }
+    return _DiffRowsBlock(
+      rows: [(label: '内容', oldText: oldRaw, newText: currentContent)],
+    );
+  }
+}
+
+class _DiffRowsBlock extends StatelessWidget {
+  final List<({String label, String oldText, String newText})> rows;
+
+  const _DiffRowsBlock({required this.rows});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final delBg = isDark ? const Color(0x40C62828) : const Color(0xFFFDE8E8);
+    final insBg = isDark ? const Color(0x402E7D32) : const Color(0xFFE6F6EC);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const SizedBox(height: AppUiSpace.s14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              SizedBox(
+                width: 68,
+                child: Text(
+                  rows[i].label,
+                  style: AppUiType.body(c, weight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _InlineDiffText(
+                  oldText: rows[i].oldText,
+                  newText: rows[i].newText,
+                  delBg: delBg,
+                  insBg: insBg,
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: AppUiSpace.s14),
+        Text('划掉的是当时的内容，绿色的是后来写的。', style: AppUiType.caption(c)),
+      ],
+    );
+  }
+}
+
+class _InlineDiffText extends StatelessWidget {
+  final String oldText;
+  final String newText;
+  final Color delBg;
+  final Color insBg;
+
+  const _InlineDiffText({
+    required this.oldText,
+    required this.newText,
+    required this.delBg,
+    required this.insBg,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final insFg = isDark ? const Color(0xFF5AD68B) : const Color(0xFF1F7A47);
+    final baseStyle = AppUiType.body(c);
+
+    // If short single-line values, render old (strikethrough red) -> new (green)
+    if (!oldText.contains('\n') &&
+        !newText.contains('\n') &&
+        oldText.length + newText.length < 40) {
+      return Text.rich(
+        TextSpan(
+          style: baseStyle,
+          children: [
+            if (oldText.isNotEmpty)
+              TextSpan(
+                text: oldText,
+                style: baseStyle.copyWith(
+                  backgroundColor: delBg,
+                  color: c.bad,
+                  decoration: TextDecoration.lineThrough,
+                  decorationColor: c.bad,
+                ),
+              ),
+            if (oldText.isNotEmpty && newText.isNotEmpty)
+              const TextSpan(text: ' '),
+            if (newText.isNotEmpty)
+              TextSpan(
+                text: newText,
+                style: baseStyle.copyWith(backgroundColor: insBg, color: insFg),
+              ),
+          ],
+        ),
+      );
+    }
+
+    // For longer text (like bio), highlight shared prefix/suffix + inline diff
+    var prefixLen = 0;
+    final minLen = oldText.length < newText.length
+        ? oldText.length
+        : newText.length;
+    while (prefixLen < minLen && oldText[prefixLen] == newText[prefixLen]) {
+      prefixLen++;
+    }
+    var suffixLen = 0;
+    while (suffixLen < (minLen - prefixLen) &&
+        oldText[oldText.length - 1 - suffixLen] ==
+            newText[newText.length - 1 - suffixLen]) {
+      suffixLen++;
+    }
+
+    final prefix = oldText.substring(0, prefixLen);
+    final oldMid = oldText.substring(prefixLen, oldText.length - suffixLen);
+    final newMid = newText.substring(prefixLen, newText.length - suffixLen);
+    final suffix = suffixLen > 0
+        ? oldText.substring(oldText.length - suffixLen)
+        : '';
+
+    // Trim long unchanged prefix for compact readability matching prototype
+    final displayPrefix = prefix.length > 26
+        ? '……${prefix.substring(prefix.length - 18)}'
+        : prefix;
+
+    // Fallback to line diff if needed
+    final _ = TextDiffUtil.computeLineDiff;
+
+    return Text.rich(
+      TextSpan(
+        style: baseStyle,
+        children: [
+          if (displayPrefix.isNotEmpty) TextSpan(text: displayPrefix),
+          if (oldMid.isNotEmpty)
+            TextSpan(
+              text: oldMid,
+              style: baseStyle.copyWith(
+                backgroundColor: delBg,
+                color: c.bad,
+                decoration: TextDecoration.lineThrough,
+                decorationColor: c.bad,
+              ),
+            ),
+          if (newMid.isNotEmpty)
+            TextSpan(
+              text: newMid,
+              style: baseStyle.copyWith(backgroundColor: insBg, color: insFg),
+            ),
+          if (suffix.isNotEmpty) TextSpan(text: suffix),
+        ],
+      ),
     );
   }
 }

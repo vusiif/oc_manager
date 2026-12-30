@@ -359,38 +359,30 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
 
         // 1. 验证标题与实体名称
-        expect(find.text('设定版本历史与快照恢复'), findsOneWidget);
-        expect(find.textContaining('阿尔萨斯'), findsWidgets);
+        expect(find.text('阿尔萨斯的修改记录'), findsOneWidget);
 
-        // 2. 验证快照列表与里程碑标签
-        expect(find.text('圣骑士初稿'), findsWidgets);
-        expect(find.text('里程碑'), findsOneWidget);
-        expect(find.text('决断之路'), findsWidgets);
+        // 2. 验证快照列表与永久保留标签
+        expect(find.text('圣骑士初稿'), findsOneWidget);
+        expect(find.text('永久保留'), findsWidgets);
+        expect(find.text('决断之路'), findsOneWidget);
 
-        // 3. 验证选项卡切换
-        expect(find.text('快照内容'), findsOneWidget);
-        expect(find.text('设定差异 (Diff)'), findsOneWidget);
+        // 3. 验证“和现在相比”差异工作区
+        expect(find.text('和现在相比'), findsOneWidget);
+        expect(find.text('小传'), findsOneWidget);
 
-        // 切换到设定差异 (Diff) 选项卡
-        await tester.tap(find.text('设定差异 (Diff)'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-
-        // 验证差异标签
-        expect(find.textContaining('人设小传长文本行级对比'), findsOneWidget);
-
-        // 4. 点击“恢复为此版本”呼出选择性恢复确认弹窗
-        final restoreBtn = find.text('恢复为此版本');
+        // 4. 点击“恢复到这一版…”呼出选择性恢复确认弹窗 (d-14)
+        final restoreBtn = find.text('恢复到这一版…');
         expect(restoreBtn, findsOneWidget);
         await tester.tap(restoreBtn);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
         // 验证选择性恢复弹窗元素
-        expect(find.text('选择性安全恢复历史设定'), findsOneWidget);
-        expect(find.textContaining('人设小传正文 (Description)'), findsOneWidget);
-        expect(find.textContaining('基本信息 (姓名、性别、年龄、立绘)'), findsOneWidget);
-        expect(find.text('确认并安全恢复'), findsOneWidget);
+        expect(find.text('恢复哪些内容'), findsOneWidget);
+        expect(find.text('名字、性别和图片'), findsOneWidget);
+        expect(find.text('资料'), findsOneWidget);
+        expect(find.text('标签'), findsOneWidget);
+        expect(find.text('恢复'), findsOneWidget);
 
         // 关闭弹窗清理
         await tester.tap(find.text('取消'));

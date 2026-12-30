@@ -26,6 +26,7 @@ import '../shell/app_shell_chrome.dart';
 import '../world/lore_entity_detail_dialog.dart';
 import '../world/revision_history_dialog.dart';
 import '../world/world_people_state.dart';
+import 'character_dialogs.dart';
 import 'character_poster_dialog.dart';
 import 'character_profile_widgets.dart';
 import 'gallery_lightbox_dialog.dart';
@@ -473,7 +474,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       items: [
         UiMenuItem(
           label: '生成长图',
-          onTap: () => showDialog<void>(
+          onTap: () => showUiDialog<void>(
             context: context,
             builder: (_) => CharacterPosterDialog(
               character: character,
@@ -807,228 +808,33 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
   }
 
   Future<void> _openAddPhotoInstant(int charId) async {
-    try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(source: ImageSource.gallery);
-      if (picked == null || !mounted) return;
-      final relPath = await ImageStorageService.instance.saveGalleryImage(
-        sourcePath: picked.path,
-        characterId: charId,
-      );
-      await ref
-          .read(characterActionsProvider)
-          .addGalleryImage(
-            characterId: charId,
-            imagePath: relPath,
-            caption: '立绘',
-          );
-      if (!mounted) return;
-      showUiToast(context, '已添加图片');
-    } catch (e) {
-      if (!mounted) return;
-      showUiToast(context, '添加图片失败：$e');
-    }
+    await showCharacterAddPhotoDialog(
+      context: context,
+      ref: ref,
+      characterId: charId,
+    );
   }
 
-  Future<void> _openQuickAddRelationDialog(int charId) async {
-    final chars =
-        (ref.read(charactersByWorldProvider(widget.worldId)).value ??
-                const <Character>[])
-            .where((c) => c.id != charId)
-            .toList();
-    if (chars.isEmpty) {
-      showUiToast(context, '这个世界观里还没有其他人物');
-      return;
-    }
-
-    const types = ['朋友', '亲属', '亲子', '配偶', '恋人', '师徒', '敌对', '宿敌', '同事', '其他'];
-    var targetId = chars.first.id;
-    var relType = types.first;
-    var isBidirectional = true;
-    final noteCtrl = TextEditingController();
-
-    await showUiDialog<void>(
+  Future<void> _openQuickAddRelationDialog(
+    int charId, {
+    Relation? existing,
+  }) async {
+    await showCharacterRelationDialog(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => UiDialog(
-          title: '添加关系',
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              UiSelect<int>(
-                label: '和谁',
-                value: targetId,
-                options: [
-                  for (final ch in chars)
-                    UiSelectOption(value: ch.id, label: ch.name),
-                ],
-                onChanged: (v) => setDialogState(() => targetId = v),
-              ),
-              const SizedBox(height: AppUiSpace.s14),
-              UiSelect<String>(
-                label: '关系',
-                value: relType,
-                options: [
-                  for (final t in types) UiSelectOption(value: t, label: t),
-                ],
-                onChanged: (v) => setDialogState(() => relType = v),
-              ),
-              const SizedBox(height: AppUiSpace.s14),
-              UiTextField(
-                label: '说明',
-                controller: noteCtrl,
-                placeholder: '可以不写，例如：把她带上船的人',
-              ),
-              const SizedBox(height: 10),
-              UiCheckbox(
-                label: '两边都这样看',
-                subtitle: '关掉以后，只在这个人物这边算数，关系图上会画成单向',
-                value: isBidirectional,
-                onChanged: (v) => setDialogState(() => isBidirectional = v),
-              ),
-            ],
-          ),
-          actions: [
-            UiButton.quiet(
-              label: '取消',
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-            ),
-            UiButton.primary(
-              label: '添加',
-              onPressed: () async {
-                try {
-                  await ref
-                      .read(relationActionsProvider)
-                      .create(
-                        fromCharacterId: charId,
-                        toCharacterId: targetId,
-                        relationType: relType,
-                        isBidirectional: isBidirectional,
-                        note: noteCtrl.text.trim().isEmpty
-                            ? null
-                            : noteCtrl.text.trim(),
-                      );
-                  ref.invalidate(relationsByCharacterProvider(charId));
-                  ref.invalidate(relationsByWorldProvider(widget.worldId));
-                  if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
-                } catch (e) {
-                  if (mounted) showUiToast(context, '添加关系失败：$e');
-                }
-              },
-            ),
-          ],
-        ),
-      ),
+      ref: ref,
+      worldId: widget.worldId,
+      characterId: charId,
+      existing: existing,
     );
-    noteCtrl.dispose();
   }
 
   Future<void> _openQuickLoreLinkDialog(int charId) async {
-    final allLores = await ref.read(
-      loreEntitiesByWorldProvider(widget.worldId).future,
-    );
-    final currentAffs =
-        ref.read(characterLoresProvider(charId)).value ?? const [];
-    if (!mounted) return;
-    if (allLores.isEmpty) {
-      showUiToast(context, '这个世界观里还没有百科词条');
-      return;
-    }
-
-    final initialMap = {for (final a in currentAffs) a.lore.id: a.relation};
-    final selectedIds = initialMap.keys.toSet();
-    final roleCtrls = {
-      for (final l in allLores)
-        l.id: TextEditingController(text: initialMap[l.id]?.role ?? ''),
-    };
-
-    await showUiDialog<void>(
+    await showCharacterLoreLinkDialog(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => UiDialog(
-          title: '和哪些词条有关',
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final lore in allLores) ...[
-                UiCheckbox(
-                  label:
-                      '${lore.name}  ${LoreEntityType.fromKey(lore.entityType).label}',
-                  value: selectedIds.contains(lore.id),
-                  onChanged: (checked) => setDialogState(() {
-                    if (checked) {
-                      selectedIds.add(lore.id);
-                    } else {
-                      selectedIds.remove(lore.id);
-                    }
-                  }),
-                ),
-                if (selectedIds.contains(lore.id))
-                  Padding(
-                    padding: const EdgeInsets.only(left: 32, bottom: 10),
-                    child: UiTextField(
-                      controller: roleCtrls[lore.id],
-                      placeholder: '关系说明（例如：成员、持有者）',
-                    ),
-                  ),
-              ],
-            ],
-          ),
-          actions: [
-            UiButton.primary(
-              label: '完成',
-              onPressed: () async {
-                try {
-                  final actions = ref.read(loreActionsProvider);
-                  for (final old in currentAffs) {
-                    if (!selectedIds.contains(old.lore.id)) {
-                      await actions.unlinkCharacter(
-                        loreId: old.lore.id,
-                        characterId: charId,
-                      );
-                    }
-                  }
-                  for (final lid in selectedIds) {
-                    final roleText = roleCtrls[lid]?.text.trim() ?? '';
-                    final prev = initialMap[lid];
-                    if (prev != null) {
-                      if (prev.role != roleText) {
-                        await actions.unlinkCharacter(
-                          loreId: lid,
-                          characterId: charId,
-                        );
-                        await actions.linkCharacter(
-                          worldId: widget.worldId,
-                          loreId: lid,
-                          characterId: charId,
-                          role: roleText,
-                        );
-                      }
-                    } else {
-                      await actions.linkCharacter(
-                        worldId: widget.worldId,
-                        loreId: lid,
-                        characterId: charId,
-                        role: roleText,
-                      );
-                    }
-                  }
-                  if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
-                } catch (e) {
-                  if (mounted) showUiToast(context, '更新词条关联失败：$e');
-                }
-              },
-            ),
-          ],
-        ),
-      ),
+      ref: ref,
+      worldId: widget.worldId,
+      characterId: charId,
     );
-
-    for (final ctrl in roleCtrls.values) {
-      ctrl.dispose();
-    }
   }
 
   @override
@@ -1386,14 +1192,21 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                   children: [
                     for (var i = 0; i < galleries.length; i++)
                       GestureDetector(
-                        onTap: () => showDialog<void>(
+                        onTap: () => showUiDialog<void>(
                           context: context,
                           builder: (_) => GalleryLightboxDialog(
                             galleries: galleries,
                             initialIndex: i,
+                            isLocked: isLocked,
                             onSetPrimary: (g) => ref
                                 .read(characterActionsProvider)
                                 .setPrimaryGalleryImage(charId, g.id),
+                            onDelete: (g) => ref
+                                .read(characterActionsProvider)
+                                .deleteGalleryImage(g.id),
+                            onRename: (g, name) => ref
+                                .read(characterActionsProvider)
+                                .updateGalleryCaption(g.id, name),
                           ),
                         ),
                         child: SizedBox(
@@ -1932,16 +1745,12 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                                   '已删除的人物',
                               subtitle:
                                   '${[rel.relationType, if (rel.note != null && rel.note!.trim().isNotEmpty) rel.note!.trim()].join('，')}${rel.isBidirectional ? '' : '，单向'}',
-                              trailing: UiButton.danger(
-                                label: '删除',
-                                onPressed: () async {
-                                  await ref
-                                      .read(relationActionsProvider)
-                                      .delete(rel.id);
-                                  ref.invalidate(
-                                    relationsByCharacterProvider(charId!),
-                                  );
-                                },
+                              trailing: UiButton.quiet(
+                                label: '编辑',
+                                onPressed: () => _openQuickAddRelationDialog(
+                                  charId!,
+                                  existing: rel,
+                                ),
                               ),
                             ),
                         ],
@@ -2001,14 +1810,21 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                         children: [
                           for (var i = 0; i < galleries.length; i++)
                             GestureDetector(
-                              onTap: () => showDialog<void>(
+                              onTap: () => showUiDialog<void>(
                                 context: context,
                                 builder: (_) => GalleryLightboxDialog(
                                   galleries: galleries,
                                   initialIndex: i,
+                                  isLocked: isLocked,
                                   onSetPrimary: (g) => ref
                                       .read(characterActionsProvider)
                                       .setPrimaryGalleryImage(charId!, g.id),
+                                  onDelete: (g) => ref
+                                      .read(characterActionsProvider)
+                                      .deleteGalleryImage(g.id),
+                                  onRename: (g, name) => ref
+                                      .read(characterActionsProvider)
+                                      .updateGalleryCaption(g.id, name),
                                 ),
                               ),
                               child: SizedBox(
