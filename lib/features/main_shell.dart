@@ -9,6 +9,7 @@ import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import '../providers/character_provider.dart';
 import '../providers/database_provider.dart';
+import '../providers/lore_provider.dart';
 import '../providers/trash_provider.dart';
 import '../providers/world_provider.dart';
 import 'character/character_detail_page.dart';
@@ -22,11 +23,12 @@ import 'world/chronicle_event_edit_dialog.dart';
 import 'world/chronicle_page.dart';
 import 'world/consistency_checker_dialog.dart';
 import 'world/lore_encyclopedia_page.dart';
-import 'world/lore_entity_dialog.dart';
+import 'world/lore_entry_page.dart';
 import 'world/oc_package_dialogs.dart';
 import 'world/world_analytics_dialog.dart';
 import 'world/world_detail_page.dart';
 import 'world/world_dialog.dart';
+import 'world/world_relation_tab_view.dart';
 
 /// Optional test/preview override for displaying loading or error shell states
 /// deterministically (used by `a-09` and `a-10` verification).
@@ -43,6 +45,7 @@ class MainShell extends ConsumerStatefulWidget {
   final int? initialWorldId;
   final WorldTab initialTab;
   final int? initialCharacterId;
+  final int? initialLoreId;
   final ShellSimulatedState simulatedState;
 
   const MainShell({
@@ -50,6 +53,7 @@ class MainShell extends ConsumerStatefulWidget {
     this.initialWorldId,
     this.initialTab = WorldTab.people,
     this.initialCharacterId,
+    this.initialLoreId,
     this.simulatedState = ShellSimulatedState.none,
   });
 
@@ -61,6 +65,8 @@ class _MainShellState extends ConsumerState<MainShell> {
   final GlobalKey _moreButtonKey = GlobalKey();
   final GlobalKey<CharacterDetailPageState> _charPageKey =
       GlobalKey<CharacterDetailPageState>();
+  final GlobalKey<LoreEntryPageState> _lorePageKey =
+      GlobalKey<LoreEntryPageState>();
 
   int? _selectedWorldId;
   WorldTab _activeTab = WorldTab.people;
@@ -68,6 +74,11 @@ class _MainShellState extends ConsumerState<MainShell> {
   int? _selectedCharacterId;
   bool _isCreatingCharacter = false;
   bool _isEditingCharacter = false;
+  int? _selectedLoreId;
+  bool _isCreatingLore = false;
+  bool _isEditingLore = false;
+  String? _creatingLoreInitialType;
+  RelationViewKind _relationViewKind = RelationViewKind.graph;
   ShellSimulatedState _simulatedState = ShellSimulatedState.none;
 
   // Tracks which tabs have been mounted for the current world so switching
@@ -80,6 +91,7 @@ class _MainShellState extends ConsumerState<MainShell> {
     _selectedWorldId = widget.initialWorldId ?? ref.read(activeWorldIdProvider);
     _activeTab = widget.initialTab;
     _selectedCharacterId = widget.initialCharacterId;
+    _selectedLoreId = widget.initialLoreId;
     _simulatedState = widget.simulatedState;
     _visitedTabs
       ..clear()
@@ -99,34 +111,70 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (oldWidget.simulatedState != widget.simulatedState) {
       _simulatedState = widget.simulatedState;
     }
-    if (oldWidget.initialWorldId != widget.initialWorldId &&
-        widget.initialWorldId != null) {
-      _selectedWorldId = widget.initialWorldId;
-      _selectedGroupId = null;
+    final worldChanged =
+        oldWidget.initialWorldId != widget.initialWorldId &&
+        widget.initialWorldId != null;
+    final routePropsChanged =
+        oldWidget.initialTab != widget.initialTab ||
+        oldWidget.initialCharacterId != widget.initialCharacterId ||
+        oldWidget.initialLoreId != widget.initialLoreId;
+    if (worldChanged || routePropsChanged) {
+      if (widget.initialWorldId != null) {
+        _selectedWorldId = widget.initialWorldId;
+      }
+      if (worldChanged) {
+        _selectedGroupId = null;
+        _relationViewKind = RelationViewKind.graph;
+      }
       _selectedCharacterId = widget.initialCharacterId;
+      _isCreatingCharacter = false;
+      _isEditingCharacter = false;
+      _selectedLoreId = widget.initialLoreId;
+      _isCreatingLore = false;
+      _isEditingLore = false;
+      _creatingLoreInitialType = null;
       _activeTab = widget.initialTab;
-      _visitedTabs
-        ..clear()
-        ..add(_activeTab);
+      if (worldChanged) {
+        _visitedTabs
+          ..clear()
+          ..add(_activeTab);
+      } else {
+        _visitedTabs.add(_activeTab);
+      }
     }
   }
 
   bool get _isOnCharacterPage =>
       _selectedCharacterId != null || _isCreatingCharacter;
 
-  bool get _canPopRoot => !_isOnCharacterPage && _selectedWorldId == null;
+  bool get _isOnLorePage => _selectedLoreId != null || _isCreatingLore;
 
-  Future<bool> _guardCharacterLeave() async {
-    if (!_isOnCharacterPage || !_isEditingCharacter) return true;
-    final state = _charPageKey.currentState;
-    if (state == null) return true;
-    return state.requestLeave();
+  bool get _isOnDeepPage => _isOnCharacterPage || _isOnLorePage;
+
+  bool get _isEditingDeepPage =>
+      (_isOnCharacterPage && _isEditingCharacter) ||
+      (_isOnLorePage && _isEditingLore);
+
+  bool get _canPopRoot => !_isOnDeepPage && _selectedWorldId == null;
+
+  Future<bool> _guardDeepLeave() async {
+    if (_isOnCharacterPage && _isEditingCharacter) {
+      final state = _charPageKey.currentState;
+      if (state == null) return true;
+      return state.requestLeave();
+    }
+    if (_isOnLorePage && _isEditingLore) {
+      final state = _lorePageKey.currentState;
+      if (state == null) return true;
+      return state.requestLeave();
+    }
+    return true;
   }
 
   Future<void> _handleBackNavigation() async {
     if (_isOnCharacterPage) {
       if (_isEditingCharacter) {
-        final ok = await _guardCharacterLeave();
+        final ok = await _guardDeepLeave();
         if (!ok || !mounted) return;
         if (_isCreatingCharacter) {
           setState(() {
@@ -143,13 +191,34 @@ class _MainShellState extends ConsumerState<MainShell> {
       });
       return;
     }
+    if (_isOnLorePage) {
+      if (_isEditingLore) {
+        final ok = await _guardDeepLeave();
+        if (!ok || !mounted) return;
+        if (_isCreatingLore) {
+          setState(() {
+            _isCreatingLore = false;
+            _isEditingLore = false;
+            _creatingLoreInitialType = null;
+          });
+        }
+        return;
+      }
+      setState(() {
+        _selectedLoreId = null;
+        _isCreatingLore = false;
+        _isEditingLore = false;
+        _creatingLoreInitialType = null;
+      });
+      return;
+    }
     if (_selectedWorldId != null) {
       await _exitToHome();
     }
   }
 
   Future<void> _exitToHome() async {
-    if (!await _guardCharacterLeave() || !mounted) return;
+    if (!await _guardDeepLeave() || !mounted) return;
     ref.read(activeWorldIdProvider.notifier).select(null);
     setState(() {
       _selectedWorldId = null;
@@ -157,6 +226,11 @@ class _MainShellState extends ConsumerState<MainShell> {
       _selectedCharacterId = null;
       _isCreatingCharacter = false;
       _isEditingCharacter = false;
+      _selectedLoreId = null;
+      _isCreatingLore = false;
+      _isEditingLore = false;
+      _creatingLoreInitialType = null;
+      _relationViewKind = RelationViewKind.graph;
       _activeTab = WorldTab.people;
       _visitedTabs
         ..clear()
@@ -168,8 +242,9 @@ class _MainShellState extends ConsumerState<MainShell> {
     int? worldId, {
     WorldTab tab = WorldTab.people,
     int? characterId,
+    int? loreId,
   }) async {
-    if (!await _guardCharacterLeave() || !mounted) return;
+    if (!await _guardDeepLeave() || !mounted) return;
     final changedWorld = _selectedWorldId != worldId;
     ref.read(activeWorldIdProvider.notifier).select(worldId);
     setState(() {
@@ -178,8 +253,13 @@ class _MainShellState extends ConsumerState<MainShell> {
       _selectedCharacterId = characterId;
       _isCreatingCharacter = false;
       _isEditingCharacter = false;
+      _selectedLoreId = loreId;
+      _isCreatingLore = false;
+      _isEditingLore = false;
+      _creatingLoreInitialType = null;
       if (changedWorld) {
         _selectedGroupId = null;
+        _relationViewKind = RelationViewKind.graph;
         _visitedTabs
           ..clear()
           ..add(tab);
@@ -197,18 +277,27 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   Future<void> _selectTab(WorldTab tab) async {
-    if (!await _guardCharacterLeave() || !mounted) return;
+    if (!await _guardDeepLeave() || !mounted) return;
     setState(() {
       _activeTab = tab;
       _selectedCharacterId = null;
       _isCreatingCharacter = false;
       _isEditingCharacter = false;
+      _selectedLoreId = null;
+      _isCreatingLore = false;
+      _isEditingLore = false;
+      _creatingLoreInitialType = null;
       _visitedTabs.add(tab);
     });
   }
 
   void _selectCharacter(int characterId) {
     setState(() {
+      _activeTab = WorldTab.people;
+      _visitedTabs.add(WorldTab.people);
+      _selectedLoreId = null;
+      _isCreatingLore = false;
+      _isEditingLore = false;
       _selectedCharacterId = characterId;
       _isCreatingCharacter = false;
       _isEditingCharacter = false;
@@ -223,9 +312,40 @@ class _MainShellState extends ConsumerState<MainShell> {
 
   void _startCreateCharacter() {
     setState(() {
+      _selectedLoreId = null;
+      _isCreatingLore = false;
+      _isEditingLore = false;
       _selectedCharacterId = null;
       _isCreatingCharacter = true;
       _isEditingCharacter = true;
+    });
+  }
+
+  void _selectLore(int loreId) {
+    setState(() {
+      _activeTab = WorldTab.lore;
+      _visitedTabs.add(WorldTab.lore);
+      _selectedCharacterId = null;
+      _isCreatingCharacter = false;
+      _isEditingCharacter = false;
+      _selectedLoreId = loreId;
+      _isCreatingLore = false;
+      _isEditingLore = false;
+      _creatingLoreInitialType = null;
+    });
+  }
+
+  void _startCreateLore([String? initialType]) {
+    setState(() {
+      _activeTab = WorldTab.lore;
+      _visitedTabs.add(WorldTab.lore);
+      _selectedCharacterId = null;
+      _isCreatingCharacter = false;
+      _isEditingCharacter = false;
+      _selectedLoreId = null;
+      _isCreatingLore = true;
+      _isEditingLore = true;
+      _creatingLoreInitialType = initialType;
     });
   }
 
@@ -440,14 +560,15 @@ class _MainShellState extends ConsumerState<MainShell> {
     return switch (_activeTab) {
       WorldTab.people => UiFab(label: '新建人物', onPressed: _startCreateCharacter),
       WorldTab.rel => UiFab(
-        label: '编辑关系图',
+        label: _relationViewKind == RelationViewKind.tree ? '编辑家谱' : '编辑关系图',
         icon: UiIconName.story,
-        onPressed: () => context.push('/world/$worldId/graph'),
+        onPressed: () => context.push(
+          _relationViewKind == RelationViewKind.tree
+              ? '/world/$worldId/family-tree'
+              : '/world/$worldId/graph',
+        ),
       ),
-      WorldTab.lore => UiFab(
-        label: '新建词条',
-        onPressed: () => LoreEntityDialog.show(context, worldId: worldId),
-      ),
+      WorldTab.lore => UiFab(label: '新建词条', onPressed: _startCreateLore),
       WorldTab.time => UiFab(
         label: '记一件事',
         onPressed: () async {
@@ -482,6 +603,13 @@ class _MainShellState extends ConsumerState<MainShell> {
           _selectedWorldId = next;
           _selectedGroupId = null;
           _selectedCharacterId = null;
+          _isCreatingCharacter = false;
+          _isEditingCharacter = false;
+          _selectedLoreId = null;
+          _isCreatingLore = false;
+          _isEditingLore = false;
+          _creatingLoreInitialType = null;
+          _relationViewKind = RelationViewKind.graph;
           _activeTab = WorldTab.people;
           _visitedTabs
             ..clear()
@@ -501,22 +629,31 @@ class _MainShellState extends ConsumerState<MainShell> {
     final charAsync = _selectedCharacterId != null
         ? ref.watch(characterByIdProvider(_selectedCharacterId!))
         : null;
+    final loreList = _selectedWorldId != null && _selectedLoreId != null
+        ? (ref.watch(loreEntitiesByWorldProvider(_selectedWorldId!)).value ??
+              const <LoreEntity>[])
+        : const <LoreEntity>[];
+    final selectedLore = _selectedLoreId != null
+        ? loreList.where((l) => l.id == _selectedLoreId).firstOrNull
+        : null;
 
-    final isDeep = _isOnCharacterPage;
+    final isDeep = _isOnDeepPage;
     final showBack = isDeep || (_selectedWorldId != null && !isWide);
     final showSidebar = _selectedWorldId != null && isWide;
     final showBottomNav = _selectedWorldId != null && !isWide && !isDeep;
 
     final title = _selectedWorldId == null
         ? 'OC Manager'
-        : _isCreatingCharacter
+        : (_isCreatingCharacter || _isCreatingLore)
         ? '新建'
-        : _isEditingCharacter
+        : _isEditingDeepPage
         ? '编辑'
         : isWide
         ? _activeTab.label
-        : isDeep
+        : _isOnCharacterPage
         ? (charAsync?.value?.name ?? '人物')
+        : _isOnLorePage
+        ? (selectedLore?.name ?? '词条')
         : (world?.name ?? '世界观');
 
     final headerActions = <Widget>[
@@ -529,19 +666,36 @@ class _MainShellState extends ConsumerState<MainShell> {
           label: '保存',
           onPressed: () => _charPageKey.currentState?.handleSavePressed(),
         ),
+      ] else if (_isOnLorePage && _isEditingLore) ...[
+        UiButton.quiet(
+          label: '取消',
+          onPressed: () => _lorePageKey.currentState?.handleCancelPressed(),
+        ),
+        UiButton.primary(
+          label: '保存',
+          onPressed: () => _lorePageKey.currentState?.handleSavePressed(),
+        ),
       ] else if (_selectedCharacterId != null && !isLocked)
         UiButton.quiet(
           label: '编辑',
           onPressed: () => _charPageKey.currentState?.startEditing(),
+        )
+      else if (_selectedLoreId != null && !isLocked)
+        UiButton.quiet(
+          label: '编辑',
+          onPressed: () => _lorePageKey.currentState?.startEditing(),
         ),
     ];
 
-    final showHeaderSearch = !(_isOnCharacterPage && _isEditingCharacter);
-    final VoidCallback? headerOnMore =
-        (_isOnCharacterPage && _isEditingCharacter)
+    final showHeaderSearch = !_isEditingDeepPage;
+    final VoidCallback? headerOnMore = _isEditingDeepPage
         ? null
         : _selectedCharacterId != null
         ? () => _charPageKey.currentState?.openCharacterMoreMenu(
+            _moreButtonKey.currentContext ?? context,
+          )
+        : _selectedLoreId != null
+        ? () => _lorePageKey.currentState?.openLoreMoreMenu(
             _moreButtonKey.currentContext ?? context,
           )
         : () => _openMoreMenu(world);
@@ -558,7 +712,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () {
-            if (_isEditingText() && !_isEditingCharacter) return;
+            if (_isEditingText() && !_isEditingDeepPage) return;
             if (_canPopRoot) return;
             _handleBackNavigation();
           },
@@ -693,7 +847,48 @@ class _MainShellState extends ConsumerState<MainShell> {
           _isEditingCharacter = false;
         }),
         onOpenCharacter: _selectCharacter,
+        onOpenLore: _selectLore,
         onOpenStory: () => _selectTab(WorldTab.story),
+      );
+    }
+
+    if (_isOnLorePage) {
+      return LoreEntryPage(
+        key: _lorePageKey,
+        worldId: worldId,
+        loreId: _isCreatingLore ? null : _selectedLoreId,
+        initialType: _creatingLoreInitialType,
+        initialEditing: _isCreatingLore,
+        embedded: true,
+        onEditingChanged: (editing) {
+          if (_isEditingLore != editing) {
+            setState(() => _isEditingLore = editing);
+          }
+        },
+        onCreated: (newId) {
+          setState(() {
+            _isCreatingLore = false;
+            _isEditingLore = false;
+            _creatingLoreInitialType = null;
+            _selectedLoreId = newId;
+          });
+        },
+        onBack: () {
+          setState(() {
+            if (_isCreatingLore) _selectedLoreId = null;
+            _isCreatingLore = false;
+            _isEditingLore = false;
+            _creatingLoreInitialType = null;
+          });
+        },
+        onDeleted: () => setState(() {
+          _selectedLoreId = null;
+          _isCreatingLore = false;
+          _isEditingLore = false;
+          _creatingLoreInitialType = null;
+        }),
+        onOpenCharacter: _selectCharacter,
+        onOpenLore: _selectLore,
       );
     }
 
@@ -713,10 +908,25 @@ class _MainShellState extends ConsumerState<MainShell> {
               )
             : const SizedBox.shrink(),
         _visitedTabs.contains(WorldTab.rel)
-            ? WorldRelationTabHost(worldId: worldId, isLocked: isLocked)
+            ? WorldRelationTabView(
+                worldId: worldId,
+                isLocked: isLocked,
+                onOpenCharacter: _selectCharacter,
+                onViewKindChanged: (kind) {
+                  if (_relationViewKind != kind) {
+                    setState(() => _relationViewKind = kind);
+                  }
+                },
+              )
             : const SizedBox.shrink(),
         _visitedTabs.contains(WorldTab.lore)
-            ? LoreEncyclopediaPage(worldId: worldId, embedded: true)
+            ? LoreEncyclopediaPage(
+                worldId: worldId,
+                embedded: true,
+                onOpenLore: _selectLore,
+                onCreateLore: _startCreateLore,
+                onOpenCharacter: _selectCharacter,
+              )
             : const SizedBox.shrink(),
         _visitedTabs.contains(WorldTab.time)
             ? ChroniclePage(worldId: worldId, embedded: true)

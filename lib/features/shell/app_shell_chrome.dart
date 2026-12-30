@@ -1,9 +1,6 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design/ui/ui.dart';
-import '../../providers/relation_provider.dart';
 
 /// Top-level workspace sections inside a world.
 enum WorldTab {
@@ -600,110 +597,6 @@ class WorldLoadingSkeleton extends StatelessWidget {
                     rows[r],
                   ],
                 ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Step-1 relation hub inside the "关系" tab: launches the existing untouched
-/// Relation Studio 2.0 graph & family-tree editors while listing canvases.
-class WorldRelationTabHost extends ConsumerWidget {
-  final int worldId;
-  final bool isLocked;
-
-  const WorldRelationTabHost({
-    super.key,
-    required this.worldId,
-    required this.isLocked,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.uiColors;
-    final pad = context.uiPagePad;
-    final canvasesAsync = ref.watch(canvasesByWorldProvider(worldId));
-
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(pad, AppUiSpace.s8, pad, 48),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: AppUiSpace.s8,
-            runSpacing: AppUiSpace.s8,
-            children: [
-              UiButton.primary(
-                label: isLocked ? '查看关系图' : '编辑关系图',
-                leadingIcon: UiIconName.rel,
-                onPressed: () => context.push('/world/$worldId/graph'),
-              ),
-              UiButton.quiet(
-                label: isLocked ? '查看家谱' : '打开家谱',
-                onPressed: () => context.push('/world/$worldId/family-tree'),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppUiSpace.s32),
-          canvasesAsync.when(
-            loading: () =>
-                const UiDelayedLoading(placeholder: UiSkeleton(height: 90)),
-            error: (_, _) => UiErrorState(
-              onRetry: () => ref.invalidate(canvasesByWorldProvider(worldId)),
-            ),
-            data: (canvases) {
-              if (canvases.isEmpty) {
-                return UiEmptyState(
-                  title: '还没有保存的关系画布',
-                  description: '打开关系图谱后可以排布人物节点并保存多个画布。',
-                  actions: [
-                    UiButton.primary(
-                      label: '打开关系图',
-                      onPressed: () => context.push('/world/$worldId/graph'),
-                    ),
-                  ],
-                );
-              }
-              return UiSection(
-                title: '画布',
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final canvas in canvases)
-                      InkWell(
-                        onTap: () => context.push(
-                          '/world/$worldId/graph?canvasId=${canvas.id}',
-                        ),
-                        borderRadius: AppUiRadius.brInput,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: AppUiSpace.s14,
-                            horizontal: AppUiSpace.s8,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border(bottom: BorderSide(color: c.line)),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  canvas.name,
-                                  style: AppUiType.body(
-                                    c,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              Text('打开画布', style: AppUiType.caption(c)),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
               );
             },
           ),

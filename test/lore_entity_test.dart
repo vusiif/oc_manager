@@ -249,7 +249,7 @@ void main() {
     });
 
     testWidgets(
-      'LoreEncyclopediaPage renders search input, filter chips and empty state',
+      'LoreEncyclopediaPage renders 3.0 filter chips and empty state',
       (tester) async {
         await tester.pumpWidget(
           ProviderScope(
@@ -260,24 +260,22 @@ void main() {
 
         await tester.pumpAndSettle();
 
-        // Verify title & appbar actions
-        expect(find.text('艾泽拉斯 · 世界百科 (Lore)'), findsOneWidget);
+        // Verify 3.0 header title & actions
+        expect(find.text('艾泽拉斯 · 百科'), findsOneWidget);
         expect(find.text('新建词条'), findsOneWidget);
+        expect(find.text('看网络图'), findsOneWidget);
 
-        // Verify search input
-        expect(find.byType(TextField), findsOneWidget);
+        // Verify 3.0 category filter chips
+        expect(find.text('全部'), findsOneWidget);
+        expect(find.text('地点'), findsOneWidget);
+        expect(find.text('组织'), findsOneWidget);
+        expect(find.text('种族'), findsOneWidget);
+        expect(find.text('物品'), findsOneWidget);
+        expect(find.text('能力'), findsOneWidget);
+        expect(find.text('其他'), findsOneWidget);
 
-        // Verify filter chips
-        expect(find.text('全部 (0)'), findsOneWidget);
-        expect(find.text('地点 (0)'), findsOneWidget);
-        expect(find.text('组织 (0)'), findsOneWidget);
-        expect(find.text('种族 (0)'), findsOneWidget);
-        expect(find.text('物品 (0)'), findsOneWidget);
-        expect(find.text('能力 (0)'), findsOneWidget);
-
-        // Verify empty state
-        expect(find.text('暂无百科词条'), findsOneWidget);
-        expect(find.text('立即创建第一篇百科'), findsOneWidget);
+        // Verify 3.0 empty state
+        expect(find.text('百科还是空的'), findsOneWidget);
       },
     );
   });
