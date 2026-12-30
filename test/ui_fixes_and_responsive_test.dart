@@ -537,7 +537,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('人物总数'), findsWidgets);
-        expect(find.text('创作阶段分布'), findsOneWidget);
+        expect(find.text('统计'), findsOneWidget);
+        expect(find.text('写到哪一步了'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(Duration.zero);
@@ -737,7 +738,11 @@ void main() {
           issues: const [],
         );
 
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(() async => db.close());
+
         final overrides = [
+          databaseProvider.overrideWithValue(db),
           worldByIdProvider(1).overrideWith((ref) async => world),
           worksByWorldProvider(1).overrideWith((ref) => Stream.value([work])),
           chaptersByWorkProvider(1).overrideWith((ref) => Stream.value([])),
@@ -801,7 +806,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('世界设定一致性检查器'), findsOneWidget);
+        expect(find.text('检查设定矛盾'), findsOneWidget);
 
         // 5. LoreEntityDetailDialog
         await tester.pumpWidget(

@@ -467,3 +467,128 @@ class _CheckmarkPainter extends CustomPainter {
   bool shouldRepaint(_CheckmarkPainter oldDelegate) =>
       oldDelegate.color != color;
 }
+
+/// Radio option row matching the prototype's `.check` radio geometry
+/// (min height 46, 20x20 circle, 12px gap, label + optional mute subtitle).
+class UiRadio<T> extends StatefulWidget {
+  final String label;
+  final String? subtitle;
+  final T value;
+  final T groupValue;
+  final ValueChanged<T>? onChanged;
+
+  const UiRadio({
+    super.key,
+    required this.label,
+    this.subtitle,
+    required this.value,
+    required this.groupValue,
+    required this.onChanged,
+  });
+
+  @override
+  State<UiRadio<T>> createState() => _UiRadioState<T>();
+}
+
+class _UiRadioState<T> extends State<UiRadio<T>> {
+  bool _focused = false;
+
+  bool get _selected => widget.value == widget.groupValue;
+
+  void _select() {
+    widget.onChanged?.call(widget.value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    final enabled = widget.onChanged != null;
+
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      selected: _selected,
+      enabled: enabled,
+      label: widget.subtitle != null
+          ? '${widget.label}，${widget.subtitle}'
+          : widget.label,
+      child: FocusableActionDetector(
+        enabled: enabled,
+        mouseCursor: enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _select();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? _select : null,
+          child: Opacity(
+            opacity: enabled ? 1.0 : 0.45,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: AppUiSize.fieldMinHeight,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppUiSpace.s4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    UiFocusRing(
+                      show: enabled && _focused,
+                      borderRadius: 10,
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: c.bg,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: _selected ? c.pri : c.edge,
+                              width: _selected ? 2 : 1.5,
+                            ),
+                          ),
+                          child: _selected
+                              ? Center(
+                                  child: Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: c.pri,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(widget.label, style: AppUiType.body(c)),
+                          if (widget.subtitle != null &&
+                              widget.subtitle!.isNotEmpty)
+                            Text(widget.subtitle!, style: AppUiType.caption(c)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -243,18 +243,22 @@ void main() {
 
         await tester.pumpAndSettle();
 
-        // Open Rule Config Dialog
-        await tester.tap(find.byIcon(Icons.tune_rounded));
+        // Expand inline Rule Config disclosure (`e3-03`)
+        await tester.ensureVisible(find.text('检查哪些内容'));
+        await tester.tap(find.text('检查哪些内容'));
         await tester.pumpAndSettle();
 
-        expect(find.text('诊断规则启停配置'), findsOneWidget);
-        expect(find.text('重置全部启用与默认级别'), findsOneWidget);
+        expect(find.text('全部恢复默认'), findsOneWidget);
 
-        // Check completeness rule item is visible
-        expect(find.text('设定完整度与孤立节点检查'), findsOneWidget);
+        // Check completeness rule item is visible and toggleable
+        expect(find.text('重要内容是否漏写'), findsOneWidget);
+        await tester.ensureVisible(find.text('重要内容是否漏写'));
+        await tester.tap(find.text('重要内容是否漏写'));
+        await tester.pumpAndSettle();
 
-        // Close dialog cleanly
-        await tester.tap(find.text('完成'));
+        // Reset defaults
+        await tester.ensureVisible(find.text('全部恢复默认'));
+        await tester.tap(find.text('全部恢复默认'));
         await tester.pumpAndSettle();
 
         await tester.pumpWidget(const SizedBox());

@@ -1,20 +1,20 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../../core/design/ui/ui.dart';
 import '../../../core/services/export_file_saver.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/database_provider.dart';
 
-/// Modal dialog for exporting a world or characters into a portable .ocpkg package
+/// 3.0 Share world package dialog (`e3-05`: 分享这个世界观).
 class OcPackageExportDialog extends ConsumerStatefulWidget {
   final World world;
 
   const OcPackageExportDialog({super.key, required this.world});
 
   static Future<void> show(BuildContext context, World world) {
-    return showDialog(
+    return showUiDialog<void>(
       context: context,
-      barrierDismissible: false,
       builder: (_) => OcPackageExportDialog(world: world),
     );
   }
@@ -25,156 +25,81 @@ class OcPackageExportDialog extends ConsumerStatefulWidget {
 }
 
 class _OcPackageExportDialogState extends ConsumerState<OcPackageExportDialog> {
-  late final TextEditingController _titleController;
-  late final TextEditingController _descController;
+  late final TextEditingController _fileNameController;
+  late final TextEditingController _noteController;
+  bool _includeMedia = true;
   bool _isExporting = false;
+  String? _fileNameError;
 
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: widget.world.name);
-    _descController = TextEditingController(
-      text: widget.world.description ?? '',
-    );
+    _fileNameController = TextEditingController(text: widget.world.name);
+    _noteController = TextEditingController();
   }
 
   @override
   void dispose() {
-    _titleController.dispose();
-    _descController.dispose();
+    _fileNameController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 500),
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.archive,
-                      color: Theme.of(context).colorScheme.primary,
-                      size: 26,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '导出数据分享包 (.ocpkg)',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '打包全部数据、立绘与画廊为便携单文件，可在其他设备无损导入',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // Inputs
-              TextField(
-                controller: _titleController,
-                decoration: const InputDecoration(
-                  labelText: '分享包名称',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.title),
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _descController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: '分享包备注或简介 (可选)',
-                  border: OutlineInputBorder(),
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.info_outline, size: 20, color: Colors.blue),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        '分享包包含：角色档案、六维属性、头像、高清画廊切片、编年史事件与人际关系网络。',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Actions
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: _isExporting
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    child: const Text('取消'),
-                  ),
-                  const SizedBox(width: 12),
-                  FilledButton.icon(
-                    onPressed: _isExporting ? null : _handleExport,
-                    icon: _isExporting
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.file_download),
-                    label: Text(_isExporting ? '打包中...' : '导出 .ocpkg'),
-                  ),
-                ],
-              ),
-            ],
+    final c = context.uiColors;
+    return UiDialog(
+      title: '分享这个世界观',
+      locked: _isExporting,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '生成一个 .ocpkg 文件，对方在自己的 OC Manager 里导入就能看到。',
+            style: AppUiType.body(c),
           ),
-        ),
+          const SizedBox(height: AppUiSpace.s16),
+          UiTextField(
+            label: '文件名',
+            controller: _fileNameController,
+            errorText: _fileNameError,
+            enabled: !_isExporting,
+            onChanged: (_) {
+              if (_fileNameError != null) {
+                setState(() => _fileNameError = null);
+              }
+            },
+          ),
+          const SizedBox(height: AppUiSpace.s14),
+          UiTextField(
+            label: '给对方的话',
+            controller: _noteController,
+            placeholder: '可以不写',
+            minLines: 2,
+            maxLines: 3,
+            enabled: !_isExporting,
+          ),
+          const SizedBox(height: AppUiSpace.s14),
+          UiCheckbox(
+            label: '包含图片',
+            subtitle: '不包含时文件会小很多',
+            value: _includeMedia,
+            onChanged: _isExporting
+                ? null
+                : (v) => setState(() => _includeMedia = v),
+          ),
+        ],
       ),
+      actions: [
+        UiButton.quiet(
+          label: '取消',
+          onPressed: _isExporting ? null : () => Navigator.of(context).pop(),
+        ),
+        UiButton.primary(
+          label: _isExporting ? '正在生成…' : '生成文件',
+          onPressed: _isExporting ? null : _handleExport,
+        ),
+      ],
     );
   }
 
@@ -187,22 +112,28 @@ class _OcPackageExportDialogState extends ConsumerState<OcPackageExportDialog> {
   }
 
   Future<void> _handleExport() async {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) return;
+    final rawName = _fileNameController.text.trim();
+    if (rawName.isEmpty) {
+      setState(() => _fileNameError = '请填一下文件名');
+      return;
+    }
 
-    final defaultFileName = '${_sanitizeFileName(title)}.ocpkg';
+    final defaultFileName = '${_sanitizeFileName(rawName)}.ocpkg';
+    final note = _noteController.text.trim();
 
     setState(() => _isExporting = true);
 
     try {
       final service = ref.read(ocPackageServiceProvider);
       final savePath = await saveExportFile(
-        dialogTitle: '保存 .ocpkg 数据包',
+        dialogTitle: '保存 .ocpkg 分享包',
         fileName: defaultFileName,
         extensions: const ['ocpkg', 'zip'],
         write: (path) => service.exportWorldPackage(
           worldId: widget.world.id,
           outputPath: path,
+          descriptionOverride: note.isEmpty ? null : note,
+          includeMedia: _includeMedia,
         ),
       );
       if (savePath == null) {
@@ -212,16 +143,12 @@ class _OcPackageExportDialogState extends ConsumerState<OcPackageExportDialog> {
 
       if (mounted) {
         Navigator.of(context).pop();
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('已成功导出分享包：$savePath')));
+        showUiToast(context, '已生成分享包');
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isExporting = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('导出失败：$e')));
+        showUiToast(context, '导出失败：$e');
       }
     }
   }

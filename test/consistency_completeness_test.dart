@@ -414,28 +414,22 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        // Verify title & workbench controls
-        expect(find.text('世界设定一致性检查器'), findsOneWidget);
-        expect(find.textContaining('泰拉世界'), findsWidgets);
-        expect(find.byIcon(Icons.tune_rounded), findsOneWidget); // 规则配置按钮
-        expect(
-          find.byType(SegmentedButton<bool>),
-          findsOneWidget,
-        ); // 待办 vs 已处理切换
-        expect(find.textContaining('自洽优秀'), findsOneWidget);
+        // Verify 3.0 title, chips & empty state
+        expect(find.text('检查设定矛盾'), findsOneWidget);
+        expect(find.text('待处理 0'), findsOneWidget);
+        expect(find.text('处理过 0'), findsOneWidget);
+        expect(find.text('没有发现矛盾'), findsOneWidget);
 
-        // Tap rule config button
-        await tester.tap(find.byIcon(Icons.tune_rounded));
+        // Expand inline rule config disclosure (`e3-03`)
+        await tester.tap(find.text('检查哪些内容'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        expect(find.text('诊断规则启停配置'), findsOneWidget);
-        expect(find.text('设定完整度与孤立节点检查'), findsOneWidget);
-        expect(find.text('完成'), findsOneWidget);
+        expect(find.text('重要内容是否漏写'), findsOneWidget);
+        expect(find.text('全部恢复默认'), findsOneWidget);
 
-        await tester.tap(find.text('完成'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
 
         await db.close();
       },

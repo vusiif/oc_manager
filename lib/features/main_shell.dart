@@ -462,12 +462,11 @@ class _MainShellState extends ConsumerState<MainShell> {
       items: [
         UiMenuItem(
           label: '统计',
-          onTap: () => showDialog<void>(
-            context: context,
-            builder: (_) => WorldAnalyticsDialog(
-              worldId: wId,
-              worldName: world?.name ?? '世界观',
-            ),
+          onTap: () => WorldAnalyticsDialog.show(
+            context,
+            worldId: wId,
+            worldName: world?.name ?? '世界观',
+            onOpenCharacter: _selectCharacter,
           ),
         ),
         UiMenuItem(
@@ -476,6 +475,25 @@ class _MainShellState extends ConsumerState<MainShell> {
             context,
             worldId: wId,
             worldName: world?.name ?? '世界观',
+            onNavigateIssue: (issue) {
+              switch (issue.targetType) {
+                case 'character':
+                  _selectCharacter(issue.targetId);
+                  break;
+                case 'lore':
+                  _selectLore(issue.targetId);
+                  break;
+                case 'timeline':
+                  _selectTab(WorldTab.time);
+                  break;
+                case 'relation':
+                  _selectTab(WorldTab.rel);
+                  break;
+                case 'story':
+                  _selectTab(WorldTab.story);
+                  break;
+              }
+            },
           ),
         ),
         UiMenuItem(

@@ -259,17 +259,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        // Toggle format to Markdown ZIP
-        await tester.tap(find.byIcon(Icons.folder_zip));
+        // Toggle format to Markdown
+        await tester.tap(find.text('Markdown'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
         // Toggle section checkboxes
-        await tester.ensureVisible(find.text('世界序章与核心背景概况'));
-        await tester.tap(find.text('世界序章与核心背景概况'));
+        await tester.ensureVisible(find.text('世界观介绍'));
+        await tester.tap(find.text('世界观介绍'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('角色档案全录与背景小传'));
-        await tester.tap(find.text('角色档案全录与背景小传'));
+        await tester.ensureVisible(find.text('人物资料和小传'));
+        await tester.tap(find.text('人物资料和小传'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 

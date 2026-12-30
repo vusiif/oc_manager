@@ -116,10 +116,10 @@ class CommandPaletteService {
         keywords: ['analytics', 'stats', 'dapan', 'shuju', 'fenxi'],
         onExecute: (context, container) =>
             _runWithWorld(context, container, (w) async {
-              showDialog(
-                context: context,
-                builder: (_) =>
-                    WorldAnalyticsDialog(worldId: w.id, worldName: w.name),
+              await WorldAnalyticsDialog.show(
+                context,
+                worldId: w.id,
+                worldName: w.name,
               );
             }),
       ),

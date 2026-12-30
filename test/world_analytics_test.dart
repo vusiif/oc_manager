@@ -277,24 +277,26 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 验证大盘标题
-        expect(find.textContaining('亚瑟王传奇 · 全景数据大盘与人际网络分析'), findsOneWidget);
+        // 验证 3.0 统计弹窗标题
+        expect(find.text('统计'), findsOneWidget);
 
-        // 验证核心大盘指标卡片
-        expect(find.text('人物总数'), findsOneWidget);
-        expect(find.text('人际纽带'), findsOneWidget);
-        expect(find.text('设定定稿率'), findsOneWidget);
-        expect(find.text('网络紧密度'), findsOneWidget);
+        // 验证顶部核心数字
+        expect(find.text('个人物'), findsOneWidget);
+        expect(find.text('个已定稿'), findsOneWidget);
+        expect(find.text('条关系'), findsOneWidget);
+        expect(find.text('个词条'), findsOneWidget);
+        expect(find.text('件大事'), findsOneWidget);
 
-        // 验证图表卡片
-        expect(find.text('创作阶段分布'), findsOneWidget);
-        expect(find.text('角色性别构成'), findsOneWidget);
-        expect(find.text('阵营与组织势力规模'), findsOneWidget);
-        expect(find.text('人际网络核心纽带人物 (Top Hubs)'), findsOneWidget);
+        // 验证各统计小节
+        expect(find.text('写到哪一步了'), findsOneWidget);
+        expect(find.text('分组'), findsOneWidget);
+        expect(find.text('性别'), findsOneWidget);
+        expect(find.text('关系最多的人'), findsOneWidget);
 
-        // 验证核心纽带人物榜上出现人物
+        // 验证核心纽带人物榜上出现人物，以及孤立人物提示
         expect(find.text('亚瑟王'), findsWidgets);
         expect(find.text('梅林'), findsWidgets);
+        expect(find.textContaining('还没有和任何人建立关系'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));

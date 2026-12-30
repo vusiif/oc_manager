@@ -468,10 +468,10 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
                 .worldDao
                 .getWorldById(worldId);
             if (!ctx.mounted) return;
-            await showDialog<void>(
-              context: ctx,
-              builder: (_) =>
-                  WorldAnalyticsDialog(worldId: worldId, worldName: world.name),
+            await WorldAnalyticsDialog.show(
+              ctx,
+              worldId: worldId,
+              worldName: world.name,
             );
           },
         ),
