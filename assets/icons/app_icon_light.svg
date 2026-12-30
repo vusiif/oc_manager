@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#ECF3F0"/>
+    </linearGradient>
+    <radialGradient id="bgGlow" cx="0.5" cy="0.42" r="0.56">
+      <stop offset="0" stop-color="#7EB3FF" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#7EB3FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4A90F5"/>
+      <stop offset="0.48" stop-color="#76B7FF"/>
+      <stop offset="0.82" stop-color="#A8D4FF"/>
+      <stop offset="1" stop-color="#CDE6FF"/>
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFF9D6" stop-opacity="0.92"/>
+      <stop offset="0.4" stop-color="#FFE484" stop-opacity="0.42"/>
+      <stop offset="0.72" stop-color="#FFD86B" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#FFD86B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFBE0"/>
+      <stop offset="0.55" stop-color="#FFE07D"/>
+      <stop offset="1" stop-color="#F7BA3E"/>
+    </linearGradient>
+    <linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="1" stop-color="#E3F0FF" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="hillBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#82D98E"/>
+      <stop offset="1" stop-color="#5EC475"/>
+    </linearGradient>
+    <linearGradient id="hillMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4EB56D"/>
+      <stop offset="1" stop-color="#38995B"/>
+    </linearGradient>
+    <linearGradient id="hillFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#318453"/>
+      <stop offset="1" stop-color="#236841"/>
+    </linearGradient>
+    <linearGradient id="nib" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.62" stop-color="#FFFDF8"/>
+      <stop offset="1" stop-color="#EFE6D2"/>
+    </linearGradient>
+    <linearGradient id="sill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#47996F"/>
+      <stop offset="1" stop-color="#2D6F4F"/>
+    </linearGradient>
+    <linearGradient id="frameBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DCE9E3"/>
+    </linearGradient>
+    <clipPath id="arch">
+      <path d="M272 830 L272 440 A240 240 0 0 1 752 440 L752 830 Z"/>
+    </clipPath>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#1D4A38" flood-opacity="0.20"/>
+    </filter>
+    <filter id="nibShadow" x="-40%" y="-20%" width="180%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#163F2E" flood-opacity="0.34"/>
+    </filter>
+  </defs>
+
+  <!-- Light Backdrop -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#bgGlow)"/>
+
+  <!-- Window frame body -->
+  <path d="M248 834 L248 440 A264 264 0 0 1 776 440 L776 834 Z" fill="url(#frameBody)" filter="url(#shadow)"/>
+
+  <!-- Window scene: Sunny daytime + green hills -->
+  <g clip-path="url(#arch)">
+    <rect x="272" y="200" width="480" height="630" fill="url(#sky)"/>
+    <circle cx="614" cy="364" r="168" fill="url(#sunGlow)"/>
+    <circle cx="614" cy="364" r="56" fill="url(#sun)"/>
+    <path d="M312 368 C312 350 326 336 344 336 C348 312 370 296 394 298 C414 300 430 314 434 332 C448 332 460 344 460 358 C460 372 448 384 434 384 L330 384 C320 384 312 377 312 368 Z" fill="url(#cloud)"/>
+    <path d="M582 478 C582 466 592 456 604 456 C610 442 624 434 640 436 C654 438 666 448 670 462 C680 462 688 470 688 480 C688 490 680 496 670 496 L596 496 C588 496 582 488 582 478 Z" fill="url(#cloud)" opacity="0.82"/>
+    <path d="M272 610 C360 556 444 574 524 606 C604 638 684 590 752 566 L752 830 L272 830 Z" fill="url(#hillBack)"/>
+    <path d="M272 682 C378 628 470 648 560 690 C640 722 702 682 752 668 L752 830 L272 830 Z" fill="url(#hillMid)"/>
+    <path d="M272 762 C392 716 632 716 752 762 L752 830 L272 830 Z" fill="url(#hillFront)"/>
+  </g>
+
+  <!-- Frame rims -->
+  <path d="M272 830 L272 440 A240 240 0 0 1 752 440 L752 830" fill="none" stroke="#9BC4B7" stroke-width="10"/>
+  <path d="M286 826 L286 440 A226 226 0 0 1 738 440 L738 826" fill="none" stroke="#F4C75B" stroke-opacity="0.9" stroke-width="4"/>
+
+  <!-- Sill -->
+  <rect x="226" y="818" width="572" height="34" rx="17" fill="url(#sill)" filter="url(#shadow)"/>
+
+  <!-- Fountain-pen nib -->
+  <g filter="url(#nibShadow)">
+    <path d="M512 506 C542 566 594 622 594 694 L570 792 L454 792 L430 694 C430 622 482 566 512 506 Z" fill="url(#nib)"/>
+    <rect x="444" y="784" width="136" height="38" rx="10" fill="#FFFDF8"/>
+  </g>
+  <path d="M512 532 L512 646" stroke="#215740" stroke-width="9" stroke-linecap="round"/>
+  <circle cx="512" cy="668" r="17" fill="#215740"/>
+  <rect x="444" y="784" width="136" height="8" fill="#E3D7BC"/>
+</svg>
