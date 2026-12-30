@@ -12,6 +12,9 @@ import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/relation_provider.dart';
 import '../../providers/settings_provider.dart';
+import 'knowledge_network/knowledge_network_layout_engine.dart';
+import 'knowledge_network/knowledge_network_models.dart';
+import 'widgets/graph_viewport.dart';
 import 'world_people_state.dart';
 
 enum RelationViewKind { graph, tree }
@@ -410,25 +413,29 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
       ],
     );
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(pad, AppUiSpace.s8, pad, isWide ? 48 : 96),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final padding = EdgeInsets.fromLTRB(
+      pad,
+      AppUiSpace.s8,
+      pad,
+      isWide ? 48 : 96,
+    );
+    final header = <Widget>[
+      Row(
         children: [
-          Row(
-            children: [
-              Expanded(child: bar),
-              rightControls,
-            ],
-          ),
-          const SizedBox(height: AppUiSpace.s16),
-          if (hasCurrentData && hasHidden)
-            HiddenDraftsNotice(
-              text: '草稿人物已隐藏',
-              onShow: () =>
-                  ref.read(hideDraftsProvider.notifier).setHidden(false),
-            ),
-          if (!hasCurrentData)
+          Expanded(child: bar),
+          rightControls,
+        ],
+      ),
+      const SizedBox(height: AppUiSpace.s16),
+    ];
+
+    if (!hasCurrentData) {
+      return SingleChildScrollView(
+        padding: padding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ...header,
             Align(
               alignment: Alignment.topCenter,
               child: UiEmptyState(
@@ -449,60 +456,71 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
                         ),
                       ],
               ),
-            )
-          else if (isTree) ...[
-            _ReadOnlyGraphSurface(
-              height: isWide ? 600 : 520,
-              characters: shown,
-              hasHidden: hasHidden,
-              relations: familyRelations,
-              layouts: const [],
-              isFamilyTree: true,
-              onOpenCharacter: widget.onOpenCharacter,
             ),
-            const SizedBox(height: AppUiSpace.s14),
-            Text('实线是血缘和婚姻，虚线是收养和离异。', style: AppUiType.caption(c)),
-          ] else
-            _ReadOnlyGraphSurface(
-              height: isWide ? 600 : 520,
-              characters: shown,
-              hasHidden: hasHidden,
-              relations: relations,
-              layouts: layouts,
-              isFamilyTree: false,
-              onOpenCharacter: widget.onOpenCharacter,
-            ),
-        ],
+          ],
+        ),
+      );
+    }
+
+    return GraphPageFrame(
+      padding: padding,
+      above: [
+        ...header,
+        if (hasHidden)
+          HiddenDraftsNotice(
+            text: '草稿人物已隐藏',
+            onShow: () =>
+                ref.read(hideDraftsProvider.notifier).setHidden(false),
+          ),
+      ],
+      graph: _ReadOnlyGraphSurface(
+        key: ValueKey(isTree ? 'tree' : 'graph'),
+        characters: shown,
+        hasHidden: hasHidden,
+        relations: isTree ? familyRelations : relations,
+        layouts: isTree ? const [] : layouts,
+        canvasId: activeCanvas?.id,
+        isFamilyTree: isTree,
+        onOpenCharacter: widget.onOpenCharacter,
       ),
+      below: [
+        if (isTree) ...[
+          const SizedBox(height: AppUiSpace.s14),
+          Text('实线是血缘和婚姻，虚线是收养和离异。', style: AppUiType.caption(c)),
+        ],
+      ],
     );
   }
 }
 
 class _ReadOnlyGraphSurface extends StatelessWidget {
-  final double height;
   final List<Character> characters;
   final List<Relation> relations;
   final List<GraphLayout> layouts;
   final bool isFamilyTree;
+  final int? canvasId;
 
   /// Some characters were left out, so an empty graph must not be filled with
   /// people who are not on it.
   final bool hasHidden;
   final ValueChanged<int>? onOpenCharacter;
 
+  /// Up to this many people are arranged within the visible area.
+  static const _maxPeopleInView = 10;
+
   const _ReadOnlyGraphSurface({
-    required this.height,
+    super.key,
     required this.characters,
     required this.relations,
     required this.layouts,
     required this.isFamilyTree,
+    this.canvasId,
     this.hasHidden = false,
     this.onOpenCharacter,
   });
 
   @override
   Widget build(BuildContext context) {
-    final c = context.uiColors;
     final charsById = {for (final ch in characters) ch.id: ch};
 
     final activeIds = <int>{};
@@ -538,113 +556,258 @@ class _ReadOnlyGraphSurface extends StatelessWidget {
         )
         .toList();
 
-    return SizedBox(
-      height: height,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: c.fill,
-          borderRadius: AppUiRadius.brDialog,
-        ),
-        child: ClipRRect(
-          borderRadius: AppUiRadius.brDialog,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final w = constraints.maxWidth;
-              final h = constraints.maxHeight;
-              final nodeDiameter = (isFamilyTree && w < 440) ? 56.0 : 72.0;
-              final positions = _computeNormalizedPositions(
-                nodes: nodes,
-                edges: visibleEdges,
-                layouts: layouts,
-                isFamilyTree: isFamilyTree,
-                width: w,
-                height: h,
-              );
+    final savedPositions = {
+      if (!isFamilyTree)
+        for (final l in layouts)
+          if (activeIds.contains(l.characterId))
+            l.characterId: Offset(l.x, l.y),
+    };
 
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _RelationEdgesPainter(
-                        edges: visibleEdges,
-                        positions: positions,
-                        edgeColor: c.edge,
-                        isFamilyTree: isFamilyTree,
-                      ),
-                    ),
-                  ),
-                  for (final r in visibleEdges)
-                    if (positions.containsKey(r.fromCharacterId) &&
-                        positions.containsKey(r.toCharacterId))
-                      _buildEdgeLabel(
-                        c,
-                        positions[r.fromCharacterId]!,
-                        positions[r.toCharacterId]!,
-                        (r.note?.trim().isNotEmpty ?? false)
-                            ? r.note!.trim()
-                            : r.relationType,
-                      ),
-                  for (final ch in nodes)
-                    if (positions.containsKey(ch.id))
-                      _GraphPersonNode(
-                        character: ch,
-                        center: positions[ch.id]!,
-                        diameter: nodeDiameter,
-                        onTap: () => onOpenCharacter?.call(ch.id),
-                      ),
-                ],
-              );
-            },
+    return GraphViewport(
+      nodes: [
+        for (final ch in nodes)
+          GraphViewNode(
+            id: '${ch.id}',
+            name: ch.name,
+            semanticLabel: CharacterCreationStatus.isDraft(ch.status)
+                ? '${ch.name}，草稿'
+                : ch.name,
+            picture: (diameter) =>
+                _GraphPersonPicture(character: ch, diameter: diameter),
+            onTap: () => onOpenCharacter?.call(ch.id),
           ),
-        ),
-      ),
+      ],
+      edges: [
+        for (final r in visibleEdges)
+          GraphViewEdge(
+            fromId: '${r.fromCharacterId}',
+            toId: '${r.toCharacterId}',
+            label: (r.note?.trim().isNotEmpty ?? false)
+                ? r.note!.trim()
+                : r.relationType,
+            dashed: _isDashed(r),
+          ),
+      ],
+      layoutKey: [
+        canvasId,
+        for (final n in nodes) (n.id, savedPositions[n.id]),
+        for (final r in visibleEdges)
+          (r.fromCharacterId, r.toCharacterId, isFamilyTree ? r.note : null),
+      ],
+      computeLayout: (viewport) =>
+          _computeLayout(nodes, visibleEdges, savedPositions, viewport),
     );
   }
 
-  Widget _buildEdgeLabel(AppUiColors c, Offset a, Offset b, String label) {
-    final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
-    return Positioned(
-      left: mid.dx - 44,
-      top: mid.dy - 12,
-      width: 88,
-      child: Center(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: c.card,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            child: Text(
-              label,
-              style: AppUiType.caption(c, color: c.ink),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ),
-      ),
+  bool _isDashed(Relation r) {
+    final text = '${r.relationType} ${r.note ?? ''}';
+    return text.contains('离异') || (isFamilyTree && text.contains('收养'));
+  }
+
+  GraphViewLayout _computeLayout(
+    List<Character> nodes,
+    List<Relation> edges,
+    Map<int, Offset> saved,
+    Size viewport,
+  ) {
+    final diameter = (isFamilyTree && viewport.width < 440) ? 56.0 : 72.0;
+    GraphViewLayout pack(Map<int, Offset> at, Size size) => GraphViewLayout(
+      positions: {for (final e in at.entries) '${e.key}': e.value},
+      size: size,
+      diameter: diameter,
+      followsViewport: size == viewport,
     );
+
+    if (isFamilyTree) {
+      return _familyLayout(nodes, edges, viewport, diameter, pack);
+    }
+    if (nodes.length <= _maxPeopleInView) {
+      final at = _computeNormalizedPositions(
+        nodes: nodes,
+        layouts: layouts,
+        width: viewport.width,
+        height: viewport.height,
+      );
+      if (!graphPointsOverlap(at.values, diameter)) return pack(at, viewport);
+    }
+    if (saved.length >= 2) {
+      return spreadGraphLayout({
+        for (final e in saved.entries) '${e.key}': e.value,
+      }, diameter);
+    }
+
+    // Nothing was arranged by hand yet: use the layout of the lore network.
+    final netNodes = [
+      for (final n in nodes)
+        NetworkNode(
+          id: '${n.id}',
+          rawId: n.id,
+          type: NetworkNodeType.character,
+          label: n.name,
+        ),
+    ];
+    return fillGraphLayout(
+      KnowledgeNetworkLayoutEngine.computeLayout(
+        mode: NetworkLayoutMode.force,
+        nodes: netNodes,
+        edges: [
+          for (final r in edges)
+            NetworkEdge(
+              id: '${r.id}',
+              fromId: '${r.fromCharacterId}',
+              toId: '${r.toCharacterId}',
+              label: r.relationType,
+              type: NetworkEdgeType.social,
+            ),
+        ],
+      ),
+      viewport,
+      diameter,
+    );
+  }
+
+  /// Rows of generations, parents above children.
+  GraphViewLayout _familyLayout(
+    List<Character> nodes,
+    List<Relation> edges,
+    Size viewport,
+    double diameter,
+    GraphViewLayout Function(Map<int, Offset>, Size) pack,
+  ) {
+    // Layer nodes by parent -> child generations (top-down pedigree).
+    final depth = <int, int>{for (final n in nodes) n.id: 0};
+    for (var pass = 0; pass < nodes.length; pass++) {
+      for (final r in edges) {
+        final isParentChild =
+            r.relationType == '亲子' ||
+            r.relationType == '收养' ||
+            (r.note?.contains('收养') ?? false);
+        if (isParentChild &&
+            depth.containsKey(r.fromCharacterId) &&
+            depth.containsKey(r.toCharacterId)) {
+          final next = depth[r.fromCharacterId]! + 1;
+          if (next > depth[r.toCharacterId]!) {
+            depth[r.toCharacterId] = next;
+          }
+        }
+      }
+      // Keep spouses on the same generation level
+      for (final r in edges) {
+        final isSpouse =
+            r.relationType == '配偶' ||
+            r.relationType == '夫妻' ||
+            r.relationType == '离异' ||
+            (r.note?.contains('夫妻') ?? false) ||
+            (r.note?.contains('离异') ?? false);
+        if (isSpouse &&
+            depth.containsKey(r.fromCharacterId) &&
+            depth.containsKey(r.toCharacterId)) {
+          final m = math.max(
+            depth[r.fromCharacterId]!,
+            depth[r.toCharacterId]!,
+          );
+          depth[r.fromCharacterId] = m;
+          depth[r.toCharacterId] = m;
+        }
+      }
+    }
+
+    final layers = <int, List<Character>>{};
+    for (final n in nodes) {
+      layers.putIfAbsent(depth[n.id] ?? 0, () => []).add(n);
+    }
+    final levels = [
+      for (final level in layers.keys.toList()..sort()) layers[level]!,
+    ];
+    final columnW = diameter + 24;
+    final rowH = diameter + 60;
+    final perRow = _peoplePerRow(levels, columnW, rowH, viewport);
+    // A generation too large for one row is split into even ones.
+    final rows = <List<Character>>[];
+    for (final level in levels) {
+      final parts = (level.length / perRow).ceil();
+      for (var i = 0; i < parts; i++) {
+        rows.add(
+          level.sublist(
+            level.length * i ~/ parts,
+            level.length * (i + 1) ~/ parts,
+          ),
+        );
+      }
+    }
+    final widest = rows.map((row) => row.length).fold(1, math.max);
+
+    final isNarrow = viewport.width < 460;
+    final padX = isNarrow ? 44.0 : math.min(128.0, viewport.width * 0.16);
+    final padY = isNarrow ? 56.0 : math.min(76.0, viewport.height * 0.14);
+    // Large families grow past the visible area instead of overlapping.
+    final width = math.max(viewport.width, padX * 2 + (widest - 1) * columnW);
+    final height = math.max(
+      viewport.height,
+      padY * 2 + 22 + (rows.length - 1) * rowH,
+    );
+    final usableW = math.max(120.0, width - padX * 2);
+    final usableH = math.max(120.0, height - padY * 2 - 22);
+
+    final out = <int, Offset>{};
+    for (var li = 0; li < rows.length; li++) {
+      final row = rows[li];
+      final y = rows.length == 1
+          ? height / 2
+          : padY + (li / (rows.length - 1)) * usableH;
+      for (var ci = 0; ci < row.length; ci++) {
+        final x = row.length == 1
+            ? width / 2
+            : padX + (ci / (row.length - 1)) * usableW;
+        out[row[ci].id] = Offset(x, y);
+      }
+    }
+    return pack(out, Size(width, height));
+  }
+
+  /// The row length that shows the whole family largest.
+  int _peoplePerRow(
+    List<List<Character>> levels,
+    double columnW,
+    double rowH,
+    Size viewport,
+  ) {
+    final widest = levels.map((row) => row.length).fold(1, math.max);
+    var best = widest;
+    var bestScale = 0.0;
+    for (var count = widest; count >= 1; count--) {
+      final rowCount = levels.fold(
+        0,
+        (sum, level) => sum + (level.length / count).ceil(),
+      );
+      final scale = math.min(
+        1.0,
+        math.min(
+          viewport.width / ((count + 1) * columnW),
+          viewport.height / ((rowCount + 1) * rowH),
+        ),
+      );
+      if (scale > bestScale) {
+        best = count;
+        bestScale = scale;
+      }
+    }
+    return best;
   }
 
   Map<int, Offset> _computeNormalizedPositions({
     required List<Character> nodes,
-    required List<Relation> edges,
     required List<GraphLayout> layouts,
-    required bool isFamilyTree,
     required double width,
     required double height,
   }) {
     final isNarrow = width < 460;
-    final padX = isNarrow
-        ? (isFamilyTree ? 44.0 : 58.0)
-        : math.min(128.0, width * 0.16);
+    final padX = isNarrow ? 58.0 : math.min(128.0, width * 0.16);
     final padY = isNarrow ? 56.0 : math.min(76.0, height * 0.14);
     final usableW = math.max(120.0, width - padX * 2);
     final usableH = math.max(120.0, height - padY * 2 - 22);
 
-    if (!isFamilyTree && layouts.isNotEmpty) {
+    if (layouts.isNotEmpty) {
       final raw = <int, Offset>{};
       for (final l in layouts) {
         raw[l.characterId] = Offset(l.x, l.y);
@@ -676,67 +839,6 @@ class _ReadOnlyGraphSurface extends StatelessWidget {
       }
     }
 
-    if (isFamilyTree && nodes.isNotEmpty) {
-      // Layer nodes by parent -> child generations (top-down pedigree).
-      final depth = <int, int>{for (final n in nodes) n.id: 0};
-      for (var pass = 0; pass < nodes.length; pass++) {
-        for (final r in edges) {
-          final isParentChild =
-              r.relationType == '亲子' ||
-              r.relationType == '收养' ||
-              (r.note?.contains('收养') ?? false);
-          if (isParentChild &&
-              depth.containsKey(r.fromCharacterId) &&
-              depth.containsKey(r.toCharacterId)) {
-            final next = depth[r.fromCharacterId]! + 1;
-            if (next > depth[r.toCharacterId]!) {
-              depth[r.toCharacterId] = next;
-            }
-          }
-        }
-        // Keep spouses on the same generation level
-        for (final r in edges) {
-          final isSpouse =
-              r.relationType == '配偶' ||
-              r.relationType == '夫妻' ||
-              r.relationType == '离异' ||
-              (r.note?.contains('夫妻') ?? false) ||
-              (r.note?.contains('离异') ?? false);
-          if (isSpouse &&
-              depth.containsKey(r.fromCharacterId) &&
-              depth.containsKey(r.toCharacterId)) {
-            final m = math.max(
-              depth[r.fromCharacterId]!,
-              depth[r.toCharacterId]!,
-            );
-            depth[r.fromCharacterId] = m;
-            depth[r.toCharacterId] = m;
-          }
-        }
-      }
-
-      final layers = <int, List<Character>>{};
-      for (final n in nodes) {
-        layers.putIfAbsent(depth[n.id] ?? 0, () => []).add(n);
-      }
-      final sortedLevels = layers.keys.toList()..sort();
-      final out = <int, Offset>{};
-      final levelCount = sortedLevels.length;
-      for (var li = 0; li < levelCount; li++) {
-        final row = layers[sortedLevels[li]]!;
-        final y = levelCount == 1
-            ? height / 2
-            : padY + (li / (levelCount - 1)) * usableH;
-        for (var ci = 0; ci < row.length; ci++) {
-          final x = row.length == 1
-              ? width / 2
-              : padX + (ci / (row.length - 1)) * usableW;
-          out[row[ci].id] = Offset(x, y);
-        }
-      }
-      return out;
-    }
-
     // Fallback circular arrangement when no coordinates were saved yet
     final out = <int, Offset>{};
     final cx = width / 2;
@@ -754,123 +856,24 @@ class _ReadOnlyGraphSurface extends StatelessWidget {
   }
 }
 
-class _RelationEdgesPainter extends CustomPainter {
-  final List<Relation> edges;
-  final Map<int, Offset> positions;
-  final Color edgeColor;
-  final bool isFamilyTree;
-
-  const _RelationEdgesPainter({
-    required this.edges,
-    required this.positions,
-    required this.edgeColor,
-    required this.isFamilyTree,
-  });
-
-  bool _isDashed(Relation r) {
-    final text = '${r.relationType} ${r.note ?? ''}';
-    return text.contains('离异') || (isFamilyTree && text.contains('收养'));
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = edgeColor
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-
-    for (final r in edges) {
-      final a = positions[r.fromCharacterId];
-      final b = positions[r.toCharacterId];
-      if (a == null || b == null) continue;
-      if (_isDashed(r)) {
-        _drawDashedLine(canvas, a, b, paint);
-      } else {
-        canvas.drawLine(a, b, paint);
-      }
-    }
-  }
-
-  void _drawDashedLine(Canvas canvas, Offset a, Offset b, Paint paint) {
-    final delta = b - a;
-    final dist = delta.distance;
-    if (dist < 1) return;
-    final dir = delta / dist;
-    const dash = 6.0;
-    const gap = 5.0;
-    var cur = 0.0;
-    while (cur < dist) {
-      final end = math.min(cur + dash, dist);
-      canvas.drawLine(a + dir * cur, a + dir * end, paint);
-      cur += dash + gap;
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RelationEdgesPainter oldDelegate) =>
-      oldDelegate.edges != edges ||
-      oldDelegate.positions != positions ||
-      oldDelegate.edgeColor != edgeColor ||
-      oldDelegate.isFamilyTree != isFamilyTree;
-}
-
-class _GraphPersonNode extends StatelessWidget {
+class _GraphPersonPicture extends StatelessWidget {
   final Character character;
-  final Offset center;
   final double diameter;
-  final VoidCallback onTap;
 
-  const _GraphPersonNode({
-    required this.character,
-    required this.center,
-    this.diameter = 72.0,
-    required this.onTap,
-  });
+  const _GraphPersonPicture({required this.character, required this.diameter});
 
   @override
   Widget build(BuildContext context) {
     final c = context.uiColors;
-    final halfW = math.max(44.0, diameter / 2 + 8);
-    final inner = diameter - 8;
-    final isDraft = CharacterCreationStatus.isDraft(character.status);
-    return Positioned(
-      left: center.dx - halfW,
-      top: center.dy - diameter / 2,
-      width: halfW * 2,
-      child: Semantics(
-        button: true,
-        label: isDraft ? '${character.name}，草稿' : character.name,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: diameter,
-                height: diameter,
-                decoration: BoxDecoration(
-                  color: c.card,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: c.card, width: 4),
-                ),
-                child: UiAvatar(
-                  isDraft: isDraft,
-                  avatarPath: character.avatarPath,
-                  name: character.name,
-                  size: inner,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                character.name,
-                style: AppUiType.body(c, weight: FontWeight.w600),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
+    return DecoratedBox(
+      decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: UiAvatar(
+          isDraft: CharacterCreationStatus.isDraft(character.status),
+          avatarPath: character.avatarPath,
+          name: character.name,
+          size: diameter - 8,
         ),
       ),
     );

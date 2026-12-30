@@ -99,6 +99,7 @@ class _MainShellState extends ConsumerState<MainShell> implements ShellHost {
   // Tracks which tabs have been mounted for the current world so switching
   // tabs keeps scroll position and filter state intact.
   final Set<WorldTab> _visitedTabs = {WorldTab.people};
+  int? _tabsBuiltForWorldId;
 
   late final ShellHosts _hosts;
 
@@ -200,16 +201,19 @@ class _MainShellState extends ConsumerState<MainShell> implements ShellHost {
 
   bool get _isOnLorePage => _selectedLoreId != null || _isCreatingLore;
 
+  /// The tabs stay alive behind an open character or lore page, so being the
+  /// active tab is not enough.
+  bool get _isStoryShown =>
+      _activeTab == WorldTab.story && !_isOnCharacterPage && !_isOnLorePage;
+
   bool get _isOnStoryEdit =>
-      _activeTab == WorldTab.story &&
-      (_storyPageKey.currentState?.isInSceneEdit ?? false);
+      _isStoryShown && (_storyPageKey.currentState?.isInSceneEdit ?? false);
 
   bool get _isOnStoryCreate =>
-      _activeTab == WorldTab.story &&
-      (_storyPageKey.currentState?.isCreatingScene ?? false);
+      _isStoryShown && (_storyPageKey.currentState?.isCreatingScene ?? false);
 
   bool get _isOnNarrowStoryScene =>
-      _activeTab == WorldTab.story &&
+      _isStoryShown &&
       !context.isUiWide &&
       (_storyPageKey.currentState?.isNarrowSceneDetail ?? false);
 
@@ -1025,6 +1029,28 @@ class _MainShellState extends ConsumerState<MainShell> implements ShellHost {
       );
     }
 
+    final deepPage = _buildDeepPage(worldId);
+    if (deepPage == null) _tabsBuiltForWorldId = worldId;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Kept behind an open page, so coming back finds the same view.
+        if (_tabsBuiltForWorldId == worldId)
+          ExcludeFocus(
+            key: ValueKey('world_tabs_$worldId'),
+            excluding: deepPage != null,
+            child: Visibility(
+              visible: deepPage == null,
+              maintainState: true,
+              child: _buildTabs(worldId, isLocked: isLocked),
+            ),
+          ),
+        ?deepPage,
+      ],
+    );
+  }
+
+  Widget? _buildDeepPage(int worldId) {
     if (_isOnCharacterPage) {
       return CharacterDetailPage(
         key: _charPageKey,
@@ -1116,8 +1142,11 @@ class _MainShellState extends ConsumerState<MainShell> implements ShellHost {
       );
     }
 
+    return null;
+  }
+
+  Widget _buildTabs(int worldId, {required bool isLocked}) {
     return IndexedStack(
-      key: ValueKey('world_tabs_$worldId'),
       index: _activeTab.index,
       children: [
         _visitedTabs.contains(WorldTab.people)

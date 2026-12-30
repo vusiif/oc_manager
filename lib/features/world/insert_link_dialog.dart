@@ -11,29 +11,55 @@ Future<String?> showInsertLinkDialog(
   required List<Character> characters,
   required List<LoreEntity> lores,
 }) {
-  final items = <({String name, String kind})>[
-    for (final ch in characters)
-      if (ch.name.trim().isNotEmpty) (name: ch.name, kind: '人物'),
-    for (final l in lores)
-      if (l.name.trim().isNotEmpty)
-        (name: l.name, kind: LoreEntityType.fromKey(l.entityType).label),
-  ];
-  return showUiDialog<String>(
-    context: context,
-    builder: (_) => _InsertLinkDialog(items: items),
+  return showPickItemDialog<String>(
+    context,
+    title: '插入链接',
+    emptyText: '还没有可链接的人物或词条。',
+    items: [
+      for (final ch in characters)
+        if (ch.name.trim().isNotEmpty)
+          (value: ch.name, name: ch.name, kind: '人物'),
+      for (final l in lores)
+        if (l.name.trim().isNotEmpty)
+          (
+            value: l.name,
+            name: l.name,
+            kind: LoreEntityType.fromKey(l.entityType).label,
+          ),
+    ],
   );
 }
 
-class _InsertLinkDialog extends StatefulWidget {
-  final List<({String name, String kind})> items;
+typedef PickItem<T> = ({T value, String name, String kind});
 
-  const _InsertLinkDialog({required this.items});
+/// Lets the user pick one of [items] by name.
+Future<T?> showPickItemDialog<T>(
+  BuildContext context, {
+  required String title,
+  required String emptyText,
+  required List<PickItem<T>> items,
+}) => showUiDialog<T>(
+  context: context,
+  builder: (_) =>
+      _PickItemDialog<T>(title: title, emptyText: emptyText, items: items),
+);
+
+class _PickItemDialog<T> extends StatefulWidget {
+  final String title;
+  final String emptyText;
+  final List<PickItem<T>> items;
+
+  const _PickItemDialog({
+    required this.title,
+    required this.emptyText,
+    required this.items,
+  });
 
   @override
-  State<_InsertLinkDialog> createState() => _InsertLinkDialogState();
+  State<_PickItemDialog<T>> createState() => _PickItemDialogState<T>();
 }
 
-class _InsertLinkDialogState extends State<_InsertLinkDialog> {
+class _PickItemDialogState<T> extends State<_PickItemDialog<T>> {
   /// Short lists need no search box; long ones are cut off below it.
   static const _searchFrom = 9;
   static const _maxShown = 50;
@@ -49,9 +75,9 @@ class _InsertLinkDialogState extends State<_InsertLinkDialog> {
         : widget.items.where((i) => i.name.toLowerCase().contains(q)).toList();
 
     return UiDialog(
-      title: '插入链接',
+      title: widget.title,
       body: widget.items.isEmpty
-          ? Text('还没有可链接的人物或词条。', style: AppUiType.body(c, color: c.mute))
+          ? Text(widget.emptyText, style: AppUiType.body(c, color: c.mute))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -74,7 +100,7 @@ class _InsertLinkDialogState extends State<_InsertLinkDialog> {
                   ),
                 for (final item in matches.take(_maxShown))
                   InkWell(
-                    onTap: () => Navigator.of(context).pop(item.name),
+                    onTap: () => Navigator.of(context).pop(item.value),
                     borderRadius: AppUiRadius.brInput,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(

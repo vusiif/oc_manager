@@ -7,6 +7,8 @@ enum UiIconName {
   back,
   search,
   plus,
+  minus,
+  fit,
   close,
   down,
   more,
@@ -118,6 +120,26 @@ class _UiIconPainter extends CustomPainter {
           ..lineTo(12, 19)
           ..moveTo(5, 12)
           ..lineTo(19, 12);
+      case UiIconName.minus:
+        // M5 12h14
+        p
+          ..moveTo(5, 12)
+          ..lineTo(19, 12);
+      case UiIconName.fit:
+        // Four corners: M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5
+        p
+          ..moveTo(4, 9)
+          ..lineTo(4, 4)
+          ..lineTo(9, 4)
+          ..moveTo(15, 4)
+          ..lineTo(20, 4)
+          ..lineTo(20, 9)
+          ..moveTo(20, 15)
+          ..lineTo(20, 20)
+          ..lineTo(15, 20)
+          ..moveTo(9, 20)
+          ..lineTo(4, 20)
+          ..lineTo(4, 15);
       case UiIconName.close:
         // M6 6l12 12M18 6L6 18
         p

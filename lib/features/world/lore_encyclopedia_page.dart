@@ -12,7 +12,9 @@ import '../../providers/world_provider.dart';
 import '../shell/app_shell_chrome.dart';
 import 'knowledge_network/knowledge_network_layout_engine.dart';
 import 'knowledge_network/knowledge_network_provider.dart';
+import 'insert_link_dialog.dart';
 import 'lore_entry_page.dart';
+import 'widgets/graph_viewport.dart';
 
 /// 3.0 "百科" tab view (`e1-05`–`e1-08`):
 /// - Single-row category filter strip (`全部`, `地点`, `组织`, `种族`, `物品`, `能力`, `其他`)
@@ -73,6 +75,7 @@ const List<({NetworkEdgeType type, String label})> _kFilterEdgeChoices = [
 
 class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
   final GlobalKey _layoutBtnKey = GlobalKey();
+  final _networkController = GraphViewportController();
 
   String _selectedType = 'all';
   bool _isNetworkView = false;
@@ -262,6 +265,28 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
     );
   }
 
+  Future<void> _findInNetwork(List<NetworkNode> nodes) async {
+    final id = await showPickItemDialog<String>(
+      context,
+      title: '找一个',
+      emptyText: '网络图里还没有内容。',
+      items: [
+        for (final n in nodes)
+          (
+            value: n.id,
+            name: n.label,
+            kind: _kFilterNodeChoices
+                .firstWhere(
+                  (c) => c.type == n.type,
+                  orElse: () => _kFilterNodeChoices.first,
+                )
+                .label,
+          ),
+      ],
+    );
+    if (id != null && mounted) _networkController.show(id);
+  }
+
   void _openNodeTarget(NetworkNode node) {
     if (node.type == NetworkNodeType.character) {
       _openCharacter(node.rawId);
@@ -381,102 +406,108 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
         ? sortedAll
         : sortedAll.where((e) => e.entityType == _selectedType).toList();
 
-    final body = SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(pad, AppUiSpace.s8, pad, isWide ? 48 : 96),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      UiFilterChip(
-                        label: '全部',
-                        selected: _selectedType == 'all',
-                        onPressed: () => setState(() => _selectedType = 'all'),
-                      ),
-                      const SizedBox(width: AppUiSpace.s8),
-                      for (final type in LoreEntityType.values) ...[
-                        UiFilterChip(
-                          label: type.label,
-                          selected: _selectedType == type.key,
-                          onPressed: () =>
-                              setState(() => _selectedType = type.key),
-                        ),
-                        const SizedBox(width: AppUiSpace.s8),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppUiSpace.s8),
-              if (isWide) ...[
-                UiButton.quiet(
-                  label: _isNetworkView ? '看列表' : '看网络图',
-                  onPressed: () =>
-                      setState(() => _isNetworkView = !_isNetworkView),
-                ),
-                if (!isLocked) ...[
-                  const SizedBox(width: AppUiSpace.s8),
-                  UiButton.primary(label: '新建词条', onPressed: _createLoreEntry),
-                ],
-              ] else
-                UiIconButton(
-                  icon: _isNetworkView ? UiIconName.lore : UiIconName.rel,
-                  semanticLabel: _isNetworkView ? '看列表' : '看网络图',
-                  onPressed: () =>
-                      setState(() => _isNetworkView = !_isNetworkView),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppUiSpace.s16),
-          loreAsync.when(
-            loading: () =>
-                const UiDelayedLoading(placeholder: UiSkeleton(height: 120)),
-            error: (_, _) => UiErrorState(
-              onRetry: () =>
-                  ref.invalidate(loreEntitiesByWorldProvider(widget.worldId)),
-            ),
-            data: (_) {
-              if (_isNetworkView) {
-                return _buildNetworkSection(context, isWide: isWide);
-              }
-              if (filteredEntities.isEmpty) {
-                final title = allEntities.isEmpty
-                    ? '百科还是空的'
-                    : '还没有${LoreEntityType.fromKey(_selectedType).label}';
-                return Align(
-                  alignment: Alignment.topCenter,
-                  child: UiEmptyState(
-                    title: title,
-                    description: '地点、组织、种族、物品和能力都可以写在这里。',
-                  ),
-                );
-              }
-              return Align(
-                alignment: Alignment.topLeft,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 860),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final entity in filteredEntities)
-                        _LoreListRow(
-                          entity: entity,
-                          onTap: () => _openLoreEntry(entity.id),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
+    final padding = EdgeInsets.fromLTRB(
+      pad,
+      AppUiSpace.s8,
+      pad,
+      isWide ? 48 : 96,
     );
+    final topBar = Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                UiFilterChip(
+                  label: '全部',
+                  selected: _selectedType == 'all',
+                  onPressed: () => setState(() => _selectedType = 'all'),
+                ),
+                const SizedBox(width: AppUiSpace.s8),
+                for (final type in LoreEntityType.values) ...[
+                  UiFilterChip(
+                    label: type.label,
+                    selected: _selectedType == type.key,
+                    onPressed: () => setState(() => _selectedType = type.key),
+                  ),
+                  const SizedBox(width: AppUiSpace.s8),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: AppUiSpace.s8),
+        if (isWide) ...[
+          UiButton.quiet(
+            label: _isNetworkView ? '看列表' : '看网络图',
+            onPressed: () => setState(() => _isNetworkView = !_isNetworkView),
+          ),
+          if (!isLocked) ...[
+            const SizedBox(width: AppUiSpace.s8),
+            UiButton.primary(label: '新建词条', onPressed: _createLoreEntry),
+          ],
+        ] else
+          UiIconButton(
+            icon: _isNetworkView ? UiIconName.lore : UiIconName.rel,
+            semanticLabel: _isNetworkView ? '看列表' : '看网络图',
+            onPressed: () => setState(() => _isNetworkView = !_isNetworkView),
+          ),
+      ],
+    );
+
+    final body = _isNetworkView && loreAsync.hasValue
+        ? _buildNetworkSection(topBar: topBar, padding: padding)
+        : SingleChildScrollView(
+            padding: padding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                topBar,
+                const SizedBox(height: AppUiSpace.s16),
+                loreAsync.when(
+                  loading: () => const UiDelayedLoading(
+                    placeholder: UiSkeleton(height: 120),
+                  ),
+                  error: (_, _) => UiErrorState(
+                    onRetry: () => ref.invalidate(
+                      loreEntitiesByWorldProvider(widget.worldId),
+                    ),
+                  ),
+                  data: (_) {
+                    if (filteredEntities.isEmpty) {
+                      final title = allEntities.isEmpty
+                          ? '百科还是空的'
+                          : '还没有${LoreEntityType.fromKey(_selectedType).label}';
+                      return Align(
+                        alignment: Alignment.topCenter,
+                        child: UiEmptyState(
+                          title: title,
+                          description: '地点、组织、种族、物品和能力都可以写在这里。',
+                        ),
+                      );
+                    }
+                    return Align(
+                      alignment: Alignment.topLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 860),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final entity in filteredEntities)
+                              _LoreListRow(
+                                entity: entity,
+                                onTap: () => _openLoreEntry(entity.id),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          );
 
     if (widget.embedded) {
       return ColoredBox(color: c.bg, child: body);
@@ -514,16 +545,35 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
     );
   }
 
-  Widget _buildNetworkSection(BuildContext context, {required bool isWide}) {
+  Widget _buildNetworkSection({
+    required Widget topBar,
+    required EdgeInsets padding,
+  }) {
     final c = context.uiColors;
     final graphAsync = ref.watch(knowledgeNetworkGraphProvider(widget.worldId));
 
+    Widget withoutGraph(Widget child) => SingleChildScrollView(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          topBar,
+          const SizedBox(height: AppUiSpace.s16),
+          child,
+        ],
+      ),
+    );
+
     return graphAsync.when(
-      loading: () =>
-          const UiDelayedLoading(placeholder: UiSkeleton(height: 400)),
-      error: (_, _) => UiErrorState(
-        onRetry: () =>
-            ref.invalidate(knowledgeNetworkGraphProvider(widget.worldId)),
+      skipLoadingOnReload: true,
+      loading: () => withoutGraph(
+        const UiDelayedLoading(placeholder: UiSkeleton(height: 400)),
+      ),
+      error: (_, _) => withoutGraph(
+        UiErrorState(
+          onRetry: () =>
+              ref.invalidate(knowledgeNetworkGraphProvider(widget.worldId)),
+        ),
       ),
       data: (graph) {
         final effectiveNodeTypes = _selectedType == 'all'
@@ -555,29 +605,33 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
             .toList();
 
         if (shownNodes.isEmpty) {
-          return Align(
-            alignment: Alignment.topCenter,
-            child: UiEmptyState(
-              title: '没有可显示的节点',
-              description: '调整分类或“显示哪些”里的选项试试。',
-              actions: [
-                UiButton.quiet(
-                  label: '全部显示',
-                  onPressed: () => setState(() {
-                    _selectedType = 'all';
-                    _focusedNodeId = null;
-                    _enabledNodeTypes = NetworkNodeType.values.toSet();
-                    _enabledEdgeTypes = NetworkEdgeType.values.toSet();
-                  }),
-                ),
-              ],
+          return withoutGraph(
+            Align(
+              alignment: Alignment.topCenter,
+              child: UiEmptyState(
+                title: '没有可显示的节点',
+                description: '调整分类或“显示哪些”里的选项试试。',
+                actions: [
+                  UiButton.quiet(
+                    label: '全部显示',
+                    onPressed: () => setState(() {
+                      _selectedType = 'all';
+                      _focusedNodeId = null;
+                      _enabledNodeTypes = NetworkNodeType.values.toSet();
+                      _enabledEdgeTypes = NetworkEdgeType.values.toSet();
+                    }),
+                  ),
+                ],
+              ),
             ),
           );
         }
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        return GraphPageFrame(
+          padding: padding,
+          above: [
+            topBar,
+            const SizedBox(height: AppUiSpace.s16),
             Wrap(
               spacing: AppUiSpace.s8,
               runSpacing: AppUiSpace.s8,
@@ -601,14 +655,18 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
                   )
                 else
                   const SizedBox.shrink(),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: AppUiSpace.s8,
+                  runSpacing: AppUiSpace.s8,
                   children: [
+                    UiButton.quiet(
+                      label: '找一个',
+                      onPressed: () => _findInNetwork(shownNodes),
+                    ),
                     UiButton.quiet(
                       label: '显示哪些',
                       onPressed: _openNetworkFilterDialog,
                     ),
-                    const SizedBox(width: AppUiSpace.s8),
                     KeyedSubtree(
                       key: _layoutBtnKey,
                       child: UiButton.quiet(
@@ -622,18 +680,18 @@ class _LoreEncyclopediaPageState extends ConsumerState<LoreEncyclopediaPage> {
               ],
             ),
             const SizedBox(height: AppUiSpace.s14),
-            _KnowledgeNetworkCanvas(
-              height: isWide ? 600 : 520,
-              nodes: shownNodes,
-              edges: shownEdges,
-              layoutMode: _layoutMode,
-              onNodeTap: (node) => _openNodeDetailDialog(
-                node,
-                filtered.visibleNodes,
-                filtered.visibleEdges,
-              ),
-            ),
           ],
+          graph: _KnowledgeNetworkCanvas(
+            controller: _networkController,
+            nodes: shownNodes,
+            edges: shownEdges,
+            layoutMode: _layoutMode,
+            onNodeTap: (node) => _openNodeDetailDialog(
+              node,
+              filtered.visibleNodes,
+              filtered.visibleEdges,
+            ),
+          ),
         );
       },
     );
@@ -709,14 +767,17 @@ class _LoreListRow extends StatelessWidget {
 }
 
 class _KnowledgeNetworkCanvas extends StatelessWidget {
-  final double height;
+  final GraphViewportController controller;
   final List<NetworkNode> nodes;
   final List<NetworkEdge> edges;
   final NetworkLayoutMode layoutMode;
   final ValueChanged<NetworkNode> onNodeTap;
 
+  /// Up to this many nodes are arranged within the visible area.
+  static const _maxNodesInView = 14;
+
   const _KnowledgeNetworkCanvas({
-    required this.height,
+    required this.controller,
     required this.nodes,
     required this.edges,
     required this.layoutMode,
@@ -725,80 +786,58 @@ class _KnowledgeNetworkCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.uiColors;
+    return GraphViewport(
+      controller: controller,
+      nodes: [
+        for (final node in nodes)
+          GraphViewNode(
+            id: node.id,
+            name: node.label,
+            picture: (diameter) =>
+                _NetworkNodePicture(node: node, diameter: diameter),
+            onTap: () => onNodeTap(node),
+          ),
+      ],
+      edges: [
+        for (final e in edges)
+          GraphViewEdge(fromId: e.fromId, toId: e.toId, label: e.label),
+      ],
+      layoutKey: [
+        layoutMode,
+        for (final n in nodes) n.id,
+        for (final e in edges) (e.fromId, e.toId),
+      ],
+      computeLayout: _computeLayout,
+    );
+  }
 
+  GraphViewLayout _computeLayout(Size viewport) {
     // Reuse the untouched KnowledgeNetworkLayoutEngine directly.
-    final rawPositions = KnowledgeNetworkLayoutEngine.computeLayout(
+    final raw = KnowledgeNetworkLayoutEngine.computeLayout(
       mode: layoutMode,
       nodes: nodes,
       edges: edges,
     );
-
-    return SizedBox(
-      height: height,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: c.fill,
-          borderRadius: AppUiRadius.brDialog,
-        ),
-        child: ClipRRect(
-          borderRadius: AppUiRadius.brDialog,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final w = constraints.maxWidth;
-              final h = constraints.maxHeight;
-              final isNarrow = w < 460;
-              final nodeDiameter = isNarrow
-                  ? (nodes.length > 10 ? 44.0 : 60.0)
-                  : (nodes.length > 14
-                        ? 48.0
-                        : nodes.length > 10
-                        ? 58.0
-                        : 72.0);
-              final positions = _normalizePositions(
-                rawPositions,
-                w,
-                h,
-                nodeDiameter,
-              );
-
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _NetworkEdgesPainter(
-                        edges: edges,
-                        positions: positions,
-                        edgeColor: c.edge,
-                      ),
-                    ),
-                  ),
-                  for (final e in edges)
-                    if (positions.containsKey(e.fromId) &&
-                        positions.containsKey(e.toId) &&
-                        e.label.trim().isNotEmpty)
-                      _buildEdgeLabel(
-                        c,
-                        positions[e.fromId]!,
-                        positions[e.toId]!,
-                        e.label.trim(),
-                      ),
-                  for (final node in nodes)
-                    if (positions.containsKey(node.id))
-                      _NetworkNodeWidget(
-                        node: node,
-                        center: positions[node.id]!,
-                        diameter: nodeDiameter,
-                        onTap: () => onNodeTap(node),
-                      ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
+    if (nodes.length <= _maxNodesInView) {
+      final diameter = viewport.width < 460
+          ? (nodes.length > 10 ? 44.0 : 60.0)
+          : (nodes.length > 10 ? 58.0 : 72.0);
+      final positions = _normalizePositions(
+        raw,
+        viewport.width,
+        viewport.height,
+        diameter,
+      );
+      if (!graphPointsOverlap(positions.values, diameter)) {
+        return GraphViewLayout(
+          positions: positions,
+          size: viewport,
+          diameter: diameter,
+          followsViewport: true,
+        );
+      }
+    }
+    return fillGraphLayout(raw, viewport, viewport.width < 460 ? 60 : 72);
   }
 
   Map<String, Offset> _normalizePositions(
@@ -881,152 +920,48 @@ class _KnowledgeNetworkCanvas extends StatelessWidget {
 
     return {for (var i = 0; i < nodes.length; i++) nodes[i].id: pts[i]};
   }
-
-  Widget _buildEdgeLabel(AppUiColors c, Offset a, Offset b, String label) {
-    final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
-    return Positioned(
-      left: mid.dx - 44,
-      top: mid.dy - 12,
-      width: 88,
-      child: Center(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: c.card,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            child: Text(
-              label,
-              style: AppUiType.caption(c, color: c.ink),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
-class _NetworkEdgesPainter extends CustomPainter {
-  final List<NetworkEdge> edges;
-  final Map<String, Offset> positions;
-  final Color edgeColor;
-
-  const _NetworkEdgesPainter({
-    required this.edges,
-    required this.positions,
-    required this.edgeColor,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = edgeColor
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-
-    for (final e in edges) {
-      final a = positions[e.fromId];
-      final b = positions[e.toId];
-      if (a == null || b == null) continue;
-      canvas.drawLine(a, b, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_NetworkEdgesPainter oldDelegate) =>
-      oldDelegate.edges != edges ||
-      oldDelegate.positions != positions ||
-      oldDelegate.edgeColor != edgeColor;
-}
-
-class _NetworkNodeWidget extends StatelessWidget {
+class _NetworkNodePicture extends StatelessWidget {
   final NetworkNode node;
-  final Offset center;
   final double diameter;
-  final VoidCallback onTap;
 
-  const _NetworkNodeWidget({
-    required this.node,
-    required this.center,
-    this.diameter = 72.0,
-    required this.onTap,
-  });
+  const _NetworkNodePicture({required this.node, required this.diameter});
 
   @override
   Widget build(BuildContext context) {
     final c = context.uiColors;
-    final isChar = node.type == NetworkNodeType.character;
     final compact = diameter <= 52;
-    final boxW = compact ? 76.0 : 92.0;
-
-    return Positioned(
-      left: center.dx - boxW / 2,
-      top: center.dy - diameter / 2,
-      width: boxW,
-      child: Semantics(
-        button: true,
-        label: node.label,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (isChar)
-                Container(
-                  width: diameter,
-                  height: diameter,
-                  decoration: BoxDecoration(
-                    color: c.card,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: c.card, width: compact ? 3 : 4),
-                  ),
-                  child: UiAvatar(
-                    isDraft:
-                        node.entity is Character &&
-                        CharacterCreationStatus.isDraft(
-                          (node.entity as Character).status,
-                        ),
-                    avatarPath: node.imagePath,
-                    name: node.label,
-                    size: diameter - (compact ? 6 : 8),
-                  ),
-                )
-              else
-                Container(
-                  width: diameter,
-                  height: diameter,
-                  decoration: BoxDecoration(
-                    color: c.card,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: c.line, width: 1.5),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    node.type.label,
-                    style: compact
-                        ? AppUiType.caption(c, color: c.ink)
-                        : AppUiType.body(c, weight: FontWeight.w600),
-                  ),
-                ),
-              const SizedBox(height: 4),
-              Text(
-                node.label,
-                style: compact
-                    ? AppUiType.caption(
-                        c,
-                        color: c.ink,
-                      ).copyWith(fontWeight: FontWeight.w600)
-                    : AppUiType.body(c, weight: FontWeight.w600),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-              ),
-            ],
+    final entity = node.entity;
+    if (node.type == NetworkNodeType.character) {
+      final ring = compact ? 3.0 : 4.0;
+      return DecoratedBox(
+        decoration: BoxDecoration(color: c.card, shape: BoxShape.circle),
+        child: Padding(
+          padding: EdgeInsets.all(ring),
+          child: UiAvatar(
+            isDraft:
+                entity is Character &&
+                CharacterCreationStatus.isDraft(entity.status),
+            avatarPath: node.imagePath,
+            name: node.label,
+            size: diameter - ring * 2,
           ),
+        ),
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: c.card,
+        shape: BoxShape.circle,
+        border: Border.all(color: c.line, width: 1.5),
+      ),
+      child: Center(
+        child: Text(
+          node.type.label,
+          style: compact
+              ? AppUiType.caption(c, color: c.ink)
+              : AppUiType.body(c, weight: FontWeight.w600),
         ),
       ),
     );
