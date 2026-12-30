@@ -307,8 +307,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        // 滚动直到装备/势力卡片可见
-        final affiliationFinder = find.textContaining('所属势力与地点归属');
+        // 滚动直到相关词条可见
+        final affiliationFinder = find.text('相关词条');
         await tester.scrollUntilVisible(
           affiliationFinder,
           300,

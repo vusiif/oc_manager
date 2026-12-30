@@ -448,7 +448,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        final affiliationFinder = find.textContaining('种族与能力');
+        final affiliationFinder = find.text('相关词条');
         await tester.scrollUntilVisible(
           affiliationFinder,
           300,

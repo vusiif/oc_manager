@@ -24,6 +24,7 @@ class AppShellHeader extends StatelessWidget {
   final String title;
   final VoidCallback? onBack;
   final List<Widget> leadingActions;
+  final bool showSearch;
   final VoidCallback onSearch;
   final GlobalKey? moreButtonKey;
   final VoidCallback? onMore;
@@ -33,6 +34,7 @@ class AppShellHeader extends StatelessWidget {
     required this.title,
     this.onBack,
     this.leadingActions = const [],
+    this.showSearch = true,
     required this.onSearch,
     this.moreButtonKey,
     this.onMore,
@@ -80,12 +82,14 @@ class AppShellHeader extends StatelessWidget {
                   const SizedBox(width: AppUiSpace.s4),
                   action,
                 ],
-                const SizedBox(width: AppUiSpace.s4),
-                UiIconButton(
-                  icon: UiIconName.search,
-                  semanticLabel: '搜索',
-                  onPressed: onSearch,
-                ),
+                if (showSearch) ...[
+                  const SizedBox(width: AppUiSpace.s4),
+                  UiIconButton(
+                    icon: UiIconName.search,
+                    semanticLabel: '搜索',
+                    onPressed: onSearch,
+                  ),
+                ],
                 if (onMore != null) ...[
                   const SizedBox(width: AppUiSpace.s4),
                   KeyedSubtree(

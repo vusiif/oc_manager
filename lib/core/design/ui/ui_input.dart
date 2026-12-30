@@ -104,48 +104,55 @@ class _UiTextFieldState extends State<UiTextField> {
       borderRadius: AppUiRadius.input,
       child: Opacity(
         opacity: widget.enabled ? 1.0 : 0.45,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minHeight: AppUiSize.fieldMinHeight,
-          ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: c.bg,
-              borderRadius: AppUiRadius.brInput,
-              border: Border.all(
-                color: hasError ? c.bad : c.edge,
-                width: hasError ? 2 : 1,
-              ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: widget.enabled ? () => _focusNode.requestFocus() : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minHeight: AppUiSize.fieldMinHeight,
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              child: Align(
-                alignment: widget.maxLines == 1
-                    ? Alignment.centerLeft
-                    : Alignment.topLeft,
-                child: TextField(
-                  controller: _controller,
-                  focusNode: _focusNode,
-                  enabled: widget.enabled,
-                  autofocus: widget.autofocus,
-                  maxLines: widget.maxLines,
-                  minLines: widget.minLines,
-                  keyboardType: widget.keyboardType,
-                  onChanged: widget.onChanged,
-                  onSubmitted: widget.onSubmitted,
-                  cursorColor: c.pri,
-                  style: AppUiType.body(c),
-                  decoration: InputDecoration(
-                    isCollapsed: true,
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    errorBorder: InputBorder.none,
-                    focusedErrorBorder: InputBorder.none,
-                    hintText: widget.placeholder,
-                    hintStyle: AppUiType.body(c, color: c.mute),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.bg,
+                borderRadius: AppUiRadius.brInput,
+                border: Border.all(
+                  color: hasError ? c.bad : c.edge,
+                  width: hasError ? 2 : 1,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                child: Align(
+                  alignment: widget.maxLines == 1
+                      ? Alignment.centerLeft
+                      : Alignment.topLeft,
+                  child: TextField(
+                    controller: _controller,
+                    focusNode: _focusNode,
+                    enabled: widget.enabled,
+                    autofocus: widget.autofocus,
+                    maxLines: widget.maxLines,
+                    minLines: widget.minLines,
+                    keyboardType: widget.keyboardType,
+                    onChanged: widget.onChanged,
+                    onSubmitted: widget.onSubmitted,
+                    cursorColor: c.pri,
+                    style: AppUiType.body(c),
+                    decoration: InputDecoration(
+                      isCollapsed: true,
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                      hintText: widget.placeholder,
+                      hintStyle: AppUiType.body(c, color: c.mute),
+                    ),
                   ),
                 ),
               ),

@@ -160,7 +160,7 @@ void main() {
 
           expect(find.text('艾莉丝'), findsWidgets);
           expect(find.text('女'), findsOneWidget);
-          expect(find.text('添加附加字段'), findsOneWidget);
+          expect(find.text('编辑'), findsOneWidget);
           expect(tester.takeException(), isNull);
 
           await tester.pumpWidget(const SizedBox());

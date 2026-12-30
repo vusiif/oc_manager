@@ -3,6 +3,8 @@ import 'package:drift/drift.dart';
 import '../core/services/world_lock_guard.dart';
 import '../data/database/app_database.dart';
 import 'database_provider.dart';
+import 'group_provider.dart';
+import 'tag_provider.dart';
 import 'trash_provider.dart';
 
 final charactersByWorldProvider = StreamProvider.family<List<Character>, int>((
@@ -316,5 +318,178 @@ class CharacterActions {
     await _ref
         .read(characterDaoProvider)
         .setPrimaryGalleryImage(characterId, galleryId);
+  }
+
+  /// Atomically creates or updates a character profile together with its role
+  /// ("身份"), custom fields, stats, groups, and tags in a single database
+  /// transaction (3.0 Plan §6 Rule 1).
+  Future<int> saveCharacterProfile({
+    required int worldId,
+    Character? existing,
+    required String name,
+    required String role,
+    required String gender,
+    required int status,
+    String? avatarPath,
+    required String description,
+    required List<int> groupIds,
+    required List<int> tagIds,
+    required List<({String fieldName, String fieldType, String value})> fields,
+    required List<({String label, double value, double maxValue})> stats,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError('名字不能为空');
+    }
+
+    final db = _ref.read(databaseProvider);
+    await WorldLockGuard.assertUnlocked(db, worldId);
+    if (existing != null && existing.worldId != worldId) {
+      await WorldLockGuard.assertUnlocked(db, existing.worldId);
+    }
+
+    final uniqueGroupIds = groupIds.toSet().toList();
+    final uniqueTagIds = tagIds.toSet().toList();
+
+    final charId = await db.transaction(() async {
+      // Validate groups belong to this world.
+      if (uniqueGroupIds.isNotEmpty) {
+        final worldGroups =
+            await (db.select(db.groups)..where(
+                  (g) => g.worldId.equals(worldId) & g.id.isIn(uniqueGroupIds),
+                ))
+                .get();
+        if (worldGroups.length != uniqueGroupIds.length) {
+          throw ArgumentError('所选分组不属于当前世界观。');
+        }
+      }
+
+      final now = DateTime.now();
+      late final int id;
+      if (existing == null) {
+        id = await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion.insert(
+                worldId: worldId,
+                name: trimmedName,
+                avatarPath: Value(avatarPath),
+                gender: Value(gender.trim()),
+                description: Value(description),
+                status: Value(status),
+                createdAt: Value(now),
+                updatedAt: Value(now),
+              ),
+            );
+      } else {
+        id = existing.id;
+        await db
+            .update(db.characters)
+            .replace(
+              CharactersCompanion(
+                id: Value(existing.id),
+                worldId: Value(existing.worldId),
+                name: Value(trimmedName),
+                avatarPath: Value(avatarPath),
+                gender: Value(gender.trim()),
+                description: Value(description),
+                status: Value(status),
+                isFavorite: Value(existing.isFavorite),
+                isPinned: Value(existing.isPinned),
+                createdAt: Value(existing.createdAt),
+                updatedAt: Value(now),
+              ),
+            );
+      }
+
+      // Replace group memberships.
+      await (db.delete(
+        db.characterGroups,
+      )..where((cg) => cg.characterId.equals(id))).go();
+      for (final gid in uniqueGroupIds) {
+        await db
+            .into(db.characterGroups)
+            .insert(
+              CharacterGroupsCompanion.insert(characterId: id, groupId: gid),
+            );
+      }
+
+      // Replace tag links.
+      await (db.delete(
+        db.characterTags,
+      )..where((ct) => ct.characterId.equals(id))).go();
+      for (final tid in uniqueTagIds) {
+        await db
+            .into(db.characterTags)
+            .insert(CharacterTagsCompanion.insert(characterId: id, tagId: tid));
+      }
+
+      // Replace custom fields (role stored as "身份", deduplicated).
+      await (db.delete(
+        db.characterFields,
+      )..where((f) => f.characterId.equals(id))).go();
+      final trimmedRole = role.trim();
+      final insertedNames = <String>{};
+      if (trimmedRole.isNotEmpty) {
+        insertedNames.add('身份');
+        await db
+            .into(db.characterFields)
+            .insert(
+              CharacterFieldsCompanion.insert(
+                characterId: id,
+                fieldName: '身份',
+                fieldType: 'text',
+                value: Value(trimmedRole),
+              ),
+            );
+      }
+      for (final field in fields) {
+        final fn = field.fieldName.trim();
+        if (fn.isEmpty || fn == '身份' || fn == '职业') continue;
+        if (!insertedNames.add(fn)) continue;
+        await db
+            .into(db.characterFields)
+            .insert(
+              CharacterFieldsCompanion.insert(
+                characterId: id,
+                fieldName: fn,
+                fieldType: field.fieldType.isEmpty ? 'text' : field.fieldType,
+                value: Value(field.value),
+              ),
+            );
+      }
+
+      // Replace ability stats.
+      await (db.delete(
+        db.characterStats,
+      )..where((s) => s.characterId.equals(id))).go();
+      for (var i = 0; i < stats.length; i++) {
+        final st = stats[i];
+        final label = st.label.trim();
+        if (label.isEmpty) continue;
+        final maxV = st.maxValue <= 0 ? 100.0 : st.maxValue;
+        final val = st.value.clamp(0.0, maxV);
+        await db
+            .into(db.characterStats)
+            .insert(
+              CharacterStatsCompanion.insert(
+                characterId: id,
+                label: label,
+                value: Value(val),
+                maxValue: Value(maxV),
+                sortOrder: Value(i),
+              ),
+            );
+      }
+
+      return id;
+    });
+
+    _ref.invalidate(characterByIdProvider(charId));
+    _ref.invalidate(characterTagsProvider(charId));
+    _ref.invalidate(characterGroupIdsProvider(charId));
+    _ref.invalidate(charactersByGroupProvider);
+    _ref.invalidate(unassignedCharactersByWorldProvider);
+    return charId;
   }
 }

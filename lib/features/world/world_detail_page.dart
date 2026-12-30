@@ -36,6 +36,7 @@ class WorldDetailPage extends ConsumerStatefulWidget {
   final int? selectedGroupId;
   final void Function(int characterId)? onCharacterSelected;
   final ValueChanged<int?>? onGroupSelected;
+  final VoidCallback? onCreateCharacter;
   final bool embedded;
 
   const WorldDetailPage({
@@ -44,6 +45,7 @@ class WorldDetailPage extends ConsumerStatefulWidget {
     this.selectedGroupId,
     this.onCharacterSelected,
     this.onGroupSelected,
+    this.onCreateCharacter,
     this.embedded = false,
   });
 
@@ -307,6 +309,10 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
   }
 
   void _showCreateCharacterDialog() {
+    if (widget.onCreateCharacter != null) {
+      widget.onCreateCharacter!();
+      return;
+    }
     showDialog<void>(
       context: context,
       builder: (_) => CharacterDialog(worldId: widget.worldId),

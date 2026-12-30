@@ -12,7 +12,6 @@ import '../providers/database_provider.dart';
 import '../providers/trash_provider.dart';
 import '../providers/world_provider.dart';
 import 'character/character_detail_page.dart';
-import 'character/character_dialog.dart';
 import 'search/unified_search_dialog.dart';
 import 'shell/app_shell_chrome.dart';
 import 'shell/shortcuts_help_dialog.dart';
@@ -60,11 +59,15 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell> {
   final GlobalKey _moreButtonKey = GlobalKey();
+  final GlobalKey<CharacterDetailPageState> _charPageKey =
+      GlobalKey<CharacterDetailPageState>();
 
   int? _selectedWorldId;
   WorldTab _activeTab = WorldTab.people;
   int? _selectedGroupId;
   int? _selectedCharacterId;
+  bool _isCreatingCharacter = false;
+  bool _isEditingCharacter = false;
   ShellSimulatedState _simulatedState = ShellSimulatedState.none;
 
   // Tracks which tabs have been mounted for the current world so switching
@@ -108,25 +111,52 @@ class _MainShellState extends ConsumerState<MainShell> {
     }
   }
 
-  bool get _canPopRoot =>
-      _selectedCharacterId == null && _selectedWorldId == null;
+  bool get _isOnCharacterPage =>
+      _selectedCharacterId != null || _isCreatingCharacter;
 
-  void _handleBackNavigation() {
-    if (_selectedCharacterId != null) {
-      setState(() => _selectedCharacterId = null);
+  bool get _canPopRoot => !_isOnCharacterPage && _selectedWorldId == null;
+
+  Future<bool> _guardCharacterLeave() async {
+    if (!_isOnCharacterPage || !_isEditingCharacter) return true;
+    final state = _charPageKey.currentState;
+    if (state == null) return true;
+    return state.requestLeave();
+  }
+
+  Future<void> _handleBackNavigation() async {
+    if (_isOnCharacterPage) {
+      if (_isEditingCharacter) {
+        final ok = await _guardCharacterLeave();
+        if (!ok || !mounted) return;
+        if (_isCreatingCharacter) {
+          setState(() {
+            _isCreatingCharacter = false;
+            _isEditingCharacter = false;
+          });
+        }
+        return;
+      }
+      setState(() {
+        _selectedCharacterId = null;
+        _isCreatingCharacter = false;
+        _isEditingCharacter = false;
+      });
       return;
     }
     if (_selectedWorldId != null) {
-      _exitToHome();
+      await _exitToHome();
     }
   }
 
-  void _exitToHome() {
+  Future<void> _exitToHome() async {
+    if (!await _guardCharacterLeave() || !mounted) return;
     ref.read(activeWorldIdProvider.notifier).select(null);
     setState(() {
       _selectedWorldId = null;
       _selectedGroupId = null;
       _selectedCharacterId = null;
+      _isCreatingCharacter = false;
+      _isEditingCharacter = false;
       _activeTab = WorldTab.people;
       _visitedTabs
         ..clear()
@@ -134,17 +164,20 @@ class _MainShellState extends ConsumerState<MainShell> {
     });
   }
 
-  void _selectWorld(
+  Future<void> _selectWorld(
     int? worldId, {
     WorldTab tab = WorldTab.people,
     int? characterId,
-  }) {
+  }) async {
+    if (!await _guardCharacterLeave() || !mounted) return;
     final changedWorld = _selectedWorldId != worldId;
     ref.read(activeWorldIdProvider.notifier).select(worldId);
     setState(() {
       _selectedWorldId = worldId;
       _activeTab = tab;
       _selectedCharacterId = characterId;
+      _isCreatingCharacter = false;
+      _isEditingCharacter = false;
       if (changedWorld) {
         _selectedGroupId = null;
         _visitedTabs
@@ -163,22 +196,37 @@ class _MainShellState extends ConsumerState<MainShell> {
     }
   }
 
-  void _selectTab(WorldTab tab) {
+  Future<void> _selectTab(WorldTab tab) async {
+    if (!await _guardCharacterLeave() || !mounted) return;
     setState(() {
       _activeTab = tab;
       _selectedCharacterId = null;
+      _isCreatingCharacter = false;
+      _isEditingCharacter = false;
       _visitedTabs.add(tab);
     });
   }
 
   void _selectCharacter(int characterId) {
-    setState(() => _selectedCharacterId = characterId);
+    setState(() {
+      _selectedCharacterId = characterId;
+      _isCreatingCharacter = false;
+      _isEditingCharacter = false;
+    });
     final wId = _selectedWorldId;
     if (wId != null) {
       ref
           .read(recentItemsProvider.notifier)
           .recordCharacterById(wId, characterId);
     }
+  }
+
+  void _startCreateCharacter() {
+    setState(() {
+      _selectedCharacterId = null;
+      _isCreatingCharacter = true;
+      _isEditingCharacter = true;
+    });
   }
 
   void _openRecentItem(RecentItem item) {
@@ -390,13 +438,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   Widget? _buildNarrowFab(int worldId, bool isLocked) {
     if (isLocked) return null;
     return switch (_activeTab) {
-      WorldTab.people => UiFab(
-        label: '新建人物',
-        onPressed: () => showDialog<void>(
-          context: context,
-          builder: (_) => CharacterDialog(worldId: worldId),
-        ),
-      ),
+      WorldTab.people => UiFab(label: '新建人物', onPressed: _startCreateCharacter),
       WorldTab.rel => UiFab(
         label: '编辑关系图',
         icon: UiIconName.story,
@@ -460,18 +502,49 @@ class _MainShellState extends ConsumerState<MainShell> {
         ? ref.watch(characterByIdProvider(_selectedCharacterId!))
         : null;
 
-    final isDeep = _selectedCharacterId != null;
+    final isDeep = _isOnCharacterPage;
     final showBack = isDeep || (_selectedWorldId != null && !isWide);
     final showSidebar = _selectedWorldId != null && isWide;
     final showBottomNav = _selectedWorldId != null && !isWide && !isDeep;
 
     final title = _selectedWorldId == null
         ? 'OC Manager'
+        : _isCreatingCharacter
+        ? '新建'
+        : _isEditingCharacter
+        ? '编辑'
         : isWide
         ? _activeTab.label
         : isDeep
         ? (charAsync?.value?.name ?? '人物')
         : (world?.name ?? '世界观');
+
+    final headerActions = <Widget>[
+      if (_isOnCharacterPage && _isEditingCharacter) ...[
+        UiButton.quiet(
+          label: '取消',
+          onPressed: () => _charPageKey.currentState?.handleCancelPressed(),
+        ),
+        UiButton.primary(
+          label: '保存',
+          onPressed: () => _charPageKey.currentState?.handleSavePressed(),
+        ),
+      ] else if (_selectedCharacterId != null && !isLocked)
+        UiButton.quiet(
+          label: '编辑',
+          onPressed: () => _charPageKey.currentState?.startEditing(),
+        ),
+    ];
+
+    final showHeaderSearch = !(_isOnCharacterPage && _isEditingCharacter);
+    final VoidCallback? headerOnMore =
+        (_isOnCharacterPage && _isEditingCharacter)
+        ? null
+        : _selectedCharacterId != null
+        ? () => _charPageKey.currentState?.openCharacterMoreMenu(
+            _moreButtonKey.currentContext ?? context,
+          )
+        : () => _openMoreMenu(world);
 
     final narrowFab = showBottomNav && _selectedWorldId != null
         ? _buildNarrowFab(_selectedWorldId!, isLocked)
@@ -485,7 +558,8 @@ class _MainShellState extends ConsumerState<MainShell> {
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () {
-            if (_isEditingText() || _canPopRoot) return;
+            if (_isEditingText() && !_isEditingCharacter) return;
+            if (_canPopRoot) return;
             _handleBackNavigation();
           },
         },
@@ -510,9 +584,13 @@ class _MainShellState extends ConsumerState<MainShell> {
                       AppShellHeader(
                         title: title,
                         onBack: showBack ? _handleBackNavigation : null,
+                        leadingActions: headerActions,
+                        showSearch: showHeaderSearch,
                         onSearch: () => _openSearch(isLocked),
-                        moreButtonKey: _moreButtonKey,
-                        onMore: () => _openMoreMenu(world),
+                        moreButtonKey: headerOnMore != null
+                            ? _moreButtonKey
+                            : null,
+                        onMore: headerOnMore,
                       ),
                       if (_selectedWorldId != null && isLocked && world != null)
                         AppShellLockBanner(
@@ -580,13 +658,42 @@ class _MainShellState extends ConsumerState<MainShell> {
       );
     }
 
-    if (_selectedCharacterId != null) {
+    if (_isOnCharacterPage) {
       return CharacterDetailPage(
-        key: ValueKey('char_$_selectedCharacterId'),
+        key: _charPageKey,
         worldId: worldId,
-        characterId: _selectedCharacterId!,
+        characterId: _isCreatingCharacter ? null : _selectedCharacterId,
+        initialEditing: _isCreatingCharacter,
         embedded: true,
-        onDeleted: () => setState(() => _selectedCharacterId = null),
+        onEditingChanged: (editing) {
+          if (_isEditingCharacter != editing) {
+            setState(() => _isEditingCharacter = editing);
+          }
+        },
+        onCreated: (newId) {
+          setState(() {
+            _isCreatingCharacter = false;
+            _isEditingCharacter = false;
+            _selectedCharacterId = newId;
+          });
+          ref
+              .read(recentItemsProvider.notifier)
+              .recordCharacterById(worldId, newId);
+        },
+        onBack: () {
+          setState(() {
+            if (_isCreatingCharacter) _selectedCharacterId = null;
+            _isCreatingCharacter = false;
+            _isEditingCharacter = false;
+          });
+        },
+        onDeleted: () => setState(() {
+          _selectedCharacterId = null;
+          _isCreatingCharacter = false;
+          _isEditingCharacter = false;
+        }),
+        onOpenCharacter: _selectCharacter,
+        onOpenStory: () => _selectTab(WorldTab.story),
       );
     }
 
@@ -602,6 +709,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                 onCharacterSelected: _selectCharacter,
                 onGroupSelected: (gId) =>
                     setState(() => _selectedGroupId = gId),
+                onCreateCharacter: _startCreateCharacter,
               )
             : const SizedBox.shrink(),
         _visitedTabs.contains(WorldTab.rel)
