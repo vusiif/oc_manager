@@ -20,6 +20,7 @@ import 'shell/shell_navigation.dart';
 import 'shell/shortcuts_help_dialog.dart';
 import 'shell/workspace_hub_view.dart';
 import 'story/story_workbench_page.dart';
+import 'trash/trash_retention_dialog.dart';
 import 'world/booklet_export_dialog.dart';
 import 'world/chronicle_event_edit_dialog.dart';
 import 'world/chronicle_page.dart';
@@ -695,15 +696,14 @@ class _MainShellState extends ConsumerState<MainShell> implements ShellHost {
   }
 
   Future<void> _confirmDeleteWorld(World world) async {
+    final notice = await trashMoveNotice(ref);
+    if (!mounted) return;
     final confirmed = await showUiDialog<bool>(
       context: context,
       builder: (dialogCtx) => UiDialog(
         title: '删除“${world.name}”？',
         mini: true,
-        body: Text(
-          '会移到回收站，30 天内可以恢复。',
-          style: AppUiType.body(dialogCtx.uiColors),
-        ),
+        body: Text(notice, style: AppUiType.body(dialogCtx.uiColors)),
         actions: [
           UiButton.quiet(
             label: '取消',

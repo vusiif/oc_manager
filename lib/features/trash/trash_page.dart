@@ -7,9 +7,11 @@ import '../../core/design/ui/ui.dart';
 import '../../data/database/app_database.dart';
 import '../../data/database/daos/trash_dao.dart';
 import '../../providers/database_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../providers/trash_provider.dart';
 import '../search/unified_search_dialog.dart';
 import '../shell/app_shell_chrome.dart';
+import 'trash_retention_dialog.dart';
 
 final _trashWorldNamesProvider = FutureProvider<Map<int, String>>((ref) async {
   final worlds = await ref.watch(worldDaoProvider).getAllWorlds();
@@ -27,6 +29,9 @@ class TrashPage extends ConsumerWidget {
     final c = context.uiColors;
     final pad = context.uiPagePad;
     final trashAsync = ref.watch(trashListProvider);
+    final retentionDays =
+        ref.watch(trashRetentionProvider).value ??
+        TrashDao.defaultAutoDeleteDays;
     final worldNames =
         ref.watch(_trashWorldNamesProvider).value ?? const <int, String>{};
 
@@ -62,10 +67,19 @@ class TrashPage extends ConsumerWidget {
               ),
               data: (items) {
                 if (items.isEmpty) {
-                  return const Center(
+                  return Center(
                     child: UiEmptyState(
                       title: '回收站是空的',
-                      description: '删除的人物和世界观会先放在这里。',
+                      description: retentionDays > 0
+                          ? '删除的人物和世界观会先放在这里，放满 $retentionDays 天后会自动清除。'
+                          : '删除的人物和世界观会先放在这里，不会自动清除。',
+                      actions: [
+                        UiButton.quiet(
+                          label: '更改保留时间',
+                          onPressed: () =>
+                              showTrashRetentionDialog(context, ref),
+                        ),
+                      ],
                     ),
                   );
                 }
@@ -82,9 +96,24 @@ class TrashPage extends ConsumerWidget {
                           Row(
                             children: [
                               Expanded(
-                                child: Text(
-                                  '放满 30 天后会自动清除。',
-                                  style: AppUiType.body(c, color: c.mute),
+                                child: Wrap(
+                                  spacing: AppUiSpace.s8,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      retentionDays > 0
+                                          ? '放满 $retentionDays 天后会自动清除。'
+                                          : '不会自动清除。',
+                                      style: AppUiType.body(c, color: c.mute),
+                                    ),
+                                    UiButton.link(
+                                      label: '更改',
+                                      onPressed: () => showTrashRetentionDialog(
+                                        context,
+                                        ref,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                               const SizedBox(width: AppUiSpace.s14),
@@ -99,6 +128,7 @@ class TrashPage extends ConsumerWidget {
                           for (final item in items)
                             _TrashRow(
                               item: item,
+                              retentionDays: retentionDays,
                               displayName: _parseTrashDisplayName(item),
                               worldName: _resolveWorldName(item, worldNames),
                               onRestore: () => _restore(context, ref, item),
@@ -268,6 +298,7 @@ class TrashPage extends ConsumerWidget {
 
 class _TrashRow extends StatelessWidget {
   final TrashData item;
+  final int retentionDays;
   final String displayName;
   final String? worldName;
   final VoidCallback onRestore;
@@ -275,6 +306,7 @@ class _TrashRow extends StatelessWidget {
 
   const _TrashRow({
     required this.item,
+    required this.retentionDays,
     required this.displayName,
     required this.worldName,
     required this.onRestore,
@@ -286,14 +318,12 @@ class _TrashRow extends StatelessWidget {
     final c = context.uiColors;
     final isCharacter = item.itemType == 'character';
     final daysLeft =
-        (TrashDao.defaultAutoDeleteDays -
-                DateTime.now().difference(item.deletedAt).inDays)
-            .clamp(0, TrashDao.defaultAutoDeleteDays);
+        retentionDays - DateTime.now().difference(item.deletedAt).inDays;
 
     final parts = <String>[
       isCharacter ? '人物' : '世界观',
       if (worldName != null && worldName!.isNotEmpty) worldName!,
-      '还剩 $daysLeft 天',
+      if (retentionDays > 0) daysLeft > 0 ? '还剩 $daysLeft 天' : '下次打开应用时清除',
     ];
 
     final info = Column(

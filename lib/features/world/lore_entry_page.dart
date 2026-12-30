@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../core/storage/image_storage_service.dart';
@@ -946,6 +947,10 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
                                     child: Row(
                                       children: [
                                         UiAvatar(
+                                          isDraft:
+                                              CharacterCreationStatus.isDraft(
+                                                m.character.status,
+                                              ),
                                           avatarPath: m.character.avatarPath,
                                           name: m.character.name,
                                           size: 44,

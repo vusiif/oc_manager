@@ -605,7 +605,8 @@ class _WorldPortraitCardState extends State<WorldPortraitCard> {
   Widget build(BuildContext context) {
     final c = context.uiColors;
     final ch = widget.character;
-    final statusSuffix = ch.status == 1
+    final isDraft = CharacterCreationStatus.isDraft(ch.status);
+    final statusSuffix = isDraft
         ? '草稿'
         : ch.status == 3
         ? '归档'
@@ -648,10 +649,20 @@ class _WorldPortraitCardState extends State<WorldPortraitCard> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      CharacterPortraitImage(
-                        avatarPath: ch.avatarPath,
-                        borderRadius: AppUiRadius.card,
-                      ),
+                      if (isDraft)
+                        UiDraftFrame(
+                          radius: AppUiRadius.card,
+                          color: c.mute,
+                          child: CharacterPortraitImage(
+                            avatarPath: ch.avatarPath,
+                            borderRadius: AppUiRadius.card - 4,
+                          ),
+                        )
+                      else
+                        CharacterPortraitImage(
+                          avatarPath: ch.avatarPath,
+                          borderRadius: AppUiRadius.card,
+                        ),
                       if (ch.isFavorite)
                         Positioned(
                           left: 10,
@@ -728,6 +739,32 @@ class _WorldPortraitCardState extends State<WorldPortraitCard> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Tells the user that drafts are left out and lets them bring them back.
+class HiddenDraftsNotice extends StatelessWidget {
+  final String text;
+  final VoidCallback onShow;
+
+  const HiddenDraftsNotice({
+    super.key,
+    required this.text,
+    required this.onShow,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    return Row(
+      children: [
+        Flexible(
+          child: Text(text, style: AppUiType.body(c, color: c.mute)),
+        ),
+        const SizedBox(width: AppUiSpace.s8),
+        UiButton.link(label: '显示', onPressed: onShow),
+      ],
     );
   }
 }

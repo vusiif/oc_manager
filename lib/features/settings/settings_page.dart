@@ -9,11 +9,13 @@ import '../../core/constants/app_version.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/storage/temp_cache_cleaner.dart';
 import '../../data/database/app_database.dart';
+import '../../data/database/daos/trash_dao.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/template_provider.dart';
 import '../search/unified_search_dialog.dart';
 import '../shell/app_shell_chrome.dart';
 import '../shell/shortcuts_help_dialog.dart';
+import '../trash/trash_retention_dialog.dart';
 import '../update/update_settings_section.dart';
 import 'backup_restore_dialog.dart';
 
@@ -40,6 +42,10 @@ class SettingsPage extends ConsumerWidget {
         ref.watch(basicInfoFieldsProvider).value ?? const <BasicInfoField>[];
     final templates =
         ref.watch(globalTemplatesProvider).value ?? const <Template>[];
+
+    final retentionDays =
+        ref.watch(trashRetentionProvider).value ??
+        TrashDao.defaultAutoDeleteDays;
 
     final visibleFieldNames = fields
         .where((f) => f.isVisible)
@@ -130,6 +136,12 @@ class SettingsPage extends ConsumerWidget {
                         subtitle: '备份包含人物、图片和全部设定',
                         actionLabel: '打开',
                         onAction: () => BackupRestoreDialog.show(context),
+                      ),
+                      _SettingsRow(
+                        title: '回收站保留多久',
+                        subtitle: trashRetentionLabel(retentionDays),
+                        actionLabel: '更改',
+                        onAction: () => showTrashRetentionDialog(context, ref),
                       ),
                       _SettingsRow(
                         title: '清理临时文件',

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
@@ -1235,6 +1236,9 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                               child: Row(
                                 children: [
                                   UiAvatar(
+                                    isDraft: CharacterCreationStatus.isDraft(
+                                      ch.status,
+                                    ),
                                     avatarPath: ch.avatarPath,
                                     name: ch.name,
                                     size: 44,

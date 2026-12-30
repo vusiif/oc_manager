@@ -62,6 +62,8 @@ class CharacterCreationStatus {
     archived,
   ];
 
+  static bool isDraft(int code) => code == 1;
+
   static CharacterCreationStatus find(int code) {
     switch (code) {
       case 1:

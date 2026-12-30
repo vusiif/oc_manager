@@ -6,6 +6,7 @@ import 'database_provider.dart';
 import 'group_provider.dart';
 import 'lore_provider.dart';
 import 'relation_provider.dart';
+import 'settings_provider.dart';
 import 'story_provider.dart';
 import 'template_provider.dart';
 import 'timeline_provider.dart';
@@ -84,7 +85,10 @@ class TrashActions {
 
   /// 清理超过保留期限的过期回收站条目
   Future<int> cleanExpiredTrash({DateTime? now}) async {
-    final deleted = await _db.trashDao.cleanExpiredTrash(now: now);
+    final deleted = await _db.trashDao.cleanExpiredTrash(
+      now: now,
+      autoDeleteDays: await _ref.read(trashRetentionProvider.future),
+    );
     if (deleted > 0) {
       _refresh();
     }

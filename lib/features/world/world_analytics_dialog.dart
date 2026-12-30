@@ -539,6 +539,9 @@ class _HubPersonRowState extends State<_HubPersonRow> {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(22),
                         child: UiAvatar(
+                          isDraft: CharacterCreationStatus.isDraft(
+                            widget.character.status,
+                          ),
                           avatarPath: widget.character.avatarPath,
                           name: widget.character.name,
                           size: 44,

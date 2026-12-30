@@ -7,6 +7,7 @@ import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/group_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../providers/tag_provider.dart';
 import '../../providers/world_provider.dart';
 import '../shell/app_shell_chrome.dart';
@@ -119,11 +120,29 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
     widget.onGroupSelected?.call(null);
   }
 
+  /// Hidden drafts still show when the user filters for drafts.
+  bool _hidesDrafts(WorldPeopleFilter filter) =>
+      (ref.read(hideDraftsProvider).value ?? false) &&
+      filter.statusCode != CharacterCreationStatus.draft.code;
+
+  List<Character> _withoutHiddenDrafts(
+    List<Character> characters,
+    WorldPeopleFilter filter,
+  ) => _hidesDrafts(filter)
+      ? characters
+            .where((ch) => !CharacterCreationStatus.isDraft(ch.status))
+            .toList()
+      : characters;
+
+  void _setHideDrafts(bool hidden) =>
+      ref.read(hideDraftsProvider.notifier).setHidden(hidden);
+
   Future<void> _openDisplayMenu(
     List<Character> allCharacters,
     WorldPeopleMetadata metadata,
     List<Tag> allTags,
   ) async {
+    final hideDrafts = ref.read(hideDraftsProvider).value ?? false;
     await showUiMenu(
       context: context,
       anchorContext: _displayBtnKey.currentContext ?? context,
@@ -148,6 +167,11 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
           isSelected: _filter.isActive,
           onTap: () => _openFilterDialog(allCharacters, metadata, allTags),
         ),
+        UiMenuItem(
+          label: '隐藏草稿人物',
+          isSelected: hideDrafts,
+          onTap: () => _setHideDrafts(!hideDrafts),
+        ),
       ],
     );
   }
@@ -164,13 +188,16 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          final count = filterAndSortCharacters(
-            characters: allCharacters,
-            metadata: metadata,
-            selectedGroupId: _effectiveGroupId,
-            filterUngrouped: _filterUngrouped,
-            filter: draft,
-            sort: _sort,
+          final count = _withoutHiddenDrafts(
+            filterAndSortCharacters(
+              characters: allCharacters,
+              metadata: metadata,
+              selectedGroupId: _effectiveGroupId,
+              filterUngrouped: _filterUngrouped,
+              filter: draft,
+              sort: _sort,
+            ),
+            draft,
           ).length;
 
           void apply(WorldPeopleFilter next) {
@@ -346,6 +373,7 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
     );
     final groupsAsync = ref.watch(groupsByWorldProvider(widget.worldId));
     final tagsAsync = ref.watch(tagsProvider);
+    ref.watch(hideDraftsProvider);
     final metadata =
         ref.watch(worldPeopleMetadataProvider(widget.worldId)).value ??
         WorldPeopleMetadata.empty;
@@ -375,7 +403,7 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
         ),
       ),
       data: (allCharacters) {
-        final filtered = filterAndSortCharacters(
+        final matching = filterAndSortCharacters(
           characters: allCharacters,
           metadata: metadata,
           selectedGroupId: _effectiveGroupId,
@@ -383,6 +411,8 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
           filter: _filter,
           sort: _sort,
         );
+        final filtered = _withoutHiddenDrafts(matching, _filter);
+        final hiddenDrafts = matching.length - filtered.length;
         final summaryLabels = _filter.summaryLabels(tagsById);
 
         return Column(
@@ -486,11 +516,21 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
                 ),
               ),
 
+            if (hiddenDrafts > 0)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: pad),
+                child: HiddenDraftsNotice(
+                  text: '已隐藏 $hiddenDrafts 个草稿人物',
+                  onShow: () => _setHideDrafts(false),
+                ),
+              ),
+
             // Active view body
             Expanded(
               child: _buildViewBody(
                 allCharacters: allCharacters,
                 filtered: filtered,
+                hiddenDrafts: hiddenDrafts,
                 allGroups: allGroups,
                 metadata: metadata,
                 isLocked: isLocked,
@@ -527,6 +567,7 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
   Widget _buildViewBody({
     required List<Character> allCharacters,
     required List<Character> filtered,
+    required int hiddenDrafts,
     required List<Group> allGroups,
     required WorldPeopleMetadata metadata,
     required bool isLocked,
@@ -538,6 +579,13 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
           title: '这里还没有人物',
           description: '先写下第一个名字，其他的以后慢慢补。',
         ),
+      );
+    }
+
+    if (filtered.isEmpty && hiddenDrafts > 0) {
+      return const Align(
+        alignment: Alignment.topCenter,
+        child: UiEmptyState(title: '这里只有草稿人物', description: '它们现在是隐藏的。'),
       );
     }
 
@@ -556,6 +604,7 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
       case WorldViewMode.kanban:
         return WorldKanbanView(
           worldId: widget.worldId,
+          hideDraftLane: _hidesDrafts(_filter),
           characters: filtered,
           groups: allGroups,
           metadata: metadata,

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/lore_provider.dart';
@@ -984,6 +985,11 @@ class _NetworkNodeWidget extends StatelessWidget {
                     border: Border.all(color: c.card, width: compact ? 3 : 4),
                   ),
                   child: UiAvatar(
+                    isDraft:
+                        node.entity is Character &&
+                        CharacterCreationStatus.isDraft(
+                          (node.entity as Character).status,
+                        ),
                     avatarPath: node.imagePath,
                     name: node.label,
                     size: diameter - (compact ? 6 : 8),

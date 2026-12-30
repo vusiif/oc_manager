@@ -37,6 +37,9 @@ class WorldKanbanView extends ConsumerStatefulWidget {
   final void Function(int characterId)? onCharacterSelected;
   final EdgeInsetsGeometry? padding;
 
+  /// Leaves out the draft lane while drafts are hidden, as it would look empty.
+  final bool hideDraftLane;
+
   const WorldKanbanView({
     super.key,
     required this.worldId,
@@ -45,6 +48,7 @@ class WorldKanbanView extends ConsumerStatefulWidget {
     this.metadata,
     this.onCharacterSelected,
     this.padding,
+    this.hideDraftLane = false,
   });
 
   @override
@@ -155,27 +159,29 @@ class _WorldKanbanViewState extends ConsumerState<WorldKanbanView> {
     if (_groupBy == KanbanGroupBy.status) {
       return [
         for (final status in CharacterCreationStatus.all)
-          _KanbanLane(
-            key: ValueKey('kanban_lane_status_${status.code}'),
-            worldId: widget.worldId,
-            isLocked: isLocked,
-            title: status.label,
-            characters: widget.characters
-                .where((ch) => ch.status == status.code)
-                .toList(),
-            groups: widget.groups,
-            onCharacterSelected: widget.onCharacterSelected,
-            onAcceptCharacter: (ch) async {
-              if (ch.status == status.code) return;
-              try {
-                await ref
-                    .read(characterActionsProvider)
-                    .updateStatus(ch.id, status.code);
-              } catch (e) {
-                if (mounted) _showKanbanError(context, e);
-              }
-            },
-          ),
+          if (!widget.hideDraftLane ||
+              !CharacterCreationStatus.isDraft(status.code))
+            _KanbanLane(
+              key: ValueKey('kanban_lane_status_${status.code}'),
+              worldId: widget.worldId,
+              isLocked: isLocked,
+              title: status.label,
+              characters: widget.characters
+                  .where((ch) => ch.status == status.code)
+                  .toList(),
+              groups: widget.groups,
+              onCharacterSelected: widget.onCharacterSelected,
+              onAcceptCharacter: (ch) async {
+                if (ch.status == status.code) return;
+                try {
+                  await ref
+                      .read(characterActionsProvider)
+                      .updateStatus(ch.id, status.code);
+                } catch (e) {
+                  if (mounted) _showKanbanError(context, e);
+                }
+              },
+            ),
       ];
     }
 
@@ -488,12 +494,25 @@ class _KanbanItemCardState extends ConsumerState<_KanbanItemCard> {
                 padding: const EdgeInsets.all(AppUiSpace.s8),
                 child: Row(
                   children: [
-                    CharacterPortraitImage(
-                      avatarPath: ch.avatarPath,
-                      width: 44,
-                      height: 44,
-                      borderRadius: 9,
-                    ),
+                    if (CharacterCreationStatus.isDraft(ch.status))
+                      UiDraftFrame(
+                        radius: 9,
+                        gap: 3,
+                        color: c.mute,
+                        child: CharacterPortraitImage(
+                          avatarPath: ch.avatarPath,
+                          width: 38,
+                          height: 38,
+                          borderRadius: 7,
+                        ),
+                      )
+                    else
+                      CharacterPortraitImage(
+                        avatarPath: ch.avatarPath,
+                        width: 44,
+                        height: 44,
+                        borderRadius: 9,
+                      ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(

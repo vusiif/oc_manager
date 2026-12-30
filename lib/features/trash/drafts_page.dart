@@ -10,6 +10,7 @@ import '../../providers/database_provider.dart';
 import '../../providers/world_provider.dart';
 import '../search/unified_search_dialog.dart';
 import '../shell/app_shell_chrome.dart';
+import 'trash_retention_dialog.dart';
 
 /// 3.0 Drafts page (`e4-06`: 草稿箱).
 class DraftsPage extends ConsumerStatefulWidget {
@@ -76,15 +77,14 @@ class _DraftsPageState extends ConsumerState<DraftsPage> {
   }
 
   Future<void> _confirmDelete(Character character) async {
+    final notice = await trashMoveNotice(ref);
+    if (!mounted) return;
     final confirmed = await showUiDialog<bool>(
       context: context,
       builder: (dialogCtx) => UiDialog(
         title: '删除“${character.name}”？',
         mini: true,
-        body: Text(
-          '会移到回收站，30 天内可以恢复。',
-          style: AppUiType.body(dialogCtx.uiColors),
-        ),
+        body: Text(notice, style: AppUiType.body(dialogCtx.uiColors)),
         actions: [
           UiButton.quiet(
             label: '取消',
@@ -233,6 +233,7 @@ class _DraftRow extends ConsumerWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(22),
               child: UiAvatar(
+                isDraft: true,
                 avatarPath: draft.avatarPath,
                 name: draft.name,
                 size: 44,

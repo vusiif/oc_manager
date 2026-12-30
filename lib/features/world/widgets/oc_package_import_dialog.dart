@@ -1,5 +1,3 @@
-import 'dart:ui' show PathMetric;
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -409,7 +407,7 @@ class _DashedPickButtonState extends State<_DashedPickButton> {
             show: _focused,
             borderRadius: 14,
             child: CustomPaint(
-              painter: _DashedRRectPainter(
+              painter: UiDashedBorderPainter(
                 color: c.edge,
                 radius: 14,
                 strokeWidth: 2,
@@ -453,48 +451,4 @@ class _DashedPickButtonState extends State<_DashedPickButton> {
       ),
     );
   }
-}
-
-class _DashedRRectPainter extends CustomPainter {
-  final Color color;
-  final double radius;
-  final double strokeWidth;
-
-  const _DashedRRectPainter({
-    required this.color,
-    required this.radius,
-    required this.strokeWidth,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth;
-
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(
-      rect.deflate(strokeWidth / 2),
-      Radius.circular(radius),
-    );
-    final path = Path()..addRRect(rrect);
-
-    const dashLen = 6.0;
-    const gapLen = 5.0;
-    for (final PathMetric metric in path.computeMetrics()) {
-      var dist = 0.0;
-      while (dist < metric.length) {
-        final next = (dist + dashLen).clamp(0.0, metric.length);
-        canvas.drawPath(metric.extractPath(dist, next), paint);
-        dist += dashLen + gapLen;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedRRectPainter oldDelegate) =>
-      oldDelegate.color != color ||
-      oldDelegate.radius != radius ||
-      oldDelegate.strokeWidth != strokeWidth;
 }

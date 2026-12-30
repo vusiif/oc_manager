@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
@@ -100,6 +101,9 @@ Future<void> showChronicleEventDetailDialog({
                     child: Row(
                       children: [
                         UiAvatar(
+                          isDraft: CharacterCreationStatus.isDraft(
+                            boundChar.status,
+                          ),
                           avatarPath: boundChar.avatarPath,
                           name: boundChar.name,
                           size: 44,

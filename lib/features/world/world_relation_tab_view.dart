@@ -5,11 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/relation_provider.dart';
+import '../../providers/settings_provider.dart';
 import 'world_people_state.dart';
 
 enum RelationViewKind { graph, tree }
@@ -164,6 +166,15 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
     }
   }
 
+  UiMenuItem _hideDraftsItem() {
+    final hidden = ref.read(hideDraftsProvider).value ?? false;
+    return UiMenuItem(
+      label: '隐藏草稿人物',
+      isSelected: hidden,
+      onTap: () => ref.read(hideDraftsProvider.notifier).setHidden(!hidden),
+    );
+  }
+
   Future<void> _openCanvasMenu(
     List<GraphCanvas> canvases,
     GraphCanvas activeCanvas,
@@ -233,6 +244,7 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
               '/world/${widget.worldId}/graph?canvasId=${activeCanvas.id}',
             ),
           ),
+          _hideDraftsItem(),
         ],
       ],
     );
@@ -272,6 +284,7 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
             }
           },
         ),
+        _hideDraftsItem(),
       ],
     );
   }
@@ -300,6 +313,13 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
 
     final characters = charsAsync.value ?? const <Character>[];
     final relations = relsAsync.value ?? const <Relation>[];
+    final hideDrafts = ref.watch(hideDraftsProvider).value ?? false;
+    final shown = hideDrafts
+        ? characters
+              .where((ch) => !CharacterCreationStatus.isDraft(ch.status))
+              .toList()
+        : characters;
+    final hasHidden = shown.length < characters.length;
     final layouts = activeCanvas != null
         ? (ref.watch(layoutsByCanvasProvider(activeCanvas.id)).value ??
               const <GraphLayout>[])
@@ -402,6 +422,12 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
             ],
           ),
           const SizedBox(height: AppUiSpace.s16),
+          if (hasCurrentData && hasHidden)
+            HiddenDraftsNotice(
+              text: '草稿人物已隐藏',
+              onShow: () =>
+                  ref.read(hideDraftsProvider.notifier).setHidden(false),
+            ),
           if (!hasCurrentData)
             Align(
               alignment: Alignment.topCenter,
@@ -427,7 +453,8 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
           else if (isTree) ...[
             _ReadOnlyGraphSurface(
               height: isWide ? 600 : 520,
-              characters: characters,
+              characters: shown,
+              hasHidden: hasHidden,
               relations: familyRelations,
               layouts: const [],
               isFamilyTree: true,
@@ -438,7 +465,8 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
           ] else
             _ReadOnlyGraphSurface(
               height: isWide ? 600 : 520,
-              characters: characters,
+              characters: shown,
+              hasHidden: hasHidden,
               relations: relations,
               layouts: layouts,
               isFamilyTree: false,
@@ -456,6 +484,10 @@ class _ReadOnlyGraphSurface extends StatelessWidget {
   final List<Relation> relations;
   final List<GraphLayout> layouts;
   final bool isFamilyTree;
+
+  /// Some characters were left out, so an empty graph must not be filled with
+  /// people who are not on it.
+  final bool hasHidden;
   final ValueChanged<int>? onOpenCharacter;
 
   const _ReadOnlyGraphSurface({
@@ -464,6 +496,7 @@ class _ReadOnlyGraphSurface extends StatelessWidget {
     required this.relations,
     required this.layouts,
     required this.isFamilyTree,
+    this.hasHidden = false,
     this.onOpenCharacter,
   });
 
@@ -487,7 +520,7 @@ class _ReadOnlyGraphSurface extends StatelessWidget {
         }
       }
     }
-    if (activeIds.isEmpty) {
+    if (activeIds.isEmpty && !hasHidden) {
       for (final ch in characters.take(8)) {
         activeIds.add(ch.id);
       }
@@ -799,13 +832,14 @@ class _GraphPersonNode extends StatelessWidget {
     final c = context.uiColors;
     final halfW = math.max(44.0, diameter / 2 + 8);
     final inner = diameter - 8;
+    final isDraft = CharacterCreationStatus.isDraft(character.status);
     return Positioned(
       left: center.dx - halfW,
       top: center.dy - diameter / 2,
       width: halfW * 2,
       child: Semantics(
         button: true,
-        label: character.name,
+        label: isDraft ? '${character.name}，草稿' : character.name,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
@@ -821,6 +855,7 @@ class _GraphPersonNode extends StatelessWidget {
                   border: Border.all(color: c.card, width: 4),
                 ),
                 child: UiAvatar(
+                  isDraft: isDraft,
                   avatarPath: character.avatarPath,
                   name: character.name,
                   size: inner,
@@ -1027,6 +1062,9 @@ Future<void> showRelationPathDialog({
                               child: Row(
                                 children: [
                                   UiAvatar(
+                                    isDraft: CharacterCreationStatus.isDraft(
+                                      charsById[path[i]]?.status ?? 0,
+                                    ),
                                     avatarPath: charsById[path[i]]?.avatarPath,
                                     name: charsById[path[i]]?.name ?? '',
                                     size: 44,

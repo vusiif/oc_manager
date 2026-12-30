@@ -24,6 +24,7 @@
 - **恢复备份前真正另存一份**：[`project_backup_service.dart`](lib/core/backup/project_backup_service.dart) 把当前内容导出到 `<文档>/oc_manager_before_restore/`，保留最新 3 份，可从备份窗口换回；另存失败则不开始恢复。备份格式未变。
 - **搜索与旧地址**：新增 [`shell_navigation.dart`](lib/features/shell/shell_navigation.dart)；搜索结果打开具体的人物、词条、事件或场景；旧地址指向 3.0 的对应位置；编辑中离开会先询问。家谱编辑器改用 `/family-tree/edit`，为此 `relation_editor_page.dart` 改了一行路由。验证：[`shell_navigation_test.dart`](test/shell_navigation_test.dart)。
 - **外观**：无图人物统一为灰色人像，插入链接可选词条；删除 18 个无引用的旧界面文件。
+- **草稿与回收站**：草稿人物加虚线框，可选择隐藏；回收站保留天数可更改（1～3650 天或不自动清除），缩短期限前会提示将被清除的数量。两项都存在现有设置表中。验证：[`drafts_and_retention_test.dart`](test/drafts_and_retention_test.dart)。
 - **剩余**：旧测试仍引用的旧界面文件待迁移；安卓编译、真机与 CI 未检查。
 
 ### [2026-12-29] 真实 v2.3.0 备份搬家演练、缺图恢复提示与开发文档同步（PR #15 / PR #16，Schema 保持 v17）

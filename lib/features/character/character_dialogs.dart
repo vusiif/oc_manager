@@ -707,7 +707,7 @@ class _DashedDropZone extends StatelessWidget {
         onTap: onTap,
         borderRadius: AppUiRadius.brCard,
         child: CustomPaint(
-          painter: _DashedBorderPainter(
+          painter: UiDashedBorderPainter(
             color: c.edge,
             radius: AppUiRadius.card,
           ),
@@ -747,41 +747,6 @@ class _DashedDropZone extends StatelessWidget {
       ),
     );
   }
-}
-
-class _DashedBorderPainter extends CustomPainter {
-  final Color color;
-  final double radius;
-
-  const _DashedBorderPainter({required this.color, required this.radius});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      Radius.circular(radius),
-    );
-    final path = Path()..addRRect(rrect);
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-
-    const dash = 6.0;
-    const gap = 5.0;
-    for (final metric in path.computeMetrics()) {
-      var dist = 0.0;
-      while (dist < metric.length) {
-        final next = (dist + dash).clamp(0.0, metric.length);
-        canvas.drawPath(metric.extractPath(dist, next), paint);
-        dist += dash + gap;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedBorderPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.radius != radius;
 }
 
 /// 3.0 "给图片改名" mini dialog (`d-11` -> 改名).
