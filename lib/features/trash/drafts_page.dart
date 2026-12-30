@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/components/oc_avatar.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
@@ -51,6 +50,8 @@ class _DraftsPageState extends ConsumerState<DraftsPage> {
 
   Future<void> _publishDraft(Character character) async {
     try {
+      // The page may be gone by the time "撤销" is tapped.
+      final container = ProviderScope.containerOf(context, listen: false);
       await ref.read(characterActionsProvider).updateStatus(character.id, 0);
       if (!mounted) return;
       _refreshDrafts();
@@ -60,11 +61,13 @@ class _DraftsPageState extends ConsumerState<DraftsPage> {
         actionLabel: '撤销',
         onAction: () async {
           try {
-            await ref
+            await container
                 .read(characterActionsProvider)
                 .updateStatus(character.id, 1);
             if (mounted) _refreshDrafts();
-          } catch (_) {}
+          } catch (e) {
+            _showError(e, prefix: '撤销失败');
+          }
         },
       );
     } catch (e) {
@@ -229,7 +232,7 @@ class _DraftRow extends ConsumerWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(22),
-              child: OcAvatar(
+              child: UiAvatar(
                 avatarPath: draft.avatarPath,
                 name: draft.name,
                 size: 44,

@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +8,7 @@ import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../core/storage/image_storage_service.dart';
+import '../../core/util/character_role.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/backlink_provider.dart';
 import '../../providers/character_provider.dart';
@@ -22,16 +22,17 @@ import '../../providers/template_provider.dart';
 import '../../providers/timeline_provider.dart';
 import '../../providers/trash_provider.dart';
 import '../../providers/world_provider.dart';
+import '../search/unified_search_dialog.dart';
 import '../shell/app_shell_chrome.dart';
-import '../world/lore_entity_detail_dialog.dart';
+import '../shell/shell_navigation.dart';
+import '../world/chronicle_event_edit_dialog.dart';
+import '../world/insert_link_dialog.dart';
 import '../world/revision_history_dialog.dart';
 import '../world/world_people_state.dart';
 import 'character_dialogs.dart';
 import 'character_poster_dialog.dart';
 import 'character_profile_widgets.dart';
 import 'gallery_lightbox_dialog.dart';
-import 'widgets/character_insert_link_dialog.dart';
-import 'widgets/timeline_event_edit_dialog.dart';
 
 /// 3.0 Character Detail Page (`d-01`～`d-06`, `d-08`):
 /// - Reading mode (`d-01` / `d-05`): clean two-column desktop / single-column
@@ -52,7 +53,7 @@ class CharacterDetailPage extends ConsumerStatefulWidget {
   final ValueChanged<bool>? onEditingChanged;
   final ValueChanged<int>? onOpenCharacter;
   final ValueChanged<int>? onOpenLore;
-  final VoidCallback? onOpenStory;
+  final ValueChanged<int>? onOpenStoryScene;
 
   const CharacterDetailPage({
     super.key,
@@ -66,7 +67,7 @@ class CharacterDetailPage extends ConsumerStatefulWidget {
     this.onEditingChanged,
     this.onOpenCharacter,
     this.onOpenLore,
-    this.onOpenStory,
+    this.onOpenStoryScene,
   });
 
   @override
@@ -120,6 +121,11 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
 
   int _statusCode = 1; // default 草稿 for new character
   String? _avatarPath;
+
+  /// Cover in the database when the draft was loaded. The gallery below the
+  /// form changes the cover right away, so the draft only overwrites it if a
+  /// different image was picked in the form itself.
+  String? _loadedAvatarPath;
   final Set<int> _selectedGroupIds = {};
   final Set<int> _selectedTagIds = {};
   final List<_FieldDraft> _fieldDrafts = [];
@@ -178,6 +184,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       _bioCtrl.text = '';
       _statusCode = 1;
       _avatarPath = null;
+      _loadedAvatarPath = null;
       _initialSnapshot = _captureDraftSignature();
     } else {
       _isEditing = widget.initialEditing;
@@ -231,7 +238,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       'role': _roleCtrl.text,
       'gender': _genderCtrl.text,
       'status': _statusCode,
-      'avatar': _avatarPath ?? '',
+      'avatar': _avatarPath == _loadedAvatarPath ? '' : _avatarPath,
       'bio': _bioCtrl.text,
       'groups': groups,
       'tags': tags,
@@ -272,12 +279,8 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     final tags = await db.tagDao.getTagsByCharacter(charId);
     if (!mounted) return;
 
-    final roleField =
-        fields.where((f) => f.fieldName == '身份').firstOrNull ??
-        fields.where((f) => f.fieldName == '职业').firstOrNull;
-    final otherFields = fields
-        .where((f) => f.fieldName != '身份' && f.fieldName != '职业')
-        .toList();
+    final roleField = findCharacterRoleField(fields);
+    final otherFields = fields.where((f) => f.id != roleField?.id).toList();
 
     _clearFieldDrafts();
     _nameCtrl.text = character.name;
@@ -286,6 +289,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     _bioCtrl.text = character.description;
     _statusCode = character.status;
     _avatarPath = character.avatarPath;
+    _loadedAvatarPath = character.avatarPath;
 
     _selectedGroupIds
       ..clear()
@@ -400,7 +404,9 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
             role: _roleCtrl.text,
             gender: _genderCtrl.text,
             status: _statusCode,
-            avatarPath: _avatarPath,
+            avatarPath: existing != null && _avatarPath == _loadedAvatarPath
+                ? existing.avatarPath
+                : _avatarPath,
             description: _bioCtrl.text,
             groupIds: _selectedGroupIds.toList(),
             tagIds: _selectedTagIds.toList(),
@@ -535,6 +541,11 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
           enabled: !isLocked,
           onTap: () async {
             try {
+              // This page is gone by the time "撤销" is tapped.
+              final container = ProviderScope.containerOf(
+                context,
+                listen: false,
+              );
               await ref.read(characterActionsProvider).delete(character.id);
               ref.invalidate(worldPeopleMetadataProvider(widget.worldId));
               if (!mounted) return;
@@ -546,25 +557,15 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                   '已删除“${character.name}”',
                   actionLabel: '撤销',
                   onAction: () async {
-                    final trashItems = await ref
-                        .read(databaseProvider)
-                        .trashDao
-                        .getAllTrash();
-                    final match = trashItems
-                        .where(
-                          (t) =>
-                              t.itemType == 'character' &&
-                              t.itemId == character.id,
-                        )
-                        .firstOrNull;
-                    if (match != null) {
-                      await ref
-                          .read(trashActionsProvider)
-                          .restoreCharacter(match);
-                      ref.invalidate(
-                        worldPeopleMetadataProvider(widget.worldId),
-                      );
-                    }
+                    await container
+                        .read(trashActionsProvider)
+                        .undoDelete(
+                          itemType: 'character',
+                          itemId: character.id,
+                        );
+                    container.invalidate(
+                      worldPeopleMetadataProvider(character.worldId),
+                    );
                   },
                 );
               }
@@ -639,9 +640,21 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
               if (!mounted) return;
               final existing = _fieldDrafts.map((f) => f.fieldName).toSet();
               var added = 0;
+              // The template's role goes into the "身份" input above.
+              final tplNames = {for (final f in tplFields) f.fieldName};
+              final roleName = tplNames.contains(kCharacterRoleFieldName)
+                  ? kCharacterRoleFieldName
+                  : kLegacyCharacterRoleFieldName;
               setState(() {
                 for (final f in tplFields) {
-                  if (f.fieldName == '身份' || f.fieldName == '职业') continue;
+                  if (f.fieldName == roleName) {
+                    final value = f.defaultValue?.trim() ?? '';
+                    if (_roleCtrl.text.trim().isEmpty && value.isNotEmpty) {
+                      _roleCtrl.text = value;
+                      added++;
+                    }
+                    continue;
+                  }
                   if (existing.add(f.fieldName)) {
                     _fieldDrafts.add(
                       _FieldDraft(
@@ -780,39 +793,86 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     }
   }
 
+  void _openTarget(ShellTarget target) => openShellTarget(
+    context,
+    ProviderScope.containerOf(context, listen: false),
+    target,
+  );
+
+  void _openCharacter(int id) => widget.onOpenCharacter != null
+      ? widget.onOpenCharacter!(id)
+      : _openTarget(ShellTarget.character(widget.worldId, id));
+
+  void _openLore(int id) => widget.onOpenLore != null
+      ? widget.onOpenLore!(id)
+      : _openTarget(ShellTarget.lore(widget.worldId, id));
+
+  void _openStoryScene(int id) => widget.onOpenStoryScene != null
+      ? widget.onOpenStoryScene!(id)
+      : _openTarget(ShellTarget.story(widget.worldId, sceneId: id));
+
+  /// Shows [event], or an empty form for a new one when it is `null`.
+  Future<void> _editEvent(int charId, [TimelineEvent? event]) =>
+      showUiDialog<void>(
+        context: context,
+        builder: (_) => ChronicleEventEditDialog(
+          worldId: widget.worldId,
+          characters:
+              ref.read(charactersByWorldProvider(widget.worldId)).value ??
+              const <Character>[],
+          initialCharacterId: charId,
+          event: event,
+        ),
+      );
+
   Future<void> _openInsertLink() async {
     final chars =
         ref.read(charactersByWorldProvider(widget.worldId)).value ??
         const <Character>[];
-    showCharacterInsertLinkDialog(
+    final lores =
+        ref.read(loreEntitiesByWorldProvider(widget.worldId)).value ??
+        const <LoreEntity>[];
+    final name = await showInsertLinkDialog(
       context,
-      allChars: chars,
-      currentCharacterId: widget.characterId ?? -1,
-      onSelectName: (name) {
-        final insert = '[[$name]]';
-        final sel = _bioCtrl.selection;
-        final text = _bioCtrl.text;
-        if (sel.isValid && sel.start >= 0 && sel.end <= text.length) {
-          final next = text.replaceRange(sel.start, sel.end, insert);
-          _bioCtrl.value = TextEditingValue(
-            text: next,
-            selection: TextSelection.collapsed(
-              offset: sel.start + insert.length,
-            ),
-          );
-        } else {
-          _bioCtrl.text = '$text$insert';
-        }
-      },
+      characters: chars.where((ch) => ch.id != widget.characterId).toList(),
+      lores: lores,
     );
+    if (name == null || !mounted) return;
+    final insert = '[[$name]]';
+    final sel = _bioCtrl.selection;
+    final text = _bioCtrl.text;
+    if (sel.isValid && sel.start >= 0 && sel.end <= text.length) {
+      _bioCtrl.value = TextEditingValue(
+        text: text.replaceRange(sel.start, sel.end, insert),
+        selection: TextSelection.collapsed(offset: sel.start + insert.length),
+      );
+    } else {
+      _bioCtrl.text = '$text$insert';
+    }
   }
 
-  Future<void> _openAddPhotoInstant(int charId) async {
-    await showCharacterAddPhotoDialog(
+  Future<void> _openAddPhotoInstant(int charId) => _changeGallery(
+    charId,
+    () => showCharacterAddPhotoDialog(
       context: context,
       ref: ref,
       characterId: charId,
-    );
+    ),
+  );
+
+  /// Runs a gallery change, which is saved at once, and shows the new cover in
+  /// the form if the change replaced it.
+  Future<void> _changeGallery(int charId, Future<void> Function() run) async {
+    final dao = ref.read(databaseProvider).characterDao;
+    final before = (await dao.getCharacterById(charId)).avatarPath;
+    await run();
+    if (!mounted || !_isEditing || widget.characterId != charId) return;
+    final after = (await dao.getCharacterById(charId)).avatarPath;
+    if (!mounted || after == before) return;
+    setState(() {
+      _avatarPath = after;
+      _loadedAvatarPath = after;
+    });
   }
 
   Future<void> _openQuickAddRelationDialog(
@@ -897,7 +957,11 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
               }
             },
             showSearch: !_isEditing,
-            onSearch: () {},
+            onSearch: () => showUnifiedSearchDialog(
+              context,
+              activeWorldId: widget.worldId,
+              isWorldLocked: isLocked,
+            ),
             moreButtonKey: _isEditing ? null : _moreKey,
             onMore: _isEditing
                 ? null
@@ -997,9 +1061,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       ),
     );
 
-    final roleField =
-        fields.where((f) => f.fieldName == '身份').firstOrNull ??
-        fields.where((f) => f.fieldName == '职业').firstOrNull;
+    final roleField = findCharacterRoleField(fields);
     final role = roleField?.value?.trim() ?? '';
 
     final groupsById = {for (final g in groups) g.id: g};
@@ -1015,9 +1077,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       if (character.gender.trim().isNotEmpty)
         (label: '性别', value: character.gender.trim()),
       for (final f in fields)
-        if (f.fieldName != '身份' &&
-            f.fieldName != '职业' &&
-            (f.value?.trim().isNotEmpty ?? false))
+        if (f.id != roleField?.id && (f.value?.trim().isNotEmpty ?? false))
           (label: f.fieldName, value: f.value!.trim()),
     ];
 
@@ -1093,19 +1153,8 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
             text: character.description,
             worldCharacters: worldChars,
             worldLores: worldLores,
-            onOpenCharacter: widget.onOpenCharacter,
-            onOpenLore: (loreId) {
-              if (widget.onOpenLore != null) {
-                widget.onOpenLore!(loreId);
-              } else {
-                final lore = worldLores
-                    .where((l) => l.id == loreId)
-                    .firstOrNull;
-                if (lore != null) {
-                  LoreEntityDetailDialog.show(context, entity: lore);
-                }
-              }
-            },
+            onOpenCharacter: _openCharacter,
+            onOpenLore: _openLore,
           ),
         ],
         if (bare) ...[
@@ -1143,7 +1192,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
               relations: validRelations,
               selfCharId: charId,
               charsById: charsById,
-              onOpenCharacter: widget.onOpenCharacter,
+              onOpenCharacter: _openCharacter,
             ),
           ),
         ],
@@ -1160,13 +1209,15 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                   _LineRow(
                     leading: ev.year,
                     title: ev.title,
-                    onTap: () => showDialog<void>(
+                    onTap: () => showChronicleEventDetailDialog(
                       context: context,
-                      builder: (_) => TimelineEventEditDialog(
-                        worldId: widget.worldId,
-                        characterId: charId,
-                        event: ev,
-                      ),
+                      ref: ref,
+                      worldId: widget.worldId,
+                      event: ev,
+                      characters: worldChars,
+                      isLocked: isLocked,
+                      onOpenCharacter: _openCharacter,
+                      onOpenLore: _openLore,
                     ),
                   ),
               ],
@@ -1240,13 +1291,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                   _QuietLabelChip(
                     primary: aff.lore.name,
                     secondary: aff.relation.role,
-                    onTap: () {
-                      if (widget.onOpenLore != null) {
-                        widget.onOpenLore!(aff.lore.id);
-                      } else {
-                        LoreEntityDetailDialog.show(context, entity: aff.lore);
-                      }
-                    },
+                    onTap: () => _openLore(aff.lore.id),
                   ),
               ],
             ),
@@ -1266,13 +1311,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                     title: app.scene.title,
                     subtitle:
                         '《${app.work.title}》${app.chapter.title}${app.isPov ? '，由 TA 的视角讲述' : ''}',
-                    onTap: () {
-                      if (widget.onOpenStory != null) {
-                        widget.onOpenStory!();
-                      } else {
-                        context.push('/world/${widget.worldId}/story');
-                      }
-                    },
+                    onTap: () => _openStoryScene(app.scene.id),
                   ),
               ],
             ),
@@ -1292,8 +1331,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                   _QuietLabelChip(
                     primary: bl.sourceCharacter.name,
                     secondary: '人物',
-                    onTap: () =>
-                        widget.onOpenCharacter?.call(bl.sourceCharacter.id),
+                    onTap: () => _openCharacter(bl.sourceCharacter.id),
                   ),
               ],
             ),
@@ -1451,16 +1489,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       if (charId != null && relations.isEmpty)
         ('关系', () => _openQuickAddRelationDialog(charId)),
       if (charId != null && timelineEvents.isEmpty)
-        (
-          '经历',
-          () => showDialog<void>(
-            context: context,
-            builder: (_) => TimelineEventEditDialog(
-              worldId: widget.worldId,
-              characterId: charId,
-            ),
-          ),
-        ),
+        ('经历', () => _editEvent(charId)),
       if (charId != null && loreAffiliations.isEmpty)
         ('百科词条', () => _openQuickLoreLinkDialog(charId)),
       if (charId != null && galleries.isEmpty)
@@ -1764,13 +1793,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                       title: '经历',
                       trailing: UiButton.quiet(
                         label: '添加',
-                        onPressed: () => showDialog<void>(
-                          context: context,
-                          builder: (_) => TimelineEventEditDialog(
-                            worldId: widget.worldId,
-                            characterId: charId,
-                          ),
-                        ),
+                        onPressed: () => _editEvent(charId!),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1781,14 +1804,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                               subtitle: ev.year,
                               trailing: UiButton.quiet(
                                 label: '编辑',
-                                onPressed: () => showDialog<void>(
-                                  context: context,
-                                  builder: (_) => TimelineEventEditDialog(
-                                    worldId: widget.worldId,
-                                    characterId: charId,
-                                    event: ev,
-                                  ),
-                                ),
+                                onPressed: () => _editEvent(charId!, ev),
                               ),
                             ),
                         ],
@@ -1816,12 +1832,18 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                                   galleries: galleries,
                                   initialIndex: i,
                                   isLocked: isLocked,
-                                  onSetPrimary: (g) => ref
-                                      .read(characterActionsProvider)
-                                      .setPrimaryGalleryImage(charId!, g.id),
-                                  onDelete: (g) => ref
-                                      .read(characterActionsProvider)
-                                      .deleteGalleryImage(g.id),
+                                  onSetPrimary: (g) => _changeGallery(
+                                    charId!,
+                                    () => ref
+                                        .read(characterActionsProvider)
+                                        .setPrimaryGalleryImage(charId, g.id),
+                                  ),
+                                  onDelete: (g) => _changeGallery(
+                                    charId!,
+                                    () => ref
+                                        .read(characterActionsProvider)
+                                        .deleteGalleryImage(g.id),
+                                  ),
                                   onRename: (g, name) => ref
                                       .read(characterActionsProvider)
                                       .updateGalleryCaption(g.id, name),

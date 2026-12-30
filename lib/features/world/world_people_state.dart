@@ -142,6 +142,7 @@ final worldPeopleMetadataProvider =
           AND f.field_name IN ('身份', '职业')
           AND f.value IS NOT NULL
           AND TRIM(f.value) != ''
+        ORDER BY f.id ASC
         ''',
             variables: [drift.Variable.withInt(worldId)],
             readsFrom: {db.characterFields, db.characters},
@@ -155,10 +156,9 @@ final worldPeopleMetadataProvider =
         final fname = row.read<String>('field_name');
         final val = row.read<String>('value').trim();
         if (fname == '身份') {
-          roleByChar[cid] = val;
-          isExplicitIdentity.add(cid);
-        } else if (!isExplicitIdentity.contains(cid)) {
-          roleByChar[cid] = val;
+          if (isExplicitIdentity.add(cid)) roleByChar[cid] = val;
+        } else {
+          roleByChar.putIfAbsent(cid, () => val);
         }
       }
 
@@ -381,6 +381,8 @@ Future<void> _deleteCharacterWithUndo(
   Character character,
 ) async {
   try {
+    // The page may be gone by the time "撤销" is tapped.
+    final container = ProviderScope.containerOf(context, listen: false);
     await ref.read(trashActionsProvider).deleteCharacter(character);
     ref.invalidate(worldPeopleMetadataProvider(character.worldId));
     if (!context.mounted) return;
@@ -389,14 +391,10 @@ Future<void> _deleteCharacterWithUndo(
       '“${character.name}”已移到回收站',
       actionLabel: '撤销',
       onAction: () async {
-        final items = await ref.read(databaseProvider).trashDao.getAllTrash();
-        final match = items
-            .where((t) => t.itemType == 'character' && t.itemId == character.id)
-            .firstOrNull;
-        if (match != null) {
-          await ref.read(trashActionsProvider).restoreCharacter(match);
-          ref.invalidate(worldPeopleMetadataProvider(character.worldId));
-        }
+        await container
+            .read(trashActionsProvider)
+            .undoDelete(itemType: 'character', itemId: character.id);
+        container.invalidate(worldPeopleMetadataProvider(character.worldId));
       },
     );
   } catch (e) {

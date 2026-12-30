@@ -170,10 +170,14 @@ class GroupActions {
 
   /// Atomically applies creates, renames, sort-order updates, and deletions
   /// from the 3.0 Group Manager dialog in a single transaction.
+  ///
+  /// Only groups listed in [removedIds] are deleted. Existing groups missing
+  /// from [entries] are left alone, and two groups may share a name.
   Future<void> saveWorldGroups(
     int worldId,
-    List<({int? existingId, String name})> entries,
-  ) async {
+    List<({int? existingId, String name})> entries, {
+    Set<int> removedIds = const {},
+  }) async {
     final db = _ref.read(databaseProvider);
     await WorldLockGuard.assertUnlocked(db, worldId);
 
@@ -184,21 +188,17 @@ class GroupActions {
       final existingById = {for (final g in existingGroups) g.id: g};
 
       final cleaned = <({int? existingId, String name})>[];
-      final seenNames = <String>{};
       for (final entry in entries) {
         final trimmed = entry.name.trim();
-        if (trimmed.isEmpty) continue;
-        if (!seenNames.add(trimmed)) continue;
+        if (trimmed.isEmpty) {
+          if (entry.existingId != null) throw ArgumentError('分组名称不能为空');
+          continue;
+        }
         cleaned.add((existingId: entry.existingId, name: trimmed));
       }
 
-      final survivingIds = cleaned
-          .map((e) => e.existingId)
-          .whereType<int>()
-          .toSet();
-
       for (final old in existingGroups) {
-        if (!survivingIds.contains(old.id)) {
+        if (removedIds.contains(old.id)) {
           await (db.delete(
             db.characterGroups,
           )..where((cg) => cg.groupId.equals(old.id))).go();
@@ -208,10 +208,10 @@ class GroupActions {
 
       for (var i = 0; i < cleaned.length; i++) {
         final item = cleaned[i];
-        final old = item.existingId != null
-            ? existingById[item.existingId!]
-            : null;
-        if (old != null) {
+        if (item.existingId != null) {
+          final old = existingById[item.existingId!];
+          // Deleted elsewhere in the meantime: do not bring it back empty.
+          if (old == null || removedIds.contains(old.id)) continue;
           if (old.name != item.name || old.sortOrder != i) {
             await db
                 .update(db.groups)

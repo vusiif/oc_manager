@@ -64,6 +64,9 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
   DateTime? _backupTime;
   RestoreResult? _restoreResult;
   String? _errorMessage;
+  Object? _failure;
+  final GlobalKey _previousContentsKey = GlobalKey();
+  List<({String path, DateTime savedAt})> _previousContents = const [];
 
   @override
   void initState() {
@@ -73,6 +76,7 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
     _backupTime = widget.initialBackupTime;
     _restoreResult = widget.initialRestoreResult;
     _errorMessage = widget.initialErrorMessage;
+    _findPreviousContent();
   }
 
   String _timestampTag() {
@@ -80,55 +84,70 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
     return '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
   }
 
-  Future<void> _exportFullBackup() async {
-    final backupService = ref.read(projectBackupServiceProvider);
-    final defaultFileName = 'oc_manager_project_${_timestampTag()}.zip';
-    setState(() => _step = BackupDialogStep.saving);
+  Future<void> _exportFullBackup() => _export(
+    dialogTitle: '选择完整备份保存位置',
+    fileName: 'oc_manager_project_${_timestampTag()}.zip',
+    extensions: const ['zip', 'ocproject'],
+    write: ref.read(projectBackupServiceProvider).exportFullProjectBundle,
+    doneMessage: '完整备份已导出',
+    failedPrefix: '导出完整备份失败',
+  );
 
+  Future<void> _exportTextOnlyBackup() => _export(
+    dialogTitle: '选择数据库备份保存位置',
+    fileName: 'oc_manager_db_${_timestampTag()}.db',
+    extensions: const ['db'],
+    write: ref.read(projectBackupServiceProvider).exportDatabaseSnapshot,
+    doneMessage: '文字备份已导出',
+    failedPrefix: '导出备份失败',
+  );
+
+  /// The dialog can be hidden while this runs, so the outcome is reported
+  /// through the app's messenger rather than through this widget.
+  Future<void> _export({
+    required String dialogTitle,
+    required String fileName,
+    required List<String> extensions,
+    required Future<void> Function(String path) write,
+    required String doneMessage,
+    required String failedPrefix,
+  }) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    void report(String message) {
+      if (messenger != null) showUiToastOn(messenger, message);
+    }
+
+    setState(() => _step = BackupDialogStep.saving);
     try {
       final savePath = await saveExportFile(
-        dialogTitle: '选择完整备份保存位置',
-        fileName: defaultFileName,
-        extensions: const ['zip', 'ocproject'],
-        write: backupService.exportFullProjectBundle,
+        dialogTitle: dialogTitle,
+        fileName: fileName,
+        extensions: extensions,
+        write: write,
       );
-      if (!mounted) return;
       if (savePath == null) {
-        setState(() => _step = BackupDialogStep.home);
+        if (mounted) setState(() => _step = BackupDialogStep.home);
         return;
       }
-      Navigator.of(context).pop();
-      showUiToast(context, '完整备份已导出');
+      if (mounted) Navigator.of(context).pop();
+      report(doneMessage);
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _step = BackupDialogStep.home);
-      showUiToast(context, '导出完整备份失败：$e');
+      if (mounted) setState(() => _step = BackupDialogStep.home);
+      report('$failedPrefix：$e');
     }
   }
 
-  Future<void> _exportTextOnlyBackup() async {
-    final backupService = ref.read(projectBackupServiceProvider);
-    final defaultFileName = 'oc_manager_db_${_timestampTag()}.db';
-    setState(() => _step = BackupDialogStep.saving);
-
+  Future<void> _findPreviousContent() async {
     try {
-      final savePath = await saveExportFile(
-        dialogTitle: '选择数据库备份保存位置',
-        fileName: defaultFileName,
-        extensions: const ['db'],
-        write: backupService.exportDatabaseSnapshot,
-      );
-      if (!mounted) return;
-      if (savePath == null) {
-        setState(() => _step = BackupDialogStep.home);
-        return;
-      }
-      Navigator.of(context).pop();
-      showUiToast(context, '文字备份已导出');
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _step = BackupDialogStep.home);
-      showUiToast(context, '导出备份失败：$e');
+      final copies = await ref
+          .read(projectBackupServiceProvider)
+          .preRestoreCopies();
+      final found = [
+        for (final f in copies) (path: f.path, savedAt: f.lastModifiedSync()),
+      ];
+      if (mounted) setState(() => _previousContents = found);
+    } catch (_) {
+      // Only hides the shortcut; the file can still be picked by hand.
     }
   }
 
@@ -136,7 +155,42 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
     try {
       final pickedPath = await ref.read(backupFilePickerProvider)();
       if (pickedPath == null) return;
+      await _inspect(pickedPath);
+    } catch (e) {
+      _showFailure(e);
+    }
+  }
 
+  Future<void> _choosePreviousContent() async {
+    final copies = _previousContents;
+    if (copies.length == 1) return _inspect(copies.single.path);
+    await showUiMenu(
+      context: context,
+      anchorContext: _previousContentsKey.currentContext ?? context,
+      items: [
+        for (final copy in copies)
+          UiMenuItem(
+            label: '${_formatDateTime(copy.savedAt)} 恢复之前',
+            onTap: () => _inspect(copy.path),
+          ),
+      ],
+    );
+  }
+
+  void _showFailure(Object? error) {
+    if (!mounted) return;
+    setState(() {
+      _failure = error;
+      _errorMessage = error?.toString().replaceFirst(
+        RegExp(r'^Exception: '),
+        '',
+      );
+      _step = BackupDialogStep.error;
+    });
+  }
+
+  Future<void> _inspect(String pickedPath) async {
+    try {
       final backupService = ref.read(projectBackupServiceProvider);
       final inspection = await backupService.inspectBackup(pickedPath);
       DateTime? modified;
@@ -148,16 +202,13 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
       setState(() {
         _selectedPath = pickedPath;
         _inspection = inspection;
-        _backupTime = modified;
+        // Copying a file can change its own time.
+        _backupTime = inspection.createdAt ?? modified;
         _errorMessage = null;
         _step = BackupDialogStep.confirm;
       });
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = e.toString();
-        _step = BackupDialogStep.error;
-      });
+      _showFailure(e);
     }
   }
 
@@ -187,10 +238,7 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
         _step = BackupDialogStep.done;
       });
     } else {
-      setState(() {
-        _errorMessage = failure?.toString();
-        _step = BackupDialogStep.error;
-      });
+      _showFailure(failure);
     }
   }
 
@@ -254,12 +302,18 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
           const SizedBox(height: AppUiSpace.s8),
           Text('用备份替换现在的全部内容。', style: AppUiType.body(c)),
           const SizedBox(height: AppUiSpace.s14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: UiButton.quiet(
-              label: '选择备份文件',
-              onPressed: _pickBackupToRestore,
-            ),
+          Wrap(
+            spacing: AppUiSpace.s8,
+            runSpacing: AppUiSpace.s8,
+            children: [
+              UiButton.quiet(label: '选择备份文件', onPressed: _pickBackupToRestore),
+              if (_previousContents.isNotEmpty)
+                UiButton.quiet(
+                  key: _previousContentsKey,
+                  label: '换回恢复之前的内容',
+                  onPressed: _choosePreviousContent,
+                ),
+            ],
           ),
         ],
       ),
@@ -383,18 +437,33 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
   Widget _buildDone(BuildContext context, AppUiColors c) {
     final res = _restoreResult;
     final hasMissing = (res?.missingMediaFiles ?? 0) > 0;
-    final summary = res == null
-        ? '内容已经恢复好了。原来的内容另存了一份，在文档文件夹的 oc_manager 里。'
+    final restored = res == null
+        ? '内容已经恢复好了。'
         : hasMissing
-        ? '恢复了 ${res.restoredWorlds} 个世界观、${res.restoredCharacters} 个人物和 ${res.restoredMediaFiles} 张图片，但这份备份缺少 ${res.missingMediaFiles} 张图片。原来的内容另存了一份，在文档文件夹的 oc_manager 里。'
+        ? '恢复了 ${res.restoredWorlds} 个世界观、${res.restoredCharacters} 个人物和 ${res.restoredMediaFiles} 张图片，但这份备份缺少 ${res.missingMediaFiles} 张图片。'
         : '恢复了 ${res.restoredWorlds} 个世界观、${res.restoredCharacters} 个人物'
-              '${res.type == BackupType.fullProject ? '和 ${res.restoredMediaFiles} 张图片' : ''}。'
-              '原来的内容另存了一份，在文档文件夹的 oc_manager 里。';
+              '${res.type == BackupType.fullProject ? '和 ${res.restoredMediaFiles} 张图片' : ''}。';
+    final keptPath = res?.previousContentPath;
+    // The documents folder is private to the app on phones.
+    final showPath = keptPath != null && !Platform.isAndroid && !Platform.isIOS;
 
     return UiDialog(
       title: hasMissing ? '恢复好了（缺少 ${res!.missingMediaFiles} 张图片）' : '恢复好了',
       locked: true,
-      body: Text(summary, style: AppUiType.body(c)),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$restored原来的内容另存了一份，想换回来，再打开“备份与恢复”就能找到。',
+            style: AppUiType.body(c),
+          ),
+          if (showPath) ...[
+            const SizedBox(height: AppUiSpace.s8),
+            SelectableText(keptPath, style: AppUiType.caption(c)),
+          ],
+        ],
+      ),
       actions: [
         UiButton.primary(
           label: '完成',
@@ -409,13 +478,24 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
     );
   }
 
+  /// What the user needs to know about their own content comes first; the
+  /// technical reason is shown below it.
+  String _failureSummary() => switch (_failure) {
+    BackupTooNewException() => '这份备份来自更新的版本，先更新应用，再来恢复。现在的内容没有改动。',
+    PreRestoreCopyException() => '没能把现在的内容另存一份，所以没有开始恢复。现在的内容没有改动。',
+    RestoreRollbackException(:final keptCopyPath) =>
+      '恢复到一半出错了，原来的内容也没能完全换回来。恢复之前另存的那一份还在，'
+          '请重新打开应用，在“备份与恢复”里换回来。文件在：$keptCopyPath',
+    _ => '这份备份没有恢复成功。现在的内容没有改动，什么都没有丢。',
+  };
+
   Widget _buildError(BuildContext context, AppUiColors c) {
     return UiDialog(
       title: '没有恢复成功',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('备份文件不完整。已经换回原来的内容，什么都没有丢。', style: AppUiType.body(c)),
+          Text(_failureSummary(), style: AppUiType.body(c)),
           if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
             const SizedBox(height: AppUiSpace.s8),
             Text(_errorMessage!, style: AppUiType.caption(c)),
@@ -432,8 +512,10 @@ class _BackupRestoreDialogState extends ConsumerState<BackupRestoreDialog> {
           onPressed: () {
             setState(() {
               _errorMessage = null;
+              _failure = null;
               _step = BackupDialogStep.home;
             });
+            _findPreviousContent();
           },
         ),
       ],

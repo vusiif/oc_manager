@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/components/oc_avatar.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
@@ -27,6 +26,7 @@ const Set<String> _familyRelationTypes = {'亲子', '配偶', '夫妻', '离异'
 class WorldRelationTabView extends ConsumerStatefulWidget {
   final int worldId;
   final bool isLocked;
+  final RelationViewKind viewKind;
   final ValueChanged<int>? onOpenCharacter;
   final ValueChanged<RelationViewKind>? onViewKindChanged;
 
@@ -34,6 +34,7 @@ class WorldRelationTabView extends ConsumerStatefulWidget {
     super.key,
     required this.worldId,
     required this.isLocked,
+    this.viewKind = RelationViewKind.graph,
     this.onOpenCharacter,
     this.onViewKindChanged,
   });
@@ -47,8 +48,14 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
   final GlobalKey _canvasBtnKey = GlobalKey();
   final GlobalKey _toolsBtnKey = GlobalKey();
 
-  RelationViewKind _viewKind = RelationViewKind.graph;
+  late RelationViewKind _viewKind = widget.viewKind;
   int? _selectedCanvasId;
+
+  @override
+  void didUpdateWidget(WorldRelationTabView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.viewKind != widget.viewKind) _viewKind = widget.viewKind;
+  }
 
   void _setViewKind(RelationViewKind kind) {
     if (_viewKind == kind) return;
@@ -255,7 +262,7 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
           label: '导出图片',
           onTap: () {
             if (_viewKind == RelationViewKind.tree) {
-              context.push('/world/${widget.worldId}/family-tree');
+              context.push('/world/${widget.worldId}/family-tree/edit');
             } else if (activeCanvas != null) {
               context.push(
                 '/world/${widget.worldId}/graph?canvasId=${activeCanvas.id}',
@@ -370,7 +377,7 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
               ? UiButton.quiet(
                   label: '编辑家谱',
                   onPressed: () =>
-                      context.push('/world/${widget.worldId}/family-tree'),
+                      context.push('/world/${widget.worldId}/family-tree/edit'),
                 )
               : UiButton.primary(
                   label: '编辑关系图',
@@ -410,7 +417,7 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
                           label: isTree ? '编辑家谱' : '编辑关系图',
                           onPressed: () => context.push(
                             isTree
-                                ? '/world/${widget.worldId}/family-tree'
+                                ? '/world/${widget.worldId}/family-tree/edit'
                                 : '/world/${widget.worldId}/graph',
                           ),
                         ),
@@ -813,10 +820,9 @@ class _GraphPersonNode extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(color: c.card, width: 4),
                 ),
-                child: OcAvatar(
+                child: UiAvatar(
                   avatarPath: character.avatarPath,
                   name: character.name,
-                  gender: character.gender,
                   size: inner,
                 ),
               ),
@@ -1020,10 +1026,9 @@ Future<void> showRelationPathDialog({
                               padding: const EdgeInsets.symmetric(vertical: 6),
                               child: Row(
                                 children: [
-                                  OcAvatar(
+                                  UiAvatar(
                                     avatarPath: charsById[path[i]]?.avatarPath,
                                     name: charsById[path[i]]?.name ?? '',
-                                    gender: charsById[path[i]]?.gender ?? '',
                                     size: 44,
                                   ),
                                   const SizedBox(width: 12),

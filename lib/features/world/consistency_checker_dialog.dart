@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/consistency/consistency_checker_engine.dart';
 import '../../core/design/ui/ui.dart';
 import '../../providers/consistency_provider.dart';
+import '../shell/shell_navigation.dart';
 
 /// 3.0 Consistency checker dialog (`e3-02` & `e3-03`: 检查设定矛盾 + 规则折叠区).
 class ConsistencyCheckerDialog extends ConsumerStatefulWidget {
@@ -76,30 +76,16 @@ class _ConsistencyCheckerDialogState
   }
 
   void _handleNavigate(ConsistencyIssue issue) {
-    Navigator.of(context).maybePop();
     final callback = widget.onNavigateIssue;
     if (callback != null) {
+      Navigator.of(context).maybePop();
       callback(issue);
       return;
     }
-    if (GoRouter.maybeOf(context) == null) return;
-    switch (issue.targetType) {
-      case 'character':
-        context.push('/world/${widget.worldId}/character/${issue.targetId}');
-        break;
-      case 'lore':
-        context.push('/world/${widget.worldId}/lore');
-        break;
-      case 'timeline':
-        context.push('/world/${widget.worldId}/chronicle');
-        break;
-      case 'relation':
-        context.push('/world/${widget.worldId}/graph');
-        break;
-      case 'story':
-        context.push('/world/${widget.worldId}/story');
-        break;
-    }
+    closeAndOpenShellTarget(
+      context,
+      ShellTarget.forIssue(widget.worldId, issue),
+    );
   }
 
   Future<void> _openSeverityMenu() async {
@@ -388,7 +374,6 @@ class _IssueLineRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.uiColors;
     final sevLabel = ConsistencyCheckerDialog.severityLabel(issue.severity);
-    final sevColor = issue.severity == IssueSeverity.error ? c.bad : c.mute;
     final subtitle = (issue.suggestion != null && issue.suggestion!.isNotEmpty)
         ? issue.suggestion!
         : issue.description;
@@ -445,7 +430,7 @@ class _IssueLineRow extends StatelessWidget {
                     width: 88,
                     child: Text(
                       sevLabel,
-                      style: AppUiType.body(c, color: sevColor),
+                      style: AppUiType.body(c, color: c.mute),
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -475,7 +460,7 @@ class _IssueLineRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(sevLabel, style: AppUiType.body(c, color: sevColor)),
+                Text(sevLabel, style: AppUiType.body(c, color: c.mute)),
                 const SizedBox(height: 2),
                 Text(
                   issue.title,

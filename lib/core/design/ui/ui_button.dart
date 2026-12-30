@@ -31,6 +31,10 @@ class UiButton extends StatefulWidget {
   final UiIconName? leadingIcon;
   final UiIconName? trailingIcon;
   final bool expand;
+
+  /// Puts the label at the start and the trailing icon at the end, for a wide
+  /// button that opens a menu.
+  final bool alignStart;
   final bool forceHover;
   final bool forceFocus;
 
@@ -42,6 +46,7 @@ class UiButton extends StatefulWidget {
     this.leadingIcon,
     this.trailingIcon,
     this.expand = false,
+    this.alignStart = false,
     this.forceHover = false,
     this.forceFocus = false,
   });
@@ -55,7 +60,8 @@ class UiButton extends StatefulWidget {
     this.expand = false,
     this.forceHover = false,
     this.forceFocus = false,
-  }) : variant = UiButtonVariant.primary;
+  }) : variant = UiButtonVariant.primary,
+       alignStart = false;
 
   const UiButton.quiet({
     super.key,
@@ -64,6 +70,7 @@ class UiButton extends StatefulWidget {
     this.leadingIcon,
     this.trailingIcon,
     this.expand = false,
+    this.alignStart = false,
     this.forceHover = false,
     this.forceFocus = false,
   }) : variant = UiButtonVariant.quiet;
@@ -77,7 +84,8 @@ class UiButton extends StatefulWidget {
     this.expand = false,
     this.forceHover = false,
     this.forceFocus = false,
-  }) : variant = UiButtonVariant.quietDanger;
+  }) : variant = UiButtonVariant.quietDanger,
+       alignStart = false;
 
   const UiButton.dangerConfirm({
     super.key,
@@ -88,7 +96,8 @@ class UiButton extends StatefulWidget {
     this.expand = false,
     this.forceHover = false,
     this.forceFocus = false,
-  }) : variant = UiButtonVariant.dangerConfirm;
+  }) : variant = UiButtonVariant.dangerConfirm,
+       alignStart = false;
 
   const UiButton.link({
     super.key,
@@ -99,7 +108,8 @@ class UiButton extends StatefulWidget {
   }) : variant = UiButtonVariant.link,
        leadingIcon = null,
        trailingIcon = null,
-       expand = false;
+       expand = false,
+       alignStart = false;
 
   @override
   State<UiButton> createState() => _UiButtonState();
@@ -164,7 +174,9 @@ class _UiButtonState extends State<UiButton> {
 
     final row = Row(
       mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisAlignment: widget.alignStart
+          ? MainAxisAlignment.spaceBetween
+          : MainAxisAlignment.center,
       children: [
         if (widget.leadingIcon != null) ...[
           UiIcon(widget.leadingIcon!, color: fg),

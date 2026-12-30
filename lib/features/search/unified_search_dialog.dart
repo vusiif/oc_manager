@@ -11,36 +11,24 @@ import '../../core/services/recent_items_service.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/world_provider.dart';
-import '../character/character_dialog.dart';
 import '../settings/backup_restore_dialog.dart';
 import '../shell/app_shell_chrome.dart';
+import '../shell/shell_navigation.dart';
 import '../shell/shortcuts_help_dialog.dart';
 import '../world/booklet_export_dialog.dart';
 import '../world/chronicle_event_edit_dialog.dart';
 import '../world/consistency_checker_dialog.dart';
-import '../world/lore_entity_dialog.dart';
 import '../world/oc_package_dialogs.dart';
 import '../world/world_analytics_dialog.dart';
 import '../world/world_dialog.dart';
 
 bool _isUnifiedSearchOpen = false;
 
-/// Optional shell navigation callbacks so selecting a search hit inside
-/// `MainShell` switches tabs/detail in place instead of pushing duplicate
-/// routes.
-class UnifiedSearchNavigation {
-  final void Function(int worldId, {WorldTab? tab, int? characterId})?
-  onNavigateToWorld;
-
-  const UnifiedSearchNavigation({this.onNavigateToWorld});
-}
-
 /// Opens the unified 3.0 search & command dialog (`a-05` / `a-06`).
 Future<void> showUnifiedSearchDialog(
   BuildContext context, {
   int? activeWorldId,
   bool isWorldLocked = false,
-  UnifiedSearchNavigation? navigation,
   String initialQuery = '',
 }) async {
   if (_isUnifiedSearchOpen) return;
@@ -56,7 +44,6 @@ Future<void> showUnifiedSearchDialog(
       pageBuilder: (dialogCtx, _, _) => UnifiedSearchDialog(
         activeWorldId: activeWorldId,
         isWorldLocked: isWorldLocked,
-        navigation: navigation,
         initialQuery: initialQuery,
       ),
     );
@@ -105,14 +92,12 @@ class _SearchHitEntry {
 class UnifiedSearchDialog extends ConsumerStatefulWidget {
   final int? activeWorldId;
   final bool isWorldLocked;
-  final UnifiedSearchNavigation? navigation;
   final String initialQuery;
 
   const UnifiedSearchDialog({
     super.key,
     this.activeWorldId,
     this.isWorldLocked = false,
-    this.navigation,
     this.initialQuery = '',
   });
 
@@ -270,11 +255,10 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
                 kind: _SearchFilterKind.lore,
                 title: e.name,
                 subtitle: e.summary,
-                onExecute: (ctx, container) => _openWorldTab(
+                onExecute: (ctx, container) => openShellTarget(
                   ctx,
                   container,
-                  worldId: e.worldId,
-                  tab: WorldTab.lore,
+                  ShellTarget.lore(e.worldId, e.id),
                 ),
               ),
             );
@@ -289,11 +273,10 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
                 kind: _SearchFilterKind.timeline,
                 title: ev.title,
                 subtitle: ev.year,
-                onExecute: (ctx, container) => _openWorldTab(
+                onExecute: (ctx, container) => openShellTarget(
                   ctx,
                   container,
-                  worldId: ev.worldId,
-                  tab: WorldTab.time,
+                  ShellTarget.event(ev.worldId, ev.id),
                 ),
               ),
             );
@@ -308,11 +291,10 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
                 kind: _SearchFilterKind.story,
                 title: w.title,
                 subtitle: w.summary,
-                onExecute: (ctx, container) => _openWorldTab(
+                onExecute: (ctx, container) => openShellTarget(
                   ctx,
                   container,
-                  worldId: w.worldId,
-                  tab: WorldTab.story,
+                  ShellTarget.story(w.worldId, workId: w.id),
                 ),
               ),
             );
@@ -411,19 +393,18 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
             kind: _SearchFilterKind.action,
             title: '新建人物',
             subtitle: '',
-            onExecute: (ctx, _) => showDialog<void>(
-              context: ctx,
-              builder: (_) => CharacterDialog(worldId: worldId),
+            onExecute: (ctx, container) => openShellTarget(
+              ctx,
+              container,
+              ShellTarget.newCharacter(worldId),
             ),
           ),
           _SearchHitEntry(
             kind: _SearchFilterKind.action,
             title: '新建词条',
             subtitle: '',
-            onExecute: (ctx, _) => showDialog<void>(
-              context: ctx,
-              builder: (_) => LoreEntityDialog(worldId: worldId),
-            ),
+            onExecute: (ctx, container) =>
+                openShellTarget(ctx, container, ShellTarget.newLore(worldId)),
           ),
           _SearchHitEntry(
             kind: _SearchFilterKind.action,
@@ -435,7 +416,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
                   .characterDao
                   .getCharactersByWorld(worldId);
               if (!ctx.mounted) return;
-              await showDialog<void>(
+              await showUiDialog<void>(
                 context: ctx,
                 builder: (_) => ChronicleEventEditDialog(
                   worldId: worldId,
@@ -451,13 +432,21 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           kind: _SearchFilterKind.action,
           title: '打开关系图',
           subtitle: '',
-          onExecute: (ctx, _) => ctx.push('/world/$worldId/graph'),
+          onExecute: (ctx, container) => openShellTarget(
+            ctx,
+            container,
+            ShellTarget.tab(worldId, WorldTab.rel),
+          ),
         ),
         _SearchHitEntry(
           kind: _SearchFilterKind.action,
           title: '打开家谱',
           subtitle: '',
-          onExecute: (ctx, _) => ctx.push('/world/$worldId/family-tree'),
+          onExecute: (ctx, container) => openShellTarget(
+            ctx,
+            container,
+            ShellTarget.tab(worldId, WorldTab.rel, familyTree: true),
+          ),
         ),
         _SearchHitEntry(
           kind: _SearchFilterKind.action,
@@ -527,8 +516,10 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         kind: _SearchFilterKind.action,
         title: '新建世界观',
         subtitle: '',
-        onExecute: (ctx, _) =>
-            showDialog<void>(context: ctx, builder: (_) => const WorldDialog()),
+        onExecute: (ctx, _) => showUiDialog<void>(
+          context: ctx,
+          builder: (_) => const WorldDialog(),
+        ),
       ),
       if (!isLocked)
         _SearchHitEntry(
@@ -611,39 +602,11 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
     container
         .read(recentItemsProvider.notifier)
         .recordCharacterById(worldId, characterId);
-    if (widget.navigation?.onNavigateToWorld != null) {
-      widget.navigation!.onNavigateToWorld!(
-        worldId,
-        tab: WorldTab.people,
-        characterId: characterId,
-      );
-      return;
-    }
-    context.push('/world/$worldId/character/$characterId');
-  }
-
-  void _openWorldTab(
-    BuildContext context,
-    ProviderContainer container, {
-    required int worldId,
-    required WorldTab tab,
-  }) {
-    if (widget.navigation?.onNavigateToWorld != null) {
-      widget.navigation!.onNavigateToWorld!(worldId, tab: tab);
-      return;
-    }
-    final path = switch (tab) {
-      WorldTab.people => '/',
-      WorldTab.rel => '/world/$worldId/graph',
-      WorldTab.lore => '/world/$worldId/lore',
-      WorldTab.time => '/world/$worldId/chronicle',
-      WorldTab.story => '/world/$worldId/story',
-    };
-    if (path == '/') {
-      container.read(activeWorldIdProvider.notifier).select(worldId);
-    } else {
-      context.push(path);
-    }
+    openShellTarget(
+      context,
+      container,
+      ShellTarget.character(worldId, characterId),
+    );
   }
 
   void _executeGlobalHit(
@@ -660,25 +623,22 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           characterId: hit.entityId,
         );
       case GlobalSearchEntityKind.lore:
-        _openWorldTab(
+        openShellTarget(
           context,
           container,
-          worldId: hit.worldId,
-          tab: WorldTab.lore,
+          ShellTarget.lore(hit.worldId, hit.entityId),
         );
       case GlobalSearchEntityKind.timeline:
-        _openWorldTab(
+        openShellTarget(
           context,
           container,
-          worldId: hit.worldId,
-          tab: WorldTab.time,
+          ShellTarget.event(hit.worldId, hit.entityId),
         );
       case GlobalSearchEntityKind.storyScene:
-        _openWorldTab(
+        openShellTarget(
           context,
           container,
-          worldId: hit.worldId,
-          tab: WorldTab.story,
+          ShellTarget.story(hit.worldId, sceneId: hit.entityId),
         );
     }
   }

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design/ui/ui.dart';
+import '../../core/util/character_role.dart';
 import '../../core/services/export_file_saver.dart';
 import '../../core/util/wiki_link_parser.dart';
 import '../../data/database/app_database.dart';
@@ -154,10 +155,7 @@ class _CharacterPosterDialogState extends ConsumerState<CharacterPosterDialog> {
         ref.watch(characterGalleriesProvider(widget.character.id)).value ??
         const <CharacterGallery>[];
 
-    final roleField =
-        fields.where((f) => f.fieldName == '身份').firstOrNull ??
-        fields.where((f) => f.fieldName == '职业').firstOrNull;
-    final role = roleField?.value?.trim() ?? '';
+    final role = findCharacterRoleField(fields)?.value?.trim() ?? '';
 
     final imageChoices = <({String? path, String label})>[
       if (galleries.isNotEmpty)

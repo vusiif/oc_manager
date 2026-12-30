@@ -33,6 +33,7 @@ class _GroupRowDraft {
   final TextEditingController controller;
   final FocusNode focusNode;
   final int memberCount;
+  String? errorText;
 
   _GroupRowDraft({
     required this.keyId,
@@ -107,14 +108,42 @@ class _GroupsManagerDialogState extends ConsumerState<GroupsManagerDialog> {
     });
   }
 
+  /// An existing group must keep a name, and a new one may not repeat another.
+  /// Groups that already shared a name are fine. New rows left blank are
+  /// skipped when saving.
+  bool _validateNames() {
+    _GroupRowDraft? firstInvalid;
+    for (final r in _rows) {
+      final name = r.controller.text.trim();
+      r.errorText = null;
+      if (r.existingId != null) {
+        if (name.isEmpty) r.errorText = '先写名称，或者点右边的叉删除';
+      } else if (name.isNotEmpty &&
+          _rows.any((o) => o != r && o.controller.text.trim() == name)) {
+        r.errorText = '已经有这个分组了';
+      }
+      if (r.errorText != null) firstInvalid ??= r;
+    }
+    setState(() {});
+    firstInvalid?.focusNode.requestFocus();
+    return firstInvalid == null;
+  }
+
   Future<void> _save() async {
     if (_isSaving) return;
+    if (!_validateNames()) return;
     setState(() => _isSaving = true);
     try {
-      await ref.read(groupActionsProvider).saveWorldGroups(widget.worldId, [
-        for (final r in _rows)
-          (existingId: r.existingId, name: r.controller.text),
-      ]);
+      await ref
+          .read(groupActionsProvider)
+          .saveWorldGroups(
+            widget.worldId,
+            [
+              for (final r in _rows)
+                (existingId: r.existingId, name: r.controller.text),
+            ],
+            removedIds: {for (final r in _removedRows) ?r.existingId},
+          );
       ref.invalidate(worldPeopleMetadataProvider(widget.worldId));
       if (!mounted) return;
       showUiToast(context, '分组已保存');
@@ -148,6 +177,12 @@ class _GroupsManagerDialogState extends ConsumerState<GroupsManagerDialog> {
                       controller: _rows[i].controller,
                       focusNode: _rows[i].focusNode,
                       placeholder: '分组名称',
+                      errorText: _rows[i].errorText,
+                      onChanged: (_) {
+                        if (_rows[i].errorText != null) {
+                          setState(() => _rows[i].errorText = null);
+                        }
+                      },
                     ),
                   ),
                   const SizedBox(width: AppUiSpace.s8),

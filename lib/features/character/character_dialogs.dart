@@ -96,11 +96,18 @@ Future<void> showCharacterRelationDialog({
   var targetId = others.any((c) => c.id == initialTargetId)
       ? initialTargetId
       : others.first.id;
-  var relType =
-      existing != null &&
-          kCharacterRelationTypes.contains(existing.relationType)
-      ? existing.relationType
-      : kCharacterRelationTypes.first;
+  // Types from imports, templates or the graph editor are not in the list.
+  final relationTypes = [
+    ...kCharacterRelationTypes,
+    if (existing != null &&
+        !kCharacterRelationTypes.contains(existing.relationType))
+      existing.relationType,
+  ];
+  var relType = existing?.relationType ?? kCharacterRelationTypes.first;
+  // The other person may be the one the relation starts from. Editing it here
+  // must not turn the arrow around.
+  final startsFromOther =
+      existing != null && existing.fromCharacterId != characterId;
   var isBidirectional = existing?.isBidirectional ?? true;
   final noteCtrl = TextEditingController(text: existing?.note ?? '');
 
@@ -130,7 +137,7 @@ Future<void> showCharacterRelationDialog({
                       label: '关系',
                       value: relType,
                       options: [
-                        for (final t in kCharacterRelationTypes)
+                        for (final t in relationTypes)
                           UiSelectOption(value: t, label: t),
                       ],
                       onChanged: (v) => setDialogState(() => relType = v),
@@ -155,7 +162,7 @@ Future<void> showCharacterRelationDialog({
                     label: '关系',
                     value: relType,
                     options: [
-                      for (final t in kCharacterRelationTypes)
+                      for (final t in relationTypes)
                         UiSelectOption(value: t, label: t),
                     ],
                     onChanged: (v) => setDialogState(() => relType = v),
@@ -179,7 +186,9 @@ Future<void> showCharacterRelationDialog({
               const SizedBox(height: 10),
               UiCheckbox(
                 label: '两边都这样看',
-                subtitle: '关掉以后，只在这个人物这边算数，关系图上会画成单向',
+                subtitle: startsFromOther
+                    ? '关掉以后，只在对方那边算数，关系图上会画成单向'
+                    : '关掉以后，只在这个人物这边算数，关系图上会画成单向',
                 value: isBidirectional,
                 onChanged: (v) => setDialogState(() => isBidirectional = v),
               ),
@@ -196,18 +205,25 @@ Future<void> showCharacterRelationDialog({
                     ref.invalidate(relationsByWorldProvider(worldId));
                     if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
                     if (context.mounted) {
+                      // The page may be gone by the time "撤销" is tapped.
+                      final container = ProviderScope.containerOf(
+                        context,
+                        listen: false,
+                      );
                       showUiToast(
                         context,
                         '已删除这条关系',
                         actionLabel: '撤销',
                         onAction: () async {
-                          await ref
+                          await container
                               .read(relationActionsProvider)
                               .restore(existing);
-                          ref.invalidate(
+                          container.invalidate(
                             relationsByCharacterProvider(characterId),
                           );
-                          ref.invalidate(relationsByWorldProvider(worldId));
+                          container.invalidate(
+                            relationsByWorldProvider(worldId),
+                          );
                         },
                       );
                     }
@@ -234,8 +250,10 @@ Future<void> showCharacterRelationDialog({
                   if (existing != null) {
                     await actions.update(
                       existing.copyWith(
-                        fromCharacterId: characterId,
-                        toCharacterId: targetId,
+                        fromCharacterId: startsFromOther
+                            ? targetId
+                            : characterId,
+                        toCharacterId: startsFromOther ? characterId : targetId,
                         relationType: relType,
                         isBidirectional: isBidirectional,
                         note: Value(note.isEmpty ? null : note),
@@ -553,7 +571,6 @@ Future<void> showCharacterAddPhotoDialog({
     builder: (dialogCtx) => StatefulBuilder(
       builder: (ctx, setDialogState) {
         final c = ctx.uiColors;
-        final isWide = ctx.isUiWide;
 
         Future<void> pickFile() async {
           try {
@@ -615,7 +632,6 @@ Future<void> showCharacterAddPhotoDialog({
             children: [
               _DashedDropZone(
                 pickedPath: pickedFilePath,
-                showDragHint: isWide,
                 onTap: pickFile,
                 colors: c,
               ),
@@ -672,13 +688,11 @@ Future<void> showCharacterAddPhotoDialog({
 
 class _DashedDropZone extends StatelessWidget {
   final String? pickedPath;
-  final bool showDragHint;
   final VoidCallback onTap;
   final AppUiColors colors;
 
   const _DashedDropZone({
     required this.pickedPath,
-    required this.showDragHint,
     required this.onTap,
     required this.colors,
   });
@@ -726,10 +740,6 @@ class _DashedDropZone extends StatelessWidget {
                         '选择图片',
                         style: AppUiType.body(c, weight: FontWeight.w600),
                       ),
-                      if (showDragHint) ...[
-                        const SizedBox(height: 2),
-                        Text('也可以把图片拖到这里', style: AppUiType.caption(c)),
-                      ],
                     ],
                   ),
           ),

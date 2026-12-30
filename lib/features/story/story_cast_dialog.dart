@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/components/oc_avatar.dart';
 import '../../core/design/ui/ui.dart';
 import '../../providers/story_provider.dart';
 
@@ -78,10 +77,9 @@ class StoryCastDialog extends ConsumerWidget {
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Row(
                       children: [
-                        OcAvatar(
+                        UiAvatar(
                           avatarPath: member.character.avatarPath,
                           name: member.character.name,
-                          gender: member.character.gender,
                           size: 44,
                         ),
                         const SizedBox(width: 12),

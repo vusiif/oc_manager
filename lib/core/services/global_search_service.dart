@@ -116,7 +116,7 @@ class GlobalSearchService {
           title: lore.name,
           matchedField: '世界百科 (${lore.entityType})',
           matchedSnippet: lore.summary.isNotEmpty ? lore.summary : lore.name,
-          route: '/world/${lore.worldId}/lore',
+          route: '/world/${lore.worldId}/lore?loreId=${lore.id}',
         ),
       );
     }
@@ -155,7 +155,7 @@ class GlobalSearchService {
           title: '${ev.year} · ${ev.title}',
           matchedField: '编年史事件',
           matchedSnippet: ev.description.isNotEmpty ? ev.description : ev.title,
-          route: '/world/${ev.worldId}/chronicle',
+          route: '/world/${ev.worldId}/chronicle?eventId=${ev.id}',
         ),
       );
     }
@@ -202,7 +202,7 @@ class GlobalSearchService {
           title: sc.title,
           matchedField: '故事场景 · $workTitle',
           matchedSnippet: sc.summary.isNotEmpty ? sc.summary : sc.locationName,
-          route: '/world/$wId/story',
+          route: '/world/$wId/story?sceneId=${sc.id}',
         ),
       );
     }

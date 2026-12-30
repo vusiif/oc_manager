@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/components/oc_avatar.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../core/storage/image_storage_service.dart';
@@ -16,7 +15,9 @@ import '../../providers/database_provider.dart';
 import '../../providers/lore_provider.dart';
 import '../../providers/world_provider.dart';
 import '../character/character_profile_widgets.dart';
+import '../search/unified_search_dialog.dart';
 import '../shell/app_shell_chrome.dart';
+import 'insert_link_dialog.dart';
 import 'lore_cover_image.dart';
 import 'revision_history_dialog.dart';
 
@@ -589,60 +590,10 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
     final lores =
         ref.read(loreEntitiesByWorldProvider(widget.worldId)).value ??
         const <LoreEntity>[];
-    final items = <({String name, String kind})>[
-      for (final ch in chars)
-        if (ch.name.trim().isNotEmpty) (name: ch.name, kind: '人物'),
-      for (final l in lores)
-        if (l.id != widget.loreId && l.name.trim().isNotEmpty)
-          (name: l.name, kind: LoreEntityType.fromKey(l.entityType).label),
-    ];
-
-    final picked = await showUiDialog<String>(
-      context: context,
-      builder: (dialogCtx) {
-        final c = dialogCtx.uiColors;
-        return UiDialog(
-          title: '插入链接',
-          body: items.isEmpty
-              ? Text('还没有可链接的人物或词条。', style: AppUiType.body(c, color: c.mute))
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final item in items)
-                      InkWell(
-                        onTap: () => Navigator.of(dialogCtx).pop(item.name),
-                        borderRadius: AppUiRadius.brInput,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minHeight: AppUiSize.minTap,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 10,
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    item.name,
-                                    style: AppUiType.body(
-                                      c,
-                                      weight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                                Text(item.kind, style: AppUiType.caption(c)),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-        );
-      },
+    final picked = await showInsertLinkDialog(
+      context,
+      characters: chars,
+      lores: lores.where((l) => l.id != widget.loreId).toList(),
     );
 
     if (picked == null || !mounted) return;
@@ -730,7 +681,11 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
               }
             },
             showSearch: !_isEditing,
-            onSearch: () {},
+            onSearch: () => showUnifiedSearchDialog(
+              context,
+              activeWorldId: widget.worldId,
+              isWorldLocked: isLocked,
+            ),
             moreButtonKey: _isEditing ? null : _moreKey,
             onMore: _isEditing
                 ? null
@@ -990,10 +945,9 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
                                     ),
                                     child: Row(
                                       children: [
-                                        OcAvatar(
+                                        UiAvatar(
                                           avatarPath: m.character.avatarPath,
                                           name: m.character.name,
-                                          gender: m.character.gender,
                                           size: 44,
                                         ),
                                         const SizedBox(width: 12),

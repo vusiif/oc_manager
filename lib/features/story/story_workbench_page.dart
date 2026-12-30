@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/components/oc_avatar.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
+import '../../providers/database_provider.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/lore_provider.dart';
 import '../../providers/story_provider.dart';
@@ -193,6 +193,27 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
         _selectedSceneId = scene.id;
         _narrowInScene = true;
       }
+    });
+    _notifyShell();
+  }
+
+  /// Shows a scene, or the start of a work when [sceneId] is `null`. The shell
+  /// has already asked about an unsaved draft.
+  Future<void> openStory({int? workId, int? sceneId}) async {
+    var owner = workId;
+    if (sceneId != null) {
+      final dao = ref.read(databaseProvider).storyDao;
+      final scene = await dao.getSceneById(sceneId);
+      if (scene == null) return;
+      owner = (await dao.getChapterById(scene.chapterId))?.workId;
+      if (!mounted) return;
+    }
+    setState(() {
+      _selectedWorkId = owner;
+      _selectedSceneId = sceneId;
+      _narrowInScene = sceneId != null;
+      _isEditing = false;
+      _isCreatingScene = false;
     });
     _notifyShell();
   }
@@ -935,6 +956,7 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                     label: '《${currentWork.title}》',
                     trailingIcon: UiIconName.down,
                     expand: true,
+                    alignStart: true,
                     onPressed: () =>
                         _openWorkMenu(works, currentWork, isLocked),
                   ),
@@ -1212,10 +1234,9 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                               padding: const EdgeInsets.symmetric(vertical: 6),
                               child: Row(
                                 children: [
-                                  OcAvatar(
+                                  UiAvatar(
                                     avatarPath: ch.avatarPath,
                                     name: ch.name,
-                                    gender: ch.gender,
                                     size: 44,
                                   ),
                                   const SizedBox(width: 12),

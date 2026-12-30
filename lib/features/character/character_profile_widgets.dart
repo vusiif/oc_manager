@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design/ui/ui.dart';
+import '../../core/util/character_role.dart';
 import '../../core/storage/image_storage_service.dart';
 import '../../core/util/color_palette_extractor.dart';
 import '../../core/util/wiki_link_parser.dart';
@@ -593,7 +594,7 @@ Future<({String name, String fieldType})?> showAddFieldDialog(
             nameFocus.requestFocus();
             return;
           }
-          if (n == '身份' || n == '职业' || existingNames.contains(n)) {
+          if (n == kCharacterRoleFieldName || existingNames.contains(n)) {
             setDialogState(() => errorText = '已经有这一项了');
             nameFocus.requestFocus();
             return;

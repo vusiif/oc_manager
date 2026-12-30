@@ -99,6 +99,25 @@ void showUiToast(
 }) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
+  showUiToastOn(
+    messenger,
+    message,
+    actionLabel: actionLabel,
+    onAction: onAction,
+    duration: duration,
+  );
+}
+
+/// Like [showUiToast], for work that may outlive the widget that started it:
+/// take the [messenger] first, then report through it.
+void showUiToastOn(
+  ScaffoldMessengerState messenger,
+  String message, {
+  String? actionLabel,
+  VoidCallback? onAction,
+  Duration? duration,
+}) {
+  if (!messenger.mounted) return;
   messenger.hideCurrentSnackBar();
   messenger.showSnackBar(
     SnackBar(

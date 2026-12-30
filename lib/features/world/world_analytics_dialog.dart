@@ -1,10 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/analytics/world_analytics_engine.dart';
 import '../../core/constants/character_status.dart';
-import '../../core/design/components/oc_avatar.dart';
 import '../../core/design/ui/ui.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
@@ -13,6 +11,7 @@ import '../../providers/group_provider.dart';
 import '../../providers/lore_provider.dart';
 import '../../providers/relation_provider.dart';
 import '../../providers/timeline_provider.dart';
+import '../shell/shell_navigation.dart';
 
 /// 3.0 World statistics dialog (`e3-01`: 统计).
 class WorldAnalyticsDialog extends ConsumerStatefulWidget {
@@ -80,15 +79,16 @@ class _WorldAnalyticsDialogState extends ConsumerState<WorldAnalyticsDialog> {
   }
 
   void _openCharacter(Character character) {
-    Navigator.of(context).maybePop();
     final callback = widget.onOpenCharacter;
     if (callback != null) {
+      Navigator.of(context).maybePop();
       callback(character.id);
       return;
     }
-    if (GoRouter.maybeOf(context) != null) {
-      context.push('/world/${widget.worldId}/character/${character.id}');
-    }
+    closeAndOpenShellTarget(
+      context,
+      ShellTarget.character(widget.worldId, character.id),
+    );
   }
 
   @override
@@ -538,7 +538,7 @@ class _HubPersonRowState extends State<_HubPersonRow> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(22),
-                        child: OcAvatar(
+                        child: UiAvatar(
                           avatarPath: widget.character.avatarPath,
                           name: widget.character.name,
                           size: 44,

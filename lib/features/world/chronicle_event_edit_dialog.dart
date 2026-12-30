@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/components/oc_avatar.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
@@ -100,10 +99,9 @@ Future<void> showChronicleEventDetailDialog({
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Row(
                       children: [
-                        OcAvatar(
+                        UiAvatar(
                           avatarPath: boundChar.avatarPath,
                           name: boundChar.name,
-                          gender: boundChar.gender,
                           size: 44,
                         ),
                         const SizedBox(width: 12),

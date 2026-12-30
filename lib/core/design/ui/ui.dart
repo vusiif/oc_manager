@@ -1,4 +1,5 @@
 export '../app_ui.dart';
+export 'ui_avatar.dart';
 export 'ui_button.dart';
 export 'ui_chip.dart';
 export 'ui_dialog.dart';

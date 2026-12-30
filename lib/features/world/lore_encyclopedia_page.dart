@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/components/oc_avatar.dart';
 import '../../core/design/ui/ui.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/lore_provider.dart';
@@ -959,9 +958,6 @@ class _NetworkNodeWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.uiColors;
     final isChar = node.type == NetworkNodeType.character;
-    final gender = isChar && node.entity is Character
-        ? (node.entity as Character).gender
-        : '';
     final compact = diameter <= 52;
     final boxW = compact ? 76.0 : 92.0;
 
@@ -987,10 +983,9 @@ class _NetworkNodeWidget extends StatelessWidget {
                     shape: BoxShape.circle,
                     border: Border.all(color: c.card, width: compact ? 3 : 4),
                   ),
-                  child: OcAvatar(
+                  child: UiAvatar(
                     avatarPath: node.imagePath,
                     name: node.label,
-                    gender: gender,
                     size: diameter - (compact ? 6 : 8),
                   ),
                 )

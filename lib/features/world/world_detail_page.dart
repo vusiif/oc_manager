@@ -9,8 +9,8 @@ import '../../providers/character_provider.dart';
 import '../../providers/group_provider.dart';
 import '../../providers/tag_provider.dart';
 import '../../providers/world_provider.dart';
-import '../character/character_dialog.dart';
 import '../shell/app_shell_chrome.dart';
+import '../shell/shell_navigation.dart';
 import '../sidebar/group_dialog.dart';
 import 'views/world_kanban_view.dart';
 import 'views/world_table_view.dart';
@@ -313,9 +313,10 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
       widget.onCreateCharacter!();
       return;
     }
-    showDialog<void>(
-      context: context,
-      builder: (_) => CharacterDialog(worldId: widget.worldId),
+    openShellTarget(
+      context,
+      ProviderScope.containerOf(context, listen: false),
+      ShellTarget.newCharacter(widget.worldId),
     );
   }
 
@@ -510,7 +511,11 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppShellHeader(title: world?.name ?? '人物', onSearch: () {}),
+          AppShellHeader(
+            title: world?.name ?? '人物',
+            showSearch: false,
+            onSearch: () {},
+          ),
           if (isLocked && world != null)
             AppShellLockBanner(onUnlock: () => _toggleWorldLock(world)),
           Expanded(child: content),

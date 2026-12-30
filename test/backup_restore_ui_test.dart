@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:oc_manager/core/backup/project_backup_service.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/settings/settings_page.dart';
 import 'package:oc_manager/providers/database_provider.dart';
@@ -295,5 +297,123 @@ void main() {
         expect(find.text('首页'), findsOneWidget);
       },
     );
+
+    testWidgets('the previous content is offered after a restore', (
+      tester,
+    ) async {
+      await tester.runAsync(seedExistingWorld);
+      final container = await pumpSettingsWithBackup(
+        tester,
+        fixtureZipFile.path,
+      );
+      addTearDown(() async {
+        await tester.runAsync(() async {
+          container.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
+      });
+
+      await tapRestoreTile(tester);
+      expect(find.text('换回恢复之前的内容'), findsNothing);
+      await tester.tap(find.text('替换并恢复'));
+      await waitForFinder(tester, find.text('恢复好了'));
+      expect(find.textContaining('原来的内容另存了一份'), findsOneWidget);
+
+      final result = await tester.runAsync(
+        () => container.read(projectBackupServiceProvider).preRestoreCopies(),
+      );
+      expect(find.text(result!.single.path), findsOneWidget);
+    });
+
+    testWidgets('a backup from a newer version is explained as such', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            backupFilePickerProvider.overrideWithValue(() async => 'x.zip'),
+            projectBackupServiceProvider.overrideWithValue(
+              _FakeBackupService(failure: const BackupTooNewException(99, 17)),
+            ),
+          ],
+          child: const MaterialApp(home: Scaffold(body: BackupRestoreDialog())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('选择备份文件'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('这份备份来自更新的版本'), findsOneWidget);
+    });
+
+    testWidgets('the outcome is still reported after hiding the dialog', (
+      tester,
+    ) async {
+      final gate = Completer<void>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            projectBackupServiceProvider.overrideWithValue(
+              _FakeBackupService(
+                failure: const FormatException('磁盘已满'),
+                exportGate: gate.future,
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => BackupRestoreDialog.show(context),
+                  child: const Text('备份'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('备份'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('导出完整备份'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      await tester.tap(find.text('隐藏'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('正在备份'), findsNothing);
+
+      gate.complete();
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(find.textContaining('导出完整备份失败'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+    });
   });
+}
+
+class _FakeBackupService implements ProjectBackupService {
+  final Object failure;
+  final Future<void>? exportGate;
+  _FakeBackupService({required this.failure, this.exportGate});
+
+  @override
+  Future<List<File>> preRestoreCopies() async => const [];
+
+  @override
+  Future<BackupInspectionResult> inspectBackup(String filePath) async =>
+      throw failure;
+
+  @override
+  Future<void> exportFullProjectBundle(String outputPath) async {
+    await exportGate;
+    throw failure;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

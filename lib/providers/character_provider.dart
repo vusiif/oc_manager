@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart';
 import '../core/services/world_lock_guard.dart';
+import '../core/util/character_role.dart';
 import '../data/database/app_database.dart';
 import 'database_provider.dart';
 import 'group_provider.dart';
@@ -424,20 +425,19 @@ class CharacterActions {
             .insert(CharacterTagsCompanion.insert(characterId: id, tagId: tid));
       }
 
-      // Replace custom fields (role stored as "身份", deduplicated).
+      // Replace custom fields. The role goes first, stored as "身份"; every
+      // other named field is kept, including ones that share a name.
       await (db.delete(
         db.characterFields,
       )..where((f) => f.characterId.equals(id))).go();
       final trimmedRole = role.trim();
-      final insertedNames = <String>{};
       if (trimmedRole.isNotEmpty) {
-        insertedNames.add('身份');
         await db
             .into(db.characterFields)
             .insert(
               CharacterFieldsCompanion.insert(
                 characterId: id,
-                fieldName: '身份',
+                fieldName: kCharacterRoleFieldName,
                 fieldType: 'text',
                 value: Value(trimmedRole),
               ),
@@ -445,8 +445,7 @@ class CharacterActions {
       }
       for (final field in fields) {
         final fn = field.fieldName.trim();
-        if (fn.isEmpty || fn == '身份' || fn == '职业') continue;
-        if (!insertedNames.add(fn)) continue;
+        if (fn.isEmpty) continue;
         await db
             .into(db.characterFields)
             .insert(
@@ -468,14 +467,13 @@ class CharacterActions {
         final label = st.label.trim();
         if (label.isEmpty) continue;
         final maxV = st.maxValue <= 0 ? 100.0 : st.maxValue;
-        final val = st.value.clamp(0.0, maxV);
         await db
             .into(db.characterStats)
             .insert(
               CharacterStatsCompanion.insert(
                 characterId: id,
                 label: label,
-                value: Value(val),
+                value: Value(st.value),
                 maxValue: Value(maxV),
                 sortOrder: Value(i),
               ),
