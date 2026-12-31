@@ -9,13 +9,13 @@
 - **代码仓库**：`https://github.com/vusiif/oc_manager`
 
 ## 核心模块速览
-- **核心架构**：`lib/core/`（数据分析 `analytics/`、备份与恢复 `backup/`、一致性规则引擎 `consistency/`、常量与版本号 `constants/`、设计系统 `design/`、出版设定集与 `.ocpkg` v2.0 导出 `export/`、版本快照与 Diff `history/`、业务服务 `services/`、图片沙盒 `storage/`、主题 `theme/`、检查更新 `update/`、通用工具 `util/`）
+- **核心架构**：`lib/core/`（数据分析 `analytics/`、备份与恢复 `backup/`、一致性规则引擎 `consistency/`、常量与版本号 `constants/`、设计系统 `design/`（3.0 组件从 `design/ui/ui.dart` 引入）、出版设定集与 `.ocpkg` v2.0 导出 `export/`、版本快照与 Diff `history/`、业务服务 `services/`、图片沙盒 `storage/`、主题 `theme/`、检查更新 `update/`、通用工具 `util/`）
 - **数据层**：`lib/data/database/`（`app_database.dart`、`tables/`、`daos/`）
 - **状态层**：`lib/providers/`（Riverpod Providers 与事务动作，含 `trash/` 级联回收站处理器）
-- **业务页面**：`lib/features/`（`main_shell.dart`、`shell/`、`sidebar/`、`world/`、`character/`、`relation_editor/`、`story/`、`search/`、`template/`、`tag/`、`trash/`、`settings/`、`update/`）
+- **业务页面**：`lib/features/`（外壳 `main_shell.dart`、首页与页面跳转 `shell/`、人物 `character/`、世界观内的人物列表/关系/百科/时间线与各工具 `world/`、关系图编辑器 `relation_editor/`、故事 `story/`、统一搜索 `search/`、分组弹窗 `sidebar/`、`template/`、`tag/`、草稿与回收站 `trash/`、`settings/`、`update/`）
 
 ## 关键工程约定
 1. **单文件瘦身**：保持高内聚低耦合，避免重新堆砌巨型单体 Widget/Service。
 2. **数据安全**：写操作走事务；删除与恢复必须同步维护外键拓扑与关联表；禁止向 Git 提交 `Output/`、`.apk`、`.exe` 或本地 `.db`。
-3. **跨平台体验**：桌面端右键/悬停/快捷键在 Android 窄屏（`< 720px`）必须具备长按或菜单替代入口。
+3. **跨平台体验**：桌面端右键/悬停/快捷键在窄屏（`< 760px`，关系图编辑器为 `< 720px`）必须具备长按或菜单替代入口。
 4. **验证基线**：修改代码后执行 `dart format`、`flutter analyze`（要求 0 issues）和 `flutter test`；修改表结构后执行 `dart run build_runner build` 并补齐迁移测试。
