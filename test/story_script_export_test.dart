@@ -490,20 +490,22 @@ void main() {
       await tester.tap(find.text('Open Export'));
       await tester.pumpAndSettle();
 
-      // Verify Dialog Title & Formats
-      expect(find.textContaining('导出剧本与分镜大纲'), findsOneWidget);
-      expect(find.text('高颜值排版手册 (HTML/打印PDF)'), findsOneWidget);
-      expect(find.text('单一剧本文档 (Markdown)'), findsOneWidget);
-      expect(find.text('分章工程包 (Markdown ZIP)'), findsOneWidget);
+      // Verify 3.0 Dialog Title & Formats
+      expect(find.text('导出作品'), findsOneWidget);
+      expect(find.text('网页'), findsOneWidget);
+      expect(find.text('一个 Markdown 文件'), findsOneWidget);
+      expect(find.text('每章一个 Markdown 文件'), findsOneWidget);
 
       // Verify Chapters Loaded in selection list
       expect(find.textContaining('坠落星空与海滩苏醒'), findsOneWidget);
       expect(find.textContaining('风起之地与巨龙黑影'), findsOneWidget);
 
       // Verify toggle checkboxes
-      expect(find.text('包含故事梗概与基础属性'), findsOneWidget);
-      expect(find.text('包含演职人员登场统计表'), findsOneWidget);
-      expect(find.text('包含分镜规划大纲 (POV/地点/时段/基调)'), findsOneWidget);
+      expect(find.text('作品简介'), findsOneWidget);
+      expect(find.text('登场人物'), findsOneWidget);
+      expect(find.text('场景的时间、地点和视角'), findsOneWidget);
+      expect(find.text('正文'), findsOneWidget);
+      expect(find.text('章节进度和字数'), findsOneWidget);
 
       // Close dialog cleanly
       await tester.tap(find.text('取消'));

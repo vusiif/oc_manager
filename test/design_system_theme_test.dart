@@ -67,9 +67,13 @@ void main() {
             ),
           ];
 
+          final db = AppDatabase.forTesting(NativeDatabase.memory());
+          addTearDown(db.close);
+
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
+                databaseProvider.overrideWithValue(db),
                 worldsProvider.overrideWith((ref) => Stream.value(worlds)),
               ],
               child: MaterialApp(
@@ -85,11 +89,11 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('OC Manager'), findsOneWidget);
-          expect(find.text('工作区'), findsOneWidget);
-          expect(find.text('欢迎回到 OC Manager 2.0'), findsOneWidget);
-          expect(find.text('命令'), findsOneWidget);
-          expect(find.text('Ctrl+K'), findsOneWidget);
-          expect(find.text('1 个世界观'), findsOneWidget);
+          expect(find.text('我的世界观'), findsOneWidget);
+          expect(find.text('新建世界观'), findsOneWidget);
+          expect(find.text('现代工作台测试世界'), findsOneWidget);
+          expect(find.byTooltip('搜索'), findsOneWidget);
+          expect(find.byTooltip('更多'), findsOneWidget);
           expect(tester.takeException(), isNull);
 
           await tester.pumpWidget(const SizedBox());
@@ -132,7 +136,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('星尘档案馆'), findsOneWidget);
-          expect(find.text('1 角色'), findsOneWidget);
+          expect(find.text('全部'), findsOneWidget);
           expect(find.text('艾莉丝'), findsOneWidget);
           expect(tester.takeException(), isNull);
 
@@ -156,7 +160,7 @@ void main() {
 
           expect(find.text('艾莉丝'), findsWidgets);
           expect(find.text('女'), findsOneWidget);
-          expect(find.text('添加附加字段'), findsOneWidget);
+          expect(find.text('编辑'), findsOneWidget);
           expect(tester.takeException(), isNull);
 
           await tester.pumpWidget(const SizedBox());

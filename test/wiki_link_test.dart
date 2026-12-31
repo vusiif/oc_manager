@@ -1,15 +1,31 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/core/util/wiki_link_parser.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/providers/character_provider.dart';
 import 'package:oc_manager/providers/backlink_provider.dart';
-import 'package:oc_manager/features/character/character_description_section.dart';
 
 import 'provider_test_utils.dart';
+import 'package:oc_manager/features/character/character_detail_page.dart';
+import 'package:oc_manager/features/character/character_profile_widgets.dart';
+import 'package:flutter/gestures.dart';
+
+/// Taps [text] inside the rich text; false when it is not a link.
+bool _tapSpan(WidgetTester tester, String text) {
+  var tapped = false;
+  tester.widget<RichText>(find.byType(RichText).first).text.visitChildren((s) {
+    if (s is TextSpan && s.text == text && s.recognizer != null) {
+      (s.recognizer! as TapGestureRecognizer).onTap!();
+      tapped = true;
+    }
+    return true;
+  });
+  return tapped;
+}
 
 void main() {
   group('WikiLinkParser & Backlinks Tests', () {
@@ -123,33 +139,27 @@ void main() {
     });
 
     testWidgets(
-      'WikiLinkParser buildWikiSpans creates linked and fallback spans',
+      'CharacterWikiRichText links known names and keeps unknown ones as text',
       (tester) async {
-        final nameMap = {'艾莉丝': charAlice, '罗兰': charRoland};
-        const text = '你好 [[艾莉丝]]，还有未知的 [[神秘人]]。';
-
+        final opened = <int>[];
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: Builder(
-                builder: (context) {
-                  final spans = WikiLinkParser.buildWikiSpans(
-                    text: text,
-                    nameToCharacterMap: nameMap,
-                    onCharacterTap: (_) {},
-                    context: context,
-                  );
-                  return RichText(text: TextSpan(children: spans));
-                },
+              body: CharacterWikiRichText(
+                text: '你好 [[艾莉丝]]，还有未知的 [[神秘人]]。',
+                worldCharacters: [charAlice, charRoland],
+                worldLores: const [],
+                onOpenCharacter: opened.add,
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        // 验证已知角色“艾莉丝”与未知角色“神秘人”均有渲染
-        expect(find.text('艾莉丝'), findsOneWidget);
-        expect(find.text('神秘人'), findsOneWidget);
+        expect(find.text('你好 艾莉丝，还有未知的 神秘人。'), findsOneWidget);
+        expect(_tapSpan(tester, '艾莉丝'), isTrue);
+        expect(opened, [charAlice.id]);
+        expect(_tapSpan(tester, '神秘人'), isFalse);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));
@@ -277,51 +287,146 @@ void main() {
       },
     );
 
-    testWidgets('CharacterDescriptionSection renders rich text and backlinks', (
+    testWidgets('character page shows bio links and who mentions them', (
       tester,
     ) async {
-      // 当前被查看的人物是罗兰（有艾莉丝和博尔特反向引用他）
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            databaseProvider.overrideWithValue(db),
-            charactersByWorldProvider(10).overrideWith(
-              (ref) => Stream.value([charAlice, charBob, charRoland]),
-            ),
-          ],
-          child: MaterialApp(
-            home: Scaffold(
-              body: CharacterDescriptionSection(
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await db
+          .into(db.worlds)
+          .insert(WorldsCompanion.insert(id: const Value(10), name: '极光'));
+      for (final c in [charAlice, charBob, charRoland]) {
+        await db.into(db.characters).insert(c);
+      }
+      final opened = <int>[];
+      Future<void> show(int id) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [databaseProvider.overrideWithValue(db)],
+            child: MaterialApp(
+              home: CharacterDetailPage(
                 worldId: 10,
-                character: charRoland,
+                characterId: id,
+                onOpenCharacter: opened.add,
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
+      }
 
-      // 验证标题与描述内容渲染
-      expect(find.text('详细设定与小传'), findsOneWidget);
+      // 罗兰的小传，以及提到他的两个人。
+      await show(charRoland.id);
       expect(find.textContaining('孤独的极光圣殿守护者'), findsOneWidget);
-
-      // 验证反向引用面板（被 2 位角色提及）
-      expect(
-        find.textContaining('反向引用 (Backlinks) · 被 2 位角色提及'),
-        findsOneWidget,
-      );
+      expect(find.text('还有这些地方提到 TA'), findsOneWidget);
       expect(find.text('艾莉丝'), findsOneWidget);
-      expect(find.text('博尔特'), findsOneWidget);
+      await tester.tap(find.text('博尔特'));
+      expect(opened, [charBob.id]);
 
-      // 切换到编辑模式
-      await tester.tap(find.byIcon(Icons.edit_outlined));
+      // 艾莉丝小传里的链接可以点开。
+      await show(charAlice.id);
+      await tester.tapOnText(find.textRange.ofSubstring('罗兰').first);
       await tester.pumpAndSettle();
+      expect(opened, [charBob.id, charRoland.id]);
 
-      expect(find.text('完成'), findsOneWidget);
-      expect(find.text('插入双向链接'), findsOneWidget);
+      // 编辑时可以插入链接。
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      expect(find.text('插入链接'), findsOneWidget);
+      expect(find.text('保存'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 6));
     });
+
+    testWidgets(
+      'CharacterWikiRichText matches names case-insensitively with exact match winning, and styles broken links dotted',
+      (tester) async {
+        final now = DateTime(2026, 1, 1);
+        final lowerChar = Character(
+          id: 101,
+          worldId: 10,
+          name: 'alice',
+          gender: '女',
+          description: '',
+          status: 0,
+          isFavorite: false,
+          isPinned: false,
+          createdAt: now,
+          updatedAt: now,
+        );
+        final exactChar = Character(
+          id: 102,
+          worldId: 10,
+          name: 'Alice',
+          gender: '女',
+          description: '',
+          status: 0,
+          isFavorite: false,
+          isPinned: false,
+          createdAt: now,
+          updatedAt: now,
+        );
+        final loreCitadel = LoreEntity(
+          id: 201,
+          worldId: 10,
+          name: 'Citadel',
+          entityType: '地点',
+          summary: '',
+          content: '',
+          tags: '',
+          customFields: '{}',
+          createdAt: now,
+          updatedAt: now,
+        );
+
+        final openedChars = <int>[];
+        final openedLores = <int>[];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: CharacterWikiRichText(
+                text:
+                    '精确 [[Alice]]，忽略大小写 [[ALICE]] 和 [[citadel]]，断链 [[Nobody]]。',
+                worldCharacters: [lowerChar, exactChar],
+                worldLores: [loreCitadel],
+                onOpenCharacter: openedChars.add,
+                onOpenLore: openedLores.add,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Exact match wins over earlier case-insensitive match.
+        expect(_tapSpan(tester, 'Alice'), isTrue);
+        expect(openedChars, [exactChar.id]);
+
+        // Case-insensitive character & lore links both open.
+        expect(_tapSpan(tester, 'ALICE'), isTrue);
+        expect(openedChars, [exactChar.id, lowerChar.id]);
+        expect(_tapSpan(tester, 'citadel'), isTrue);
+        expect(openedLores, [loreCitadel.id]);
+
+        // Broken link is non-clickable, dotted-underlined, and not link-colored.
+        expect(_tapSpan(tester, 'Nobody'), isFalse);
+        TextSpan? liveSpan;
+        TextSpan? brokenSpan;
+        tester.widget<RichText>(find.byType(RichText).first).text.visitChildren(
+          (s) {
+            if (s is TextSpan && s.text == 'Alice') liveSpan = s;
+            if (s is TextSpan && s.text == 'Nobody') brokenSpan = s;
+            return true;
+          },
+        );
+        expect(liveSpan, isNotNull);
+        expect(brokenSpan, isNotNull);
+        expect(brokenSpan!.style?.decorationStyle, TextDecorationStyle.dotted);
+        expect(brokenSpan!.style?.color, isNot(equals(liveSpan!.style?.color)));
+      },
+    );
   });
 }

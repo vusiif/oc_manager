@@ -1,209 +1,228 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/components/confirmation_dialog.dart';
-import '../../core/design/components/empty_state.dart';
-import '../../core/design/design_tokens.dart';
+import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
-import '../../providers/template_provider.dart';
 import '../../data/database/app_database.dart';
+import '../../providers/template_provider.dart';
+import '../search/unified_search_dialog.dart';
+import '../shell/app_shell_chrome.dart';
 import 'template_dialog.dart';
 import 'template_transfer_dialogs.dart';
 
+/// 3.0 Character templates management page (`e4-03`: 人物模板).
 class TemplateManagementPage extends ConsumerWidget {
-  const TemplateManagementPage({super.key});
+  final VoidCallback? onBack;
+
+  const TemplateManagementPage({super.key, this.onBack});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.uiColors;
+    final pad = context.uiPagePad;
     final templatesAsync = ref.watch(globalTemplatesProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('模板管理'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.auto_awesome_outlined),
-            tooltip: '官方预设模板库',
-            onPressed: () =>
-                TemplateTransferDialogs.showOfficialPresetsDialog(context, ref),
-          ),
-          IconButton(
-            icon: const Icon(Icons.file_download_outlined),
-            tooltip: '导入模板 (JSON)',
-            onPressed: () =>
-                TemplateTransferDialogs.importFromJsonFile(context, ref),
-          ),
-          IconButton(
-            icon: const Icon(Icons.file_upload_outlined),
-            tooltip: '导出全部模板 (JSON)',
-            onPressed: () =>
-                TemplateTransferDialogs.exportTemplates(context, ref),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-        ],
-      ),
-      body: templatesAsync.when(
-        data: (templates) {
-          if (templates.isEmpty) {
-            return EmptyStateView(
-              icon: Icons.description_outlined,
-              title: '还没有人物模板',
-              description: '创建自定义字段模板，或直接从官方预设库导入常用角色模板（奇幻、现代、科幻、TRPG 等）。',
-              primaryActionLabel: '浏览官方预设模板',
-              onPrimaryAction: () =>
-                  TemplateTransferDialogs.showOfficialPresetsDialog(
-                    context,
-                    ref,
-                  ),
-            );
-          }
-
-          return Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 920),
-              child: ListView.builder(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                itemCount: templates.length,
-                itemBuilder: (context, index) {
-                  final template = templates[index];
-                  return _TemplateTile(template: template);
-                },
+      backgroundColor: c.bg,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppShellHeader(
+            title: '人物模板',
+            onBack: onBack ?? () => Navigator.of(context).maybePop(),
+            leadingActions: [
+              UiButton.primary(
+                label: '新建模板',
+                onPressed: () => _showCreateDialog(context, ref),
               ),
+            ],
+            onSearch: () => showUnifiedSearchDialog(context),
+          ),
+          Expanded(
+            child: templatesAsync.when(
+              loading: () => const UiDelayedLoading(
+                placeholder: Padding(
+                  padding: EdgeInsets.all(AppUiSpace.s22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      UiSkeleton(height: 56),
+                      SizedBox(height: AppUiSpace.s14),
+                      UiSkeleton(height: 56),
+                    ],
+                  ),
+                ),
+              ),
+              error: (_, _) => Center(
+                child: UiErrorState(
+                  onRetry: () => ref.invalidate(globalTemplatesProvider),
+                ),
+              ),
+              data: (templates) {
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(pad, 10, pad, 48),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 736),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            '模板决定新人物有哪些资料项。编辑人物时点“套用模板”就能用。',
+                            style: AppUiType.body(c, color: c.mute),
+                          ),
+                          const SizedBox(height: AppUiSpace.s14),
+                          if (templates.isEmpty)
+                            const UiEmptyState(
+                              title: '还没有模板',
+                              description: '可以自己建一个，也可以先看看官方模板。',
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 40,
+                              ),
+                            )
+                          else
+                            for (final template in templates)
+                              _TemplateRow(template: template),
+                          const SizedBox(height: AppUiSpace.s22),
+                          Wrap(
+                            spacing: AppUiSpace.s8,
+                            runSpacing: AppUiSpace.s8,
+                            children: [
+                              UiButton.quiet(
+                                label: '添加官方模板',
+                                onPressed: () =>
+                                    TemplateTransferDialogs.showOfficialPresetsDialog(
+                                      context,
+                                      ref,
+                                    ),
+                              ),
+                              UiButton.quiet(
+                                label: '从文件导入',
+                                onPressed: () =>
+                                    TemplateTransferDialogs.importFromJsonFile(
+                                      context,
+                                      ref,
+                                    ),
+                              ),
+                              UiButton.quiet(
+                                label: '全部导出',
+                                onPressed: () =>
+                                    TemplateTransferDialogs.exportTemplates(
+                                      context,
+                                      ref,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, stack) => Center(child: Text('错误: $error')),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.brand,
-        foregroundColor: Colors.white,
-        onPressed: () => _showCreateDialog(context),
-        icon: const Icon(Icons.add),
-        label: const Text('新建模板'),
+          ),
+        ],
       ),
     );
   }
 
-  void _showCreateDialog(BuildContext context) {
-    showDialog(context: context, builder: (_) => const TemplateDialog());
+  void _showCreateDialog(BuildContext context, WidgetRef ref) {
+    showUiDialog<void>(
+      context: context,
+      builder: (_) => const TemplateDialog(),
+    ).then((_) {
+      if (context.mounted) {
+        ref.invalidate(globalTemplatesProvider);
+      }
+    });
   }
 }
 
-class _TemplateTile extends ConsumerWidget {
+class _TemplateRow extends ConsumerWidget {
   final Template template;
 
-  const _TemplateTile({required this.template});
+  const _TemplateRow({required this.template});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.uiColors;
     final fieldsAsync = ref.watch(templateFieldsProvider(template.id));
+    final fieldsSummary = fieldsAsync.when(
+      data: (fields) =>
+          fields.isEmpty ? '还没有资料项' : fields.map((f) => f.fieldName).join('、'),
+      loading: () => '…',
+      error: (_, _) => '',
+    );
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ExpansionTile(
-        leading: const Icon(Icons.description),
-        title: Text(template.name),
-        subtitle: fieldsAsync.when(
-          data: (fields) => Text('${fields.length} 个字段'),
-          loading: () => const Text('加载中...'),
-          error: (err, stack) => const Text(''),
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
+    final moreKey = GlobalKey();
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            IconButton(
-              icon: const Icon(Icons.file_upload_outlined, size: 20),
-              tooltip: '导出此模板',
-              onPressed: () => TemplateTransferDialogs.exportTemplates(
-                context,
-                ref,
-                targetTemplates: [template],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    template.name,
+                    style: AppUiType.body(c, weight: FontWeight.w600),
+                  ),
+                  if (fieldsSummary.isNotEmpty)
+                    Text(fieldsSummary, style: AppUiType.caption(c)),
+                ],
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.edit, size: 20),
-              tooltip: '编辑模板',
+            const SizedBox(width: AppUiSpace.s14),
+            UiButton.quiet(
+              label: '编辑',
               onPressed: () => _showEditDialog(context, ref),
             ),
-            IconButton(
-              icon: const Icon(Icons.delete, size: 20, color: Colors.red),
-              tooltip: '删除模板',
-              onPressed: () => _confirmDelete(context, ref),
+            const SizedBox(width: AppUiSpace.s4),
+            UiIconButton(
+              key: moreKey,
+              icon: UiIconName.more,
+              color: c.mute,
+              semanticLabel: '${template.name}的更多操作',
+              onPressed: () {
+                showUiMenu(
+                  context: context,
+                  anchorContext: moreKey.currentContext ?? context,
+                  items: [
+                    UiMenuItem(
+                      label: '导出这个模板',
+                      onTap: () => TemplateTransferDialogs.exportTemplates(
+                        context,
+                        ref,
+                        targetTemplates: [template],
+                      ),
+                    ),
+                    UiMenuItem(
+                      label: '删除模板',
+                      isDanger: true,
+                      onTap: () => _confirmDelete(context, ref),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ),
-        children: [
-          fieldsAsync.when(
-            data: (fields) {
-              if (fields.isEmpty) {
-                return const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Center(
-                    child: Text('暂无字段', style: TextStyle(color: Colors.grey)),
-                  ),
-                );
-              }
-
-              return Column(
-                children: [
-                  for (final field in fields)
-                    ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.short_text, size: 18),
-                      title: Text(field.fieldName),
-                      subtitle: Text(
-                        _fieldTypeName(field.fieldType) +
-                            (field.defaultValue != null &&
-                                    field.defaultValue!.isNotEmpty
-                                ? '  |  默认：${field.defaultValue}'
-                                : ''),
-                      ),
-                      trailing: IconButton(
-                        icon: const Icon(
-                          Icons.delete,
-                          size: 16,
-                          color: Colors.red,
-                        ),
-                        onPressed: () => _deleteField(context, ref, field.id),
-                      ),
-                    ),
-                ],
-              );
-            },
-            loading: () => const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            error: (e, _) => Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text('错误: $e'),
-            ),
-          ),
-        ],
       ),
     );
   }
 
-  String _fieldTypeName(String type) {
-    switch (type) {
-      case 'text':
-        return '文本';
-      case 'number':
-        return '数字';
-      case 'long_text':
-        return '长文本';
-      case 'select':
-        return '单选';
-      case 'multi_select':
-        return '多选';
-      default:
-        return type;
-    }
-  }
-
   void _showEditDialog(BuildContext context, WidgetRef ref) {
-    showDialog(
+    showUiDialog<void>(
       context: context,
       builder: (_) => TemplateDialog(template: template),
     ).then((_) {
@@ -214,57 +233,35 @@ class _TemplateTile extends ConsumerWidget {
   }
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
-    final confirmed = await showConfirmDialog(
+    final confirmed = await showUiDialog<bool>(
       context: context,
-      title: '删除模板',
-      content: '确定要删除"${template.name}"吗？',
-      confirmLabel: '删除',
-      isDestructive: true,
+      builder: (dialogCtx) => UiDialog(
+        title: '删除模板“${template.name}”？',
+        mini: true,
+        body: Text('已经建好的人物不受影响。', style: AppUiType.body(dialogCtx.uiColors)),
+        actions: [
+          UiButton.quiet(
+            label: '取消',
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+          ),
+          UiButton.dangerConfirm(
+            label: '删除模板',
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+          ),
+        ],
+      ),
     );
-    if (!confirmed || !context.mounted) return;
+    if (confirmed != true || !context.mounted) return;
+
     try {
       await ref.read(templateActionsProvider).delete(template.id);
       if (!context.mounted) return;
       ref.invalidate(globalTemplatesProvider);
+      showUiToast(context, '已删除模板“${template.name}”');
     } catch (e) {
       if (context.mounted) {
-        final msg = e is WorldLockedException ? e.toString() : '删除模板失败: $e';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(msg),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _deleteField(
-    BuildContext context,
-    WidgetRef ref,
-    int fieldId,
-  ) async {
-    final confirmed = await showConfirmDialog(
-      context: context,
-      title: '删除字段',
-      content: '确定要删除这个字段吗？',
-      confirmLabel: '删除',
-      isDestructive: true,
-    );
-    if (!confirmed || !context.mounted) return;
-    try {
-      await ref.read(templateActionsProvider).removeField(fieldId);
-      if (!context.mounted) return;
-      ref.invalidate(templateFieldsProvider(template.id));
-    } catch (e) {
-      if (context.mounted) {
-        final msg = e is WorldLockedException ? e.toString() : '删除字段失败: $e';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(msg),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        final msg = e is WorldLockedException ? e.toString() : '删除模板失败：$e';
+        showUiToast(context, msg);
       }
     }
   }

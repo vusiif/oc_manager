@@ -3,23 +3,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/design/ui/ui.dart';
 import 'core/theme/app_theme.dart';
-import 'features/command_palette/command_palette_dialog.dart';
 import 'features/main_shell.dart';
-import 'features/search/search_page.dart';
+import 'features/search/unified_search_dialog.dart';
 import 'features/tag/tag_management_page.dart';
 import 'features/trash/drafts_page.dart';
 import 'features/trash/trash_page.dart';
 import 'features/relation_editor/domain/graph_document.dart'
     show GraphWorkspaceMode;
 import 'features/relation_editor/presentation/relation_editor_page.dart';
-import 'features/world/chronicle_page.dart';
-import 'features/world/lore_encyclopedia_page.dart';
-import 'features/world/knowledge_network/knowledge_network_page.dart';
-import 'features/story/story_workbench_page.dart';
-import 'features/character/character_detail_page.dart';
-import 'features/character/character_dialog.dart';
 import 'features/settings/settings_page.dart';
+import 'features/shell/app_shell_chrome.dart';
+import 'features/shell/shell_navigation.dart';
 import 'features/shell/shortcuts_help_dialog.dart';
 import 'features/template/template_management_page.dart';
 import 'features/update/update_dialogs.dart';
@@ -35,6 +31,21 @@ int? _parsePositiveInt(String? raw) {
   final parsed = int.tryParse(raw);
   return (parsed != null && parsed > 0) ? parsed : null;
 }
+
+String? _requireWorldId(BuildContext context, GoRouterState state) =>
+    _parsePositiveInt(state.pathParameters['worldId']) == null ? '/' : null;
+
+/// A place inside a world, shown in a shell on top of the current page.
+GoRoute _shellRoute(
+  String path,
+  ShellTarget Function(int worldId, GoRouterState state) target,
+) => GoRoute(
+  path: path,
+  redirect: _requireWorldId,
+  builder: (context, state) => MainShell(
+    target: target(_parsePositiveInt(state.pathParameters['worldId'])!, state),
+  ),
+);
 
 final _router = GoRouter(
   navigatorKey: rootNavigatorKey,
@@ -70,83 +81,73 @@ final _router = GoRouter(
       },
     ),
     GoRoute(
-      path: '/world/:worldId/family-tree',
-      redirect: (context, state) =>
-          _parsePositiveInt(state.pathParameters['worldId']) == null
-          ? '/'
-          : null,
-      builder: (context, state) {
-        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
-        final canvasId = _parsePositiveInt(
-          state.uri.queryParameters['canvasId'],
-        );
-        return RelationEditorPage(
-          worldId: worldId,
-          canvasId: canvasId,
-          workspaceMode: GraphWorkspaceMode.family,
-        );
-      },
+      path: '/world/:worldId/family-tree/edit',
+      redirect: _requireWorldId,
+      builder: (context, state) => RelationEditorPage(
+        worldId: _parsePositiveInt(state.pathParameters['worldId'])!,
+        canvasId: _parsePositiveInt(state.uri.queryParameters['canvasId']),
+        workspaceMode: GraphWorkspaceMode.family,
+      ),
     ),
-    GoRoute(
-      path: '/world/:worldId/chronicle',
-      redirect: (context, state) =>
-          _parsePositiveInt(state.pathParameters['worldId']) == null
-          ? '/'
-          : null,
-      builder: (context, state) {
-        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
-        return ChroniclePage(worldId: worldId);
-      },
+    _shellRoute('/world/:worldId', (id, _) {
+      return ShellTarget.tab(id, WorldTab.people);
+    }),
+    _shellRoute('/world/:worldId/relations', (id, _) {
+      return ShellTarget.tab(id, WorldTab.rel);
+    }),
+    _shellRoute('/world/:worldId/family-tree', (id, _) {
+      return ShellTarget.tab(id, WorldTab.rel, familyTree: true);
+    }),
+    _shellRoute('/world/:worldId/chronicle', (id, state) {
+      final eventId = _parsePositiveInt(state.uri.queryParameters['eventId']);
+      return eventId != null
+          ? ShellTarget.event(id, eventId)
+          : ShellTarget.tab(id, WorldTab.time);
+    }),
+    _shellRoute('/world/:worldId/lore', (id, state) {
+      if (state.uri.queryParameters['new'] == '1') {
+        return ShellTarget.newLore(id);
+      }
+      final loreId = _parsePositiveInt(state.uri.queryParameters['loreId']);
+      return loreId != null
+          ? ShellTarget.lore(id, loreId)
+          : ShellTarget.tab(id, WorldTab.lore);
+    }),
+    _shellRoute('/world/:worldId/knowledge-network', (id, _) {
+      return ShellTarget.tab(id, WorldTab.lore, loreNetwork: true);
+    }),
+    _shellRoute(
+      '/world/:worldId/story',
+      (id, state) => ShellTarget.story(
+        id,
+        workId: _parsePositiveInt(state.uri.queryParameters['workId']),
+        sceneId: _parsePositiveInt(state.uri.queryParameters['sceneId']),
+      ),
     ),
-    GoRoute(
-      path: '/world/:worldId/lore',
-      redirect: (context, state) =>
-          _parsePositiveInt(state.pathParameters['worldId']) == null
-          ? '/'
-          : null,
-      builder: (context, state) {
-        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
-        return LoreEncyclopediaPage(worldId: worldId);
-      },
-    ),
-    GoRoute(
-      path: '/world/:worldId/knowledge-network',
-      redirect: (context, state) =>
-          _parsePositiveInt(state.pathParameters['worldId']) == null
-          ? '/'
-          : null,
-      builder: (context, state) {
-        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
-        return KnowledgeNetworkPage(worldId: worldId);
-      },
-    ),
-    GoRoute(
-      path: '/world/:worldId/story',
-      redirect: (context, state) =>
-          _parsePositiveInt(state.pathParameters['worldId']) == null
-          ? '/'
-          : null,
-      builder: (context, state) {
-        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
-        return StoryWorkbenchPage(worldId: worldId);
-      },
-    ),
+    _shellRoute('/world/:worldId/character/new', (id, _) {
+      return ShellTarget.newCharacter(id);
+    }),
     GoRoute(
       path: '/world/:worldId/character/:characterId',
       redirect: (context, state) =>
-          (_parsePositiveInt(state.pathParameters['worldId']) == null ||
-              _parsePositiveInt(state.pathParameters['characterId']) == null)
+          _parsePositiveInt(state.pathParameters['characterId']) == null
           ? '/'
-          : null,
-      builder: (context, state) {
-        final worldId = _parsePositiveInt(state.pathParameters['worldId'])!;
-        final characterId = _parsePositiveInt(
-          state.pathParameters['characterId'],
-        )!;
-        return CharacterDetailPage(worldId: worldId, characterId: characterId);
+          : _requireWorldId(context, state),
+      builder: (context, state) => MainShell(
+        target: ShellTarget.character(
+          _parsePositiveInt(state.pathParameters['worldId'])!,
+          _parsePositiveInt(state.pathParameters['characterId'])!,
+        ),
+      ),
+    ),
+    // Address of the old search page.
+    GoRoute(
+      path: '/search',
+      redirect: (context, state) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _openSearch());
+        return '/';
       },
     ),
-    GoRoute(path: '/search', builder: (context, state) => const SearchPage()),
     GoRoute(
       path: '/tags',
       builder: (context, state) => const TagManagementPage(),
@@ -163,6 +164,26 @@ final _router = GoRouter(
     ),
   ],
 );
+
+/// Opens the search in the shell in front, or over any other page.
+void _openSearch() {
+  final context = rootNavigatorKey.currentContext;
+  if (context == null) return;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final shell = container.read(shellHostsProvider).frontmost;
+  if (shell != null) {
+    shell.openSearch();
+    return;
+  }
+  final worldId = container.read(activeWorldIdProvider);
+  showUnifiedSearchDialog(
+    context,
+    activeWorldId: worldId,
+    isWorldLocked:
+        worldId != null &&
+        (container.read(worldByIdProvider(worldId)).value?.isLocked ?? false),
+  );
+}
 
 class App extends ConsumerStatefulWidget {
   /// Whether to look for a new version on startup. Off by default so that tests
@@ -222,9 +243,9 @@ class _AppState extends ConsumerState<App> {
               ctx.findAncestorWidgetOfExactType<EditableText>() != null;
         }
 
-        void openCmdPalette() {
-          final ctx = rootNavigatorKey.currentContext;
-          if (ctx != null) showCommandPalette(ctx);
+        void openUnifiedSearch({required bool respectTextFocus}) {
+          if (respectTextFocus && isEditingText()) return;
+          _openSearch();
         }
 
         void openHelp() {
@@ -237,42 +258,69 @@ class _AppState extends ConsumerState<App> {
           });
         }
 
-        void openSearch() {
-          if (isEditingText()) return;
-          _router.push('/search');
-        }
-
         void openNewEntity() {
           if (isEditingText()) return;
           final ctx = rootNavigatorKey.currentContext;
           if (ctx == null) return;
-          final activeWorldId = ref.read(activeWorldIdProvider);
-          showDialog(
-            context: ctx,
-            builder: (_) => activeWorldId != null
-                ? CharacterDialog(worldId: activeWorldId)
-                : const WorldDialog(),
+          // Not on top of an open dialog.
+          Route<void>? top;
+          rootNavigatorKey.currentState?.popUntil((route) {
+            top = route;
+            return true;
+          });
+          if (top is PopupRoute) return;
+          final shell = ref.read(shellHostsProvider).frontmost;
+          final worldId = shell != null
+              ? shell.shownWorldId
+              : ref.read(activeWorldIdProvider);
+          if (worldId == null) {
+            final container = ProviderScope.containerOf(context, listen: false);
+            showUiDialog<Object?>(
+              context: ctx,
+              builder: (_) => const WorldDialog(),
+            ).then((createdId) {
+              if (createdId is int && ctx.mounted) {
+                openShellTarget(
+                  ctx,
+                  container,
+                  ShellTarget.tab(createdId, WorldTab.people),
+                );
+              }
+            });
+            return;
+          }
+          if (ref.read(worldByIdProvider(worldId)).value?.isLocked ?? false) {
+            showUiToast(ctx, '已锁定，解除锁定后才能新建');
+            return;
+          }
+          openShellTarget(
+            ctx,
+            ProviderScope.containerOf(context, listen: false),
+            ShellTarget.newCharacter(worldId),
           );
         }
 
         void openGraph() {
           if (isEditingText()) return;
-          final activeWorldId = ref.read(activeWorldIdProvider);
-          if (activeWorldId != null) {
-            _router.push('/world/$activeWorldId/graph');
+          final shell = ref.read(shellHostsProvider).frontmost;
+          final worldId = shell != null
+              ? shell.shownWorldId
+              : ref.read(activeWorldIdProvider);
+          if (worldId != null) {
+            _router.push('/world/$worldId/graph');
           }
         }
 
         return CallbackShortcuts(
           bindings: {
-            const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-                openCmdPalette,
-            const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-                openCmdPalette,
-            const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-                openSearch,
-            const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
-                openSearch,
+            const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+                openUnifiedSearch(respectTextFocus: false),
+            const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () =>
+                openUnifiedSearch(respectTextFocus: false),
+            const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+                openUnifiedSearch(respectTextFocus: true),
+            const SingleActivator(LogicalKeyboardKey.keyF, meta: true): () =>
+                openUnifiedSearch(respectTextFocus: true),
             const SingleActivator(LogicalKeyboardKey.keyN, control: true):
                 openNewEntity,
             const SingleActivator(LogicalKeyboardKey.keyN, meta: true):

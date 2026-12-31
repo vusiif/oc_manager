@@ -9,8 +9,9 @@ import 'package:oc_manager/providers/trash_provider.dart';
 import 'package:oc_manager/providers/timeline_provider.dart';
 import 'package:oc_manager/providers/world_provider.dart';
 import 'package:oc_manager/providers/character_provider.dart';
-import 'package:oc_manager/features/character/character_timeline_section.dart';
 import 'package:oc_manager/features/world/chronicle_page.dart';
+import 'package:oc_manager/features/character/character_detail_page.dart';
+import 'package:oc_manager/features/world/chronicle_event_edit_dialog.dart';
 
 void main() {
   group('Timeline & Chronicle Tests', () {
@@ -248,82 +249,85 @@ void main() {
       expect(TimelineCategoryConfig.find('unknown').label, equals('纪事 / 日常'));
     });
 
-    testWidgets('CharacterTimelineSection renders empty state', (tester) async {
-      const worldId = 100;
-      const charId = 200;
+    testWidgets('character page offers to add the first life event', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
+      final worldId = await db.worldDao.createWorld(
+        const WorldsCompanion(name: Value('地表')),
+      );
+      final charId = await db.characterDao.createCharacter(
+        CharactersCompanion.insert(worldId: worldId, name: '纳兹'),
+      );
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            databaseProvider.overrideWithValue(db),
-            characterTimelineEventsProvider(
-              charId,
-            ).overrideWith((ref) => Stream.value([])),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
-              body: CharacterTimelineSection(
-                worldId: worldId,
-                characterId: charId,
-              ),
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: CharacterDetailPage(
+              worldId: worldId,
+              characterId: charId,
+              initialEditing: true,
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('生平大事记与时间线'), findsOneWidget);
-      expect(find.text('暂无生平纪事记录'), findsOneWidget);
-      expect(find.text('记录生平'), findsOneWidget);
+      expect(find.text('还可以添加'), findsOneWidget);
+      await tester.tap(find.text('经历'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChronicleEventEditDialog), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 6));
     });
 
-    testWidgets('CharacterTimelineSection renders event list', (tester) async {
-      const worldId = 100;
-      const charId = 200;
+    testWidgets('character page lists life events and opens one', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
 
-      final testEvent = TimelineEvent(
-        id: 1,
-        worldId: worldId,
-        characterId: charId,
-        year: 'X784 年',
-        sortOrder: 1.0,
-        title: '天狼岛巨变',
-        description: '黑龙阿库诺洛基亚降临',
-        category: 'battle',
-        importance: 3,
-        createdAt: DateTime(2026, 1, 1),
+      final worldId = await db.worldDao.createWorld(
+        const WorldsCompanion(name: Value('地表')),
       );
-
+      final charId = await db.characterDao.createCharacter(
+        CharactersCompanion.insert(worldId: worldId, name: '纳兹'),
+      );
+      await db.timelineDao.createEvent(
+        TimelineEventsCompanion(
+          worldId: Value(worldId),
+          characterId: Value(charId),
+          year: const Value('X784 年'),
+          sortOrder: const Value(1),
+          title: const Value('天狼岛巨变'),
+          description: const Value('黑龙阿库诺洛基亚降临'),
+          category: const Value('battle'),
+          importance: const Value(3),
+        ),
+      );
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            databaseProvider.overrideWithValue(db),
-            characterTimelineEventsProvider(
-              charId,
-            ).overrideWith((ref) => Stream.value([testEvent])),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
-              body: CharacterTimelineSection(
-                worldId: worldId,
-                characterId: charId,
-              ),
-            ),
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: CharacterDetailPage(worldId: worldId, characterId: charId),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('天狼岛巨变'), findsOneWidget);
+      expect(find.text('经历'), findsOneWidget);
       expect(find.text('X784 年'), findsOneWidget);
-      expect(find.text('黑龙阿库诺洛基亚降临'), findsOneWidget);
-      expect(find.text('1 个纪元节点'), findsOneWidget);
+      await tester.tap(find.text('天狼岛巨变'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('黑龙阿库诺洛基亚降临'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 6));
     });
 
     testWidgets('ChroniclePage renders full chronicle view and empty state', (
@@ -400,16 +404,20 @@ void main() {
       await tester.pumpAndSettle();
 
       // 验证世界名与标题
-      expect(find.text('亚特兰蒂斯 · 编年史大事件'), findsOneWidget);
-      // 验证筛选栏
-      expect(find.text('全部类型'), findsOneWidget);
-      expect(find.text('起源 / 诞生'), findsWidgets);
-      // 验证事件卡片
+      expect(find.text('亚特兰蒂斯 · 时间线'), findsOneWidget);
+      // 验证 3.0 筛选栏
+      expect(find.text('全部'), findsOneWidget);
+      expect(find.text('世界大事'), findsOneWidget);
+      expect(find.text('人物经历'), findsOneWidget);
+      expect(find.text('重要的'), findsOneWidget);
+      expect(find.text('按人物看'), findsOneWidget);
+      // 验证年份与事件项
+      expect(find.text('沉没前 100 年'), findsOneWidget);
       expect(find.text('水晶能源矩阵建成'), findsOneWidget);
-      expect(find.text('世界宏观纪事'), findsOneWidget);
+      expect(find.text('海渊纪元 1 年'), findsOneWidget);
       expect(find.text('加冕海皇王座'), findsOneWidget);
       expect(find.text('海皇亚瑟'), findsOneWidget);
-      expect(find.text('新撰纪事'), findsOneWidget);
+      expect(find.text('记一件事'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));

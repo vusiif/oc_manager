@@ -1,26 +1,37 @@
-import 'dart:math' as math;
-
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/character_status.dart';
-import '../../../core/design/components/oc_avatar.dart';
+import '../../../core/design/ui/ui.dart';
 import '../../../core/services/world_lock_guard.dart';
 import '../../../data/database/app_database.dart';
 import '../../../providers/character_provider.dart';
+import '../../../providers/group_provider.dart';
+import '../../../providers/world_provider.dart';
+import '../../../core/util/tag_color.dart';
+import '../world_people_state.dart';
 
 enum TableSortColumn { name, gender, status, updatedAt }
 
-/// 世界观多维表格矩阵视图 (Interactive Table / Matrix View)
+/// 3.0 Character Table View (`c-03`):
+/// - Wide columns: 名字 | 身份 | 分组 | 状态 (in-place switch) | 标签 | 修改 | ...
+/// - Narrow columns: 名字 | 身份 | 分组 | 状态 | ...
+/// - 50-row pagination and virtualized `ListView.builder` for large datasets.
 class WorldTableView extends ConsumerStatefulWidget {
   final int worldId;
   final List<Character> characters;
+  final List<Group>? groups;
+  final WorldPeopleMetadata? metadata;
+  final bool showToolbar;
   final void Function(int characterId)? onCharacterSelected;
 
   const WorldTableView({
     super.key,
     required this.worldId,
     required this.characters,
+    this.groups,
+    this.metadata,
+    this.showToolbar = true,
     this.onCharacterSelected,
   });
 
@@ -30,55 +41,33 @@ class WorldTableView extends ConsumerStatefulWidget {
 
 class _WorldTableViewState extends ConsumerState<WorldTableView> {
   final TextEditingController _searchController = TextEditingController();
-  final ScrollController _horizontalScrollController = ScrollController();
-  final ScrollController _verticalScrollController = ScrollController();
+  final ScrollController _verticalScroll = ScrollController();
 
   String _searchQuery = '';
-  String? _genderFilter;
-  int? _statusFilter;
   bool _onlyFavorite = false;
   bool _onlyPinned = false;
-
-  TableSortColumn _sortColumn = TableSortColumn.updatedAt;
-  bool _sortAscending = false;
+  TableSortColumn? _sortColumn;
+  bool _sortAscending = true;
 
   static const int _pageSize = 50;
-  static const double _minTableWidth = 796.0;
-  static const double _headerHeight = 44.0;
-  static const double _rowHeight = 52.0;
-
-  static const double _colAvatarWidth = 82.0;
-  static const double _colGenderWidth = 80.0;
-  static const double _colStatusWidth = 140.0;
-  static const double _colQuickActionsWidth = 104.0;
-  static const double _colUpdatedAtWidth = 116.0;
-  static const double _colActionsWidth = 68.0;
-
   int _currentPage = 0;
 
   List<Character> _cachedFiltered = const [];
-  List<String> _cachedAllGenders = const [];
 
   @override
   void initState() {
     super.initState();
-    _recomputeAllGenders();
     _recomputeFiltered();
   }
 
   @override
   void didUpdateWidget(covariant WorldTableView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final worldChanged = oldWidget.worldId != widget.worldId;
-    final charactersChanged = !identical(
-      oldWidget.characters,
-      widget.characters,
-    );
-    if (worldChanged) {
+    if (oldWidget.worldId != widget.worldId) {
       _currentPage = 0;
     }
-    if (worldChanged || charactersChanged) {
-      _recomputeAllGenders();
+    if (oldWidget.worldId != widget.worldId ||
+        !identical(oldWidget.characters, widget.characters)) {
       _recomputeFiltered();
     }
   }
@@ -86,66 +75,37 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
   @override
   void dispose() {
     _searchController.dispose();
-    _horizontalScrollController.dispose();
-    _verticalScrollController.dispose();
+    _verticalScroll.dispose();
     super.dispose();
   }
 
-  void _recomputeAllGenders() {
-    final genders = <String>{};
-    for (final c in widget.characters) {
-      final g = c.gender.trim();
-      if (g.isNotEmpty) {
-        genders.add(g);
-      }
-    }
-    _cachedAllGenders = genders.toList(growable: false);
-    if (_genderFilter != null && !_cachedAllGenders.contains(_genderFilter)) {
-      _genderFilter = null;
-    }
-  }
-
   void _recomputeFiltered() {
-    final query = _searchQuery.toLowerCase();
-    final filtered = <Character>[];
-
-    for (final c in widget.characters) {
-      if (query.isNotEmpty) {
-        final matchName = c.name.toLowerCase().contains(query);
-        final matchDesc = c.description.toLowerCase().contains(query);
+    final q = _searchQuery.toLowerCase();
+    final list = <Character>[];
+    for (final ch in widget.characters) {
+      if (q.isNotEmpty) {
+        final matchName = ch.name.toLowerCase().contains(q);
+        final matchDesc = ch.description.toLowerCase().contains(q);
         if (!matchName && !matchDesc) continue;
       }
-      if (_genderFilter != null && c.gender != _genderFilter) {
-        continue;
-      }
-      if (_statusFilter != null && c.status != _statusFilter) {
-        continue;
-      }
-      if (_onlyFavorite && !c.isFavorite) {
-        continue;
-      }
-      if (_onlyPinned && !c.isPinned) {
-        continue;
-      }
-      filtered.add(c);
+      if (_onlyFavorite && !ch.isFavorite) continue;
+      if (_onlyPinned && !ch.isPinned) continue;
+      list.add(ch);
     }
 
-    filtered.sort((a, b) {
-      final int cmp;
-      switch (_sortColumn) {
-        case TableSortColumn.name:
-          cmp = a.name.compareTo(b.name);
-        case TableSortColumn.gender:
-          cmp = a.gender.compareTo(b.gender);
-        case TableSortColumn.status:
-          cmp = a.status.compareTo(b.status);
-        case TableSortColumn.updatedAt:
-          cmp = a.updatedAt.compareTo(b.updatedAt);
-      }
-      return _sortAscending ? cmp : -cmp;
-    });
+    if (_sortColumn != null) {
+      list.sort((a, b) {
+        final cmp = switch (_sortColumn!) {
+          TableSortColumn.name => a.name.compareTo(b.name),
+          TableSortColumn.gender => a.gender.compareTo(b.gender),
+          TableSortColumn.status => a.status.compareTo(b.status),
+          TableSortColumn.updatedAt => a.updatedAt.compareTo(b.updatedAt),
+        };
+        return _sortAscending ? cmp : -cmp;
+      });
+    }
 
-    _cachedFiltered = filtered;
+    _cachedFiltered = list;
     if (_cachedFiltered.isEmpty) {
       _currentPage = 0;
     } else {
@@ -156,743 +116,568 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
     }
   }
 
-  void _scrollTableToTop() {
-    if (_verticalScrollController.hasClients) {
-      _verticalScrollController.jumpTo(0);
+  void _toggleSort(TableSortColumn col) {
+    setState(() {
+      if (_sortColumn == col) {
+        _sortAscending = !_sortAscending;
+      } else {
+        _sortColumn = col;
+        _sortAscending = col == TableSortColumn.name;
+      }
+      _currentPage = 0;
+      _recomputeFiltered();
+    });
+    _scrollToTop();
+  }
+
+  void _scrollToTop() {
+    if (_verticalScroll.hasClients) {
+      _verticalScroll.jumpTo(0);
     }
   }
 
   void _setPage(int page) {
     if (_currentPage == page) return;
-    setState(() {
-      _currentPage = page;
-    });
-    _scrollTableToTop();
+    setState(() => _currentPage = page);
+    _scrollToTop();
   }
 
-  void _showErrorSnackBar(Object error) {
-    if (!mounted) return;
-    final message = error is WorldLockedException
-        ? error.toString()
-        : '操作失败: $error';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Theme.of(context).colorScheme.error,
+  List<Character> _pageSlice(List<Character> all) {
+    if (all.isEmpty) return const [];
+    final start = _currentPage * _pageSize;
+    if (start >= all.length) return const [];
+    final end = (start + _pageSize).clamp(0, all.length);
+    return all.sublist(start, end);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    final isWide = context.isUiWide;
+    final pad = context.uiPagePad;
+    final isLocked =
+        ref.watch(worldByIdProvider(widget.worldId)).value?.isLocked ?? false;
+    final groups =
+        widget.groups ??
+        ref.watch(groupsByWorldProvider(widget.worldId)).value ??
+        const <Group>[];
+    final groupsById = {for (final g in groups) g.id: g};
+    final meta =
+        widget.metadata ??
+        ref.watch(worldPeopleMetadataProvider(widget.worldId)).value ??
+        WorldPeopleMetadata.empty;
+
+    final filtered = _cachedFiltered;
+    final pageItems = _pageSlice(filtered);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.showToolbar) _buildStandaloneToolbar(c, pad),
+        Expanded(
+          child: filtered.isEmpty
+              ? const Center(
+                  child: UiEmptyState(
+                    title: '没有符合的人物',
+                    description: '换个筛选条件试试。',
+                  ),
+                )
+              : Padding(
+                  padding: EdgeInsets.symmetric(horizontal: pad),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildHeader(c, isWide),
+                      Expanded(
+                        child: ListView.builder(
+                          controller: _verticalScroll,
+                          padding: EdgeInsets.only(bottom: isWide ? 32 : 96),
+                          itemCount: pageItems.length,
+                          itemBuilder: (context, index) => _TableCharacterRow(
+                            character: pageItems[index],
+                            role: meta.roleOf(pageItems[index].id),
+                            groupNames: meta.groupNamesOf(
+                              pageItems[index].id,
+                              groupsById,
+                            ),
+                            tags: meta.tagsOf(pageItems[index].id),
+                            groups: groups,
+                            isWide: isWide,
+                            isLocked: isLocked,
+                            onSelect: () => widget.onCharacterSelected?.call(
+                              pageItems[index].id,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+        if (filtered.length > _pageSize)
+          _buildPaginationBar(c, pad, filtered.length),
+      ],
+    );
+  }
+
+  Widget _buildStandaloneToolbar(AppUiColors c, double pad) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(pad, AppUiSpace.s8, pad, AppUiSpace.s8),
+      child: Wrap(
+        spacing: AppUiSpace.s8,
+        runSpacing: AppUiSpace.s8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SizedBox(
+            width: 240,
+            child: Row(
+              children: [
+                Expanded(
+                  child: UiTextField(
+                    controller: _searchController,
+                    placeholder: '搜索人物姓名或小传…',
+                    onChanged: (v) {
+                      setState(() {
+                        _searchQuery = v.trim();
+                        _currentPage = 0;
+                        _recomputeFiltered();
+                      });
+                      _scrollToTop();
+                    },
+                  ),
+                ),
+                if (_searchQuery.isNotEmpty)
+                  UiIconButton(
+                    icon: UiIconName.close,
+                    semanticLabel: '清除搜索',
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() {
+                        _searchQuery = '';
+                        _currentPage = 0;
+                        _recomputeFiltered();
+                      });
+                      _scrollToTop();
+                    },
+                  ),
+              ],
+            ),
+          ),
+          UiFilterChip(
+            label: '仅收藏',
+            selected: _onlyFavorite,
+            onPressed: () {
+              setState(() {
+                _onlyFavorite = !_onlyFavorite;
+                _currentPage = 0;
+                _recomputeFiltered();
+              });
+              _scrollToTop();
+            },
+          ),
+          UiFilterChip(
+            label: '仅置顶',
+            selected: _onlyPinned,
+            onPressed: () {
+              setState(() {
+                _onlyPinned = !_onlyPinned;
+                _currentPage = 0;
+                _recomputeFiltered();
+              });
+              _scrollToTop();
+            },
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _buildHeader(AppUiColors c, bool isWide) {
+    final style = AppUiType.body(c, color: c.mute, weight: FontWeight.w600);
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.line)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: AppUiSpace.s8),
+      child: Row(
+        children: [
+          Expanded(
+            flex: isWide ? 2 : 2,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _toggleSort(TableSortColumn.name),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppUiSpace.s8),
+                child: Text('名字', style: style),
+              ),
+            ),
+          ),
+          Expanded(
+            flex: isWide ? 2 : 2,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppUiSpace.s8),
+              child: Text('身份', style: style),
+            ),
+          ),
+          Expanded(
+            flex: isWide ? 3 : 3,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppUiSpace.s8),
+              child: Text('分组', style: style),
+            ),
+          ),
+          SizedBox(
+            width: isWide ? 88 : 68,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _toggleSort(TableSortColumn.status),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppUiSpace.s8),
+                child: Text('状态', style: style),
+              ),
+            ),
+          ),
+          if (isWide) ...[
+            Expanded(
+              flex: 3,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppUiSpace.s8),
+                child: Text('标签', style: style),
+              ),
+            ),
+            SizedBox(
+              width: 96,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _toggleSort(TableSortColumn.updatedAt),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppUiSpace.s8,
+                  ),
+                  child: Text('修改', style: style),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(width: AppUiSize.minTap),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaginationBar(AppUiColors c, double pad, int totalCount) {
+    final totalPages = (totalCount / _pageSize).ceil();
+    return Container(
+      decoration: BoxDecoration(
+        color: c.bg,
+        border: Border(top: BorderSide(color: c.line)),
+      ),
+      padding: EdgeInsets.symmetric(horizontal: pad, vertical: AppUiSpace.s8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            '第 ${_currentPage + 1} / $totalPages 页 · 共 $totalCount 条',
+            style: AppUiType.caption(c),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Tooltip(
+                message: '上一页',
+                child: UiButton.quiet(
+                  label: '上一页',
+                  onPressed: _currentPage > 0
+                      ? () => _setPage(_currentPage - 1)
+                      : null,
+                ),
+              ),
+              const SizedBox(width: AppUiSpace.s8),
+              Tooltip(
+                message: '下一页',
+                child: UiButton.quiet(
+                  label: '下一页',
+                  onPressed: _currentPage + 1 < totalPages
+                      ? () => _setPage(_currentPage + 1)
+                      : null,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TableCharacterRow extends ConsumerStatefulWidget {
+  final Character character;
+  final String role;
+  final List<String> groupNames;
+  final List<Tag> tags;
+  final List<Group> groups;
+  final bool isWide;
+  final bool isLocked;
+  final VoidCallback onSelect;
+
+  const _TableCharacterRow({
+    required this.character,
+    required this.role,
+    required this.groupNames,
+    required this.tags,
+    required this.groups,
+    required this.isWide,
+    required this.isLocked,
+    required this.onSelect,
+  });
+
+  @override
+  ConsumerState<_TableCharacterRow> createState() => _TableCharacterRowState();
+}
+
+class _TableCharacterRowState extends ConsumerState<_TableCharacterRow> {
+  final GlobalKey _statusKey = GlobalKey();
+  final GlobalKey _moreKey = GlobalKey();
+  bool _nameFocused = false;
+  bool _statusFocused = false;
+
+  Future<void> _openStatusMenu() async {
+    if (widget.isLocked) return;
+    await showUiMenu(
+      context: context,
+      anchorContext: _statusKey.currentContext ?? context,
+      items: [
+        for (final s in CharacterCreationStatus.all)
+          UiMenuItem(
+            label: s.label,
+            isSelected: widget.character.status == s.code,
+            onTap: () async {
+              if (widget.character.status == s.code) return;
+              try {
+                await ref
+                    .read(characterActionsProvider)
+                    .updateStatus(widget.character.id, s.code);
+              } catch (e) {
+                if (!mounted) return;
+                final msg = e is WorldLockedException
+                    ? e.toString()
+                    : '修改状态失败：$e';
+                showUiToast(context, msg);
+              }
+            },
+          ),
+      ],
+    );
+  }
+
+  void _openMore({Offset? pos}) {
+    showCharacterMoreMenu(
+      context: context,
+      ref: ref,
+      character: widget.character,
+      groups: widget.groups,
+      isLocked: widget.isLocked,
+      anchorContext: pos == null ? (_moreKey.currentContext ?? context) : null,
+      anchorPosition: pos,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final filtered = _cachedFiltered;
-    final allGenders = _cachedAllGenders;
-    final pageItems = _pagedSlice(filtered);
-    final textScale = MediaQuery.textScalerOf(
-      context,
-    ).scale(1.0).clamp(1.0, 2.0);
-    final scaledRowHeight = _rowHeight * textScale;
-    final scaledHeaderHeight = _headerHeight * textScale;
+    final c = context.uiColors;
+    final ch = widget.character;
+    final statusLabel = CharacterCreationStatus.find(ch.status).label;
 
-    return Column(
-      children: [
-        // 顶部筛选与搜索栏
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: theme.colorScheme.surfaceContainerHighest.withValues(
-            alpha: 0.25,
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isNarrow = constraints.maxWidth < 720;
-
-              final searchField = SizedBox(
-                height: 36,
-                child: TextField(
-                  controller: _searchController,
-                  decoration: InputDecoration(
-                    hintText: '搜索人物姓名或小传…',
-                    prefixIcon: const Icon(Icons.search, size: 16),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear, size: 16),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() {
-                                _searchQuery = '';
-                                _currentPage = 0;
-                                _recomputeFiltered();
-                              });
-                              _scrollTableToTop();
-                            },
-                          )
-                        : null,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  onChanged: (val) {
-                    final next = val.trim();
-                    if (next == _searchQuery) return;
-                    setState(() {
-                      _searchQuery = next;
-                      _currentPage = 0;
-                      _recomputeFiltered();
-                    });
-                    _scrollTableToTop();
-                  },
-                ),
-              );
-
-              final genderDropdown = DropdownButton<String?>(
-                value: _genderFilter,
-                hint: const Text('全部性别', style: TextStyle(fontSize: 13)),
-                underline: const SizedBox.shrink(),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('全部性别')),
-                  for (final g in allGenders)
-                    DropdownMenuItem(value: g, child: Text(g)),
-                ],
-                onChanged: (val) {
-                  setState(() {
-                    _genderFilter = val;
-                    _currentPage = 0;
-                    _recomputeFiltered();
-                  });
-                  _scrollTableToTop();
-                },
-              );
-
-              final statusDropdown = DropdownButton<int?>(
-                value: _statusFilter,
-                hint: const Text('全部状态', style: TextStyle(fontSize: 13)),
-                underline: const SizedBox.shrink(),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('全部状态')),
-                  for (final s in CharacterCreationStatus.all)
-                    DropdownMenuItem(
-                      value: s.code,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(s.icon, size: 14, color: s.color),
-                          const SizedBox(width: 6),
-                          Text(s.label),
-                        ],
-                      ),
-                    ),
-                ],
-                onChanged: (val) {
-                  setState(() {
-                    _statusFilter = val;
-                    _currentPage = 0;
-                    _recomputeFiltered();
-                  });
-                  _scrollTableToTop();
-                },
-              );
-
-              final favoriteChip = FilterChip(
-                avatar: const Icon(
-                  Icons.star_rounded,
-                  size: 14,
-                  color: Color(0xFFF59E0B),
-                ),
-                label: const Text('仅收藏'),
-                selected: _onlyFavorite,
-                visualDensity: VisualDensity.compact,
-                onSelected: (sel) {
-                  setState(() {
-                    _onlyFavorite = sel;
-                    _currentPage = 0;
-                    _recomputeFiltered();
-                  });
-                  _scrollTableToTop();
-                },
-              );
-
-              final pinnedChip = FilterChip(
-                avatar: Icon(
-                  Icons.push_pin_rounded,
-                  size: 14,
-                  color: theme.colorScheme.primary,
-                ),
-                label: const Text('仅置顶'),
-                selected: _onlyPinned,
-                visualDensity: VisualDensity.compact,
-                onSelected: (sel) {
-                  setState(() {
-                    _onlyPinned = sel;
-                    _currentPage = 0;
-                    _recomputeFiltered();
-                  });
-                  _scrollTableToTop();
-                },
-              );
-
-              if (isNarrow) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    searchField,
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        genderDropdown,
-                        statusDropdown,
-                        favoriteChip,
-                        pinnedChip,
-                      ],
-                    ),
-                  ],
-                );
-              }
-
-              return Row(
-                children: [
-                  Expanded(flex: 3, child: searchField),
-                  const SizedBox(width: 12),
-                  genderDropdown,
-                  const SizedBox(width: 12),
-                  statusDropdown,
-                  const SizedBox(width: 12),
-                  favoriteChip,
-                  const SizedBox(width: 6),
-                  pinnedChip,
-                ],
-              );
-            },
-          ),
+    return GestureDetector(
+      onSecondaryTapDown: (d) => _openMore(pos: d.globalPosition),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.line)),
         ),
-        const Divider(height: 1),
-
-        // 表格主体（固定表头 + 虚拟化固定行高列表）
-        Expanded(
-          child: filtered.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.table_rows_outlined,
-                        size: 48,
-                        color: theme.colorScheme.outline,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        '无匹配人物记录',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: theme.colorScheme.onSurfaceVariant,
+        padding: const EdgeInsets.symmetric(vertical: AppUiSpace.s4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // 名字 (clickable link, >= 44px height)
+            Expanded(
+              flex: 2,
+              child: Semantics(
+                button: true,
+                label: ch.name,
+                child: FocusableActionDetector(
+                  mouseCursor: SystemMouseCursors.click,
+                  onShowFocusHighlight: (v) => setState(() => _nameFocused = v),
+                  actions: {
+                    ActivateIntent: CallbackAction<ActivateIntent>(
+                      onInvoke: (_) {
+                        widget.onSelect();
+                        return null;
+                      },
+                    ),
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onSelect,
+                    child: UiFocusRing(
+                      show: _nameFocused,
+                      borderRadius: AppUiRadius.input,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: AppUiSize.minTap,
                         ),
-                      ),
-                    ],
-                  ),
-                )
-              : LayoutBuilder(
-                  builder: (context, constraints) {
-                    final tableWidth = math.max(
-                      constraints.maxWidth,
-                      _minTableWidth,
-                    );
-                    return SingleChildScrollView(
-                      controller: _horizontalScrollController,
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: tableWidth,
-                        height: constraints.maxHeight,
-                        child: Column(
-                          children: [
-                            _buildTableHeader(theme, scaledHeaderHeight),
-                            const Divider(height: 1),
-                            Expanded(
-                              child: ListView.builder(
-                                controller: _verticalScrollController,
-                                itemCount: pageItems.length,
-                                itemExtent: scaledRowHeight,
-                                itemBuilder: (context, index) => _buildTableRow(
-                                  theme,
-                                  pageItems[index],
-                                  scaledRowHeight,
-                                ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppUiSpace.s8,
+                            ),
+                            child: Text(
+                              ch.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppUiType.body(
+                                c,
+                                color: c.link,
+                                weight: FontWeight.w600,
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
-        ),
-        if (filtered.length > _pageSize) _buildPaginationBar(filtered.length),
-      ],
-    );
-  }
-
-  Widget _buildTableHeader(ThemeData theme, double headerHeight) {
-    final headerTextStyle = TextStyle(
-      fontSize: 12.5,
-      fontWeight: FontWeight.w600,
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-
-    return Container(
-      height: headerHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-      child: Row(
-        children: [
-          SizedBox(
-            width: _colAvatarWidth,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Text(
-                '立绘/头像',
-                style: headerTextStyle,
-                overflow: TextOverflow.ellipsis,
               ),
             ),
-          ),
-          Expanded(
-            child: _buildSortableHeaderCell(
-              theme: theme,
-              label: '姓名',
-              column: TableSortColumn.name,
-              style: headerTextStyle,
-            ),
-          ),
-          SizedBox(
-            width: _colGenderWidth,
-            child: _buildSortableHeaderCell(
-              theme: theme,
-              label: '性别',
-              column: TableSortColumn.gender,
-              style: headerTextStyle,
-            ),
-          ),
-          SizedBox(
-            width: _colStatusWidth,
-            child: _buildSortableHeaderCell(
-              theme: theme,
-              label: '创作阶段',
-              column: TableSortColumn.status,
-              style: headerTextStyle,
-            ),
-          ),
-          SizedBox(
-            width: _colQuickActionsWidth,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Text(
-                '快捷标记',
-                style: headerTextStyle,
-                overflow: TextOverflow.ellipsis,
+            // 身份
+            Expanded(
+              flex: 2,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppUiSpace.s8),
+                child: Text(
+                  widget.role,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppUiType.body(c),
+                ),
               ),
             ),
-          ),
-          SizedBox(
-            width: _colUpdatedAtWidth,
-            child: _buildSortableHeaderCell(
-              theme: theme,
-              label: '最近更新',
-              column: TableSortColumn.updatedAt,
-              style: headerTextStyle,
-            ),
-          ),
-          SizedBox(
-            width: _colActionsWidth,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Text(
-                '操作',
-                style: headerTextStyle,
-                overflow: TextOverflow.ellipsis,
+            // 分组
+            Expanded(
+              flex: 3,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppUiSpace.s8),
+                child: Text(
+                  widget.groupNames.join('、'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppUiType.body(c),
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSortableHeaderCell({
-    required ThemeData theme,
-    required String label,
-    required TableSortColumn column,
-    required TextStyle style,
-  }) {
-    final isActive = _sortColumn == column;
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: () => _toggleSort(column),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                label,
-                style: isActive
-                    ? style.copyWith(color: theme.colorScheme.primary)
-                    : style,
-                overflow: TextOverflow.ellipsis,
+            // 状态 (clickable in-place change)
+            SizedBox(
+              width: widget.isWide ? 88 : 68,
+              child: Semantics(
+                button: true,
+                enabled: !widget.isLocked,
+                label: '切换创作状态：$statusLabel',
+                child: FocusableActionDetector(
+                  enabled: !widget.isLocked,
+                  mouseCursor: widget.isLocked
+                      ? SystemMouseCursors.basic
+                      : SystemMouseCursors.click,
+                  onShowFocusHighlight: (v) =>
+                      setState(() => _statusFocused = v),
+                  actions: {
+                    ActivateIntent: CallbackAction<ActivateIntent>(
+                      onInvoke: (_) {
+                        if (!widget.isLocked) _openStatusMenu();
+                        return null;
+                      },
+                    ),
+                  },
+                  child: Tooltip(
+                    message: '切换创作状态',
+                    child: GestureDetector(
+                      key: _statusKey,
+                      behavior: HitTestBehavior.opaque,
+                      onTap: widget.isLocked ? null : _openStatusMenu,
+                      child: UiFocusRing(
+                        show: !widget.isLocked && _statusFocused,
+                        borderRadius: AppUiRadius.input,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: AppUiSize.minTap,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppUiSpace.s8,
+                              ),
+                              child: Text(
+                                statusLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppUiType.body(c),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-            if (isActive) ...[
-              const SizedBox(width: 4),
-              Icon(
-                _sortAscending
-                    ? Icons.arrow_upward_rounded
-                    : Icons.arrow_downward_rounded,
-                size: 14,
-                color: theme.colorScheme.primary,
+            if (widget.isWide) ...[
+              // 标签
+              Expanded(
+                flex: 3,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppUiSpace.s8,
+                  ),
+                  child: Wrap(
+                    spacing: AppUiSpace.s4,
+                    runSpacing: AppUiSpace.s4,
+                    children: [
+                      for (final t in widget.tags)
+                        UiTag(label: t.name, dotColor: parseTagColor(t.color)),
+                    ],
+                  ),
+                ),
+              ),
+              // 修改时间
+              SizedBox(
+                width: 96,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppUiSpace.s8,
+                  ),
+                  child: Text(
+                    formatRelativeEditTime(ch.updatedAt),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppUiType.body(c, color: c.mute),
+                  ),
+                ),
               ),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTableRow(ThemeData theme, Character c, double rowHeight) {
-    final statusMeta = CharacterCreationStatus.find(c.status);
-    final updatedDate =
-        '${c.updatedAt.year}-${c.updatedAt.month.toString().padLeft(2, '0')}-${c.updatedAt.day.toString().padLeft(2, '0')}';
-
-    return InkWell(
-      onTap: () => widget.onCharacterSelected?.call(c.id),
-      child: Container(
-        height: rowHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
-            ),
-          ),
-        ),
-        child: Row(
-          children: [
-            // 1. 头像
-            SizedBox(
-              width: _colAvatarWidth,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: OcAvatar(
-                    avatarPath: c.avatarPath,
-                    name: c.name,
-                    gender: c.gender,
-                    size: 28,
-                  ),
-                ),
-              ),
-            ),
-            // 2. 姓名
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        c.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 11,
-                      color: theme.colorScheme.primary.withValues(alpha: 0.6),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // 3. 性别
-            SizedBox(
-              width: _colGenderWidth,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                  c.gender.isEmpty ? '-' : c.gender,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-            // 4. 状态（轻量弹窗菜单就地切换）
-            SizedBox(
-              width: _colStatusWidth,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: PopupMenuButton<int>(
-                    tooltip: '切换创作阶段',
-                    padding: EdgeInsets.zero,
-                    initialValue: c.status,
-                    onSelected: (newVal) async {
-                      if (newVal != c.status) {
-                        try {
-                          await ref
-                              .read(characterActionsProvider)
-                              .updateStatus(c.id, newVal);
-                        } catch (e) {
-                          _showErrorSnackBar(e);
-                        }
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      for (final s in CharacterCreationStatus.all)
-                        PopupMenuItem<int>(
-                          value: s.code,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(s.icon, size: 14, color: s.color),
-                              const SizedBox(width: 8),
-                              Text(
-                                s.label,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: s.color,
-                                  fontWeight: s.code == c.status
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: statusMeta.color.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: statusMeta.color.withValues(alpha: 0.25),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            statusMeta.icon,
-                            size: 13,
-                            color: statusMeta.color,
-                          ),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
-                              statusMeta.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: statusMeta.color,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            Icons.arrow_drop_down_rounded,
-                            size: 16,
-                            color: statusMeta.color,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // 5. 快捷置顶/收藏
-            SizedBox(
-              width: _colQuickActionsWidth,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: Icon(
-                      c.isPinned
-                          ? Icons.push_pin_rounded
-                          : Icons.push_pin_outlined,
-                      size: 16,
-                      color: c.isPinned
-                          ? theme.colorScheme.primary
-                          : theme.colorScheme.outline,
-                    ),
-                    tooltip: c.isPinned ? '取消置顶' : '设为置顶',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    onPressed: () async {
-                      try {
-                        await ref.read(characterActionsProvider).togglePin(c);
-                      } catch (e) {
-                        _showErrorSnackBar(e);
-                      }
-                    },
-                  ),
-                  IconButton(
-                    icon: Icon(
-                      c.isFavorite
-                          ? Icons.star_rounded
-                          : Icons.star_outline_rounded,
-                      size: 17,
-                      color: c.isFavorite
-                          ? const Color(0xFFF59E0B)
-                          : theme.colorScheme.outline,
-                    ),
-                    tooltip: c.isFavorite ? '取消收藏' : '加入收藏',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 36,
-                      minHeight: 36,
-                    ),
-                    onPressed: () async {
-                      try {
-                        await ref
-                            .read(characterActionsProvider)
-                            .toggleFavorite(c);
-                      } catch (e) {
-                        _showErrorSnackBar(e);
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
-            // 6. 最近更新时间
-            SizedBox(
-              width: _colUpdatedAtWidth,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                  updatedDate,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-            // 7. 操作
-            SizedBox(
-              width: _colActionsWidth,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_circle_right_outlined, size: 18),
-                  tooltip: '打开人物详情档案',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
-                  ),
-                  onPressed: () => widget.onCharacterSelected?.call(c.id),
-                ),
+            // 更多操作
+            KeyedSubtree(
+              key: _moreKey,
+              child: UiIconButton(
+                icon: UiIconName.more,
+                color: c.mute,
+                semanticLabel: '${ch.name}的更多操作',
+                onPressed: _openMore,
               ),
             ),
           ],
         ),
       ),
     );
-  }
-
-  List<Character> _pagedSlice(List<Character> filtered) {
-    if (filtered.length <= _pageSize) return filtered;
-    final totalPages = (filtered.length / _pageSize).ceil();
-    final safePage = _currentPage.clamp(0, totalPages - 1);
-    final start = safePage * _pageSize;
-    final end = (start + _pageSize).clamp(0, filtered.length);
-    return filtered.sublist(start, end);
-  }
-
-  Widget _buildPaginationBar(int totalCount) {
-    final totalPages = (totalCount / _pageSize).ceil();
-    final safePage = _currentPage.clamp(0, totalPages - 1);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(
-            color: Theme.of(
-              context,
-            ).colorScheme.outlineVariant.withValues(alpha: 0.4),
-          ),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          Flexible(
-            child: Text(
-              '第 ${safePage + 1} / $totalPages 页 · 共 $totalCount 条',
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          IconButton(
-            icon: const Icon(Icons.chevron_left_rounded),
-            tooltip: '上一页',
-            onPressed: safePage > 0 ? () => _setPage(safePage - 1) : null,
-          ),
-          IconButton(
-            icon: const Icon(Icons.chevron_right_rounded),
-            tooltip: '下一页',
-            onPressed: safePage < totalPages - 1
-                ? () => _setPage(safePage + 1)
-                : null,
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _toggleSort(TableSortColumn column) {
-    setState(() {
-      if (_sortColumn == column) {
-        _sortAscending = !_sortAscending;
-      } else {
-        _sortColumn = column;
-        _sortAscending = true;
-      }
-      _currentPage = 0;
-      _recomputeFiltered();
-    });
-    _scrollTableToTop();
   }
 }

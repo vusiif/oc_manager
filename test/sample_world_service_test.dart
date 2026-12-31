@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/services/sample_world_service.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/world/world_list_page.dart';
-import 'package:oc_manager/providers/world_provider.dart';
+import 'package:oc_manager/features/shell/workspace_hub_view.dart';
+import 'package:oc_manager/providers/database_provider.dart';
 
 void main() {
   group('SampleWorldService Tests (UX-004)', () {
@@ -45,20 +45,36 @@ void main() {
       },
     );
 
-    testWidgets(
-      'WorldListPage shows optional sample world button on empty state',
-      (tester) async {
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [worldsProvider.overrideWith((ref) => Stream.value([]))],
-            child: const MaterialApp(home: WorldListPage()),
+    testWidgets('home offers the sample world while it is empty', (
+      tester,
+    ) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      int? opened;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: WorkspaceHubView(
+                onSelectWorld: (id) => opened = id,
+                onOpenRecentItem: (_) {},
+              ),
+            ),
           ),
-        );
-        await tester.pumpAndSettle();
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        expect(find.text('创建世界观'), findsOneWidget);
-        expect(find.text('导入示例世界观'), findsOneWidget);
-      },
-    );
+      expect(find.text('新建世界观'), findsOneWidget);
+      await tester.tap(find.text('先看看示例'));
+      await tester.pumpAndSettle();
+      final worlds = await db.worldDao.getAllWorlds();
+      expect(worlds.single.name, '星海边境（示例）');
+      expect(opened, worlds.single.id);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+      await db.close();
+    });
   });
 }

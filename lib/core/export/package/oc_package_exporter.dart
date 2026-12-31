@@ -39,6 +39,8 @@ class OcPackageExporter {
   Future<void> exportWorldPackage({
     required int worldId,
     required String outputPath,
+    String? descriptionOverride,
+    bool includeMedia = true,
   }) async {
     final world = await (db.select(
       db.worlds,
@@ -54,11 +56,12 @@ class OcPackageExporter {
       outputPath: outputPath,
       packageType: 'world',
       title: world.name,
-      description: world.description,
+      description: descriptionOverride ?? world.description,
       world: world,
       characters: characters,
       characterIds: characterIds,
       worldId: worldId,
+      includeMedia: includeMedia,
     );
   }
 
@@ -100,6 +103,7 @@ class OcPackageExporter {
     required List<Character> characters,
     required Set<int> characterIds,
     required int? worldId,
+    bool includeMedia = true,
   }) async {
     final imageService = ImageStorageService.instance;
     final outFile = File(outputPath);
@@ -238,62 +242,66 @@ class OcPackageExporter {
 
       final avatarMediaMap =
           <int, String>{}; // charId -> 'media/avatar_xxx.png'
-      for (final c in characters) {
-        if (c.avatarPath != null) {
-          final file = await imageService.resolveImageFile(c.avatarPath);
+      final galleryMediaMap =
+          <int, String>{}; // galleryId -> 'media/gallery_xxx.png'
+      final loreCoverMediaMap = <int, String>{};
+      final storyCoverMediaMap = <int, String>{};
+
+      if (includeMedia) {
+        for (final c in characters) {
+          if (c.avatarPath != null) {
+            final file = await imageService.resolveImageFile(c.avatarPath);
+            if (file != null && await file.exists()) {
+              final ext = p.extension(file.path);
+              final zipName = 'media/avatar_${c.id}$ext';
+              await encoder.addFile(file, zipName);
+              avatarMediaMap[c.id] = zipName;
+              mediaFilesCount++;
+            }
+          }
+        }
+
+        for (final g in galleries) {
+          final file = await imageService.resolveImageFile(g.imagePath);
           if (file != null && await file.exists()) {
             final ext = p.extension(file.path);
-            final zipName = 'media/avatar_${c.id}$ext';
+            final zipName = 'media/gallery_${g.id}$ext';
             await encoder.addFile(file, zipName);
-            avatarMediaMap[c.id] = zipName;
+            galleryMediaMap[g.id] = zipName;
             mediaFilesCount++;
+          }
+        }
+
+        for (final l in loreEntities) {
+          if (l.coverImagePath != null) {
+            final file = await imageService.resolveImageFile(l.coverImagePath);
+            if (file != null && await file.exists()) {
+              final ext = p.extension(file.path);
+              final zipName = 'media/lore_${l.id}$ext';
+              await encoder.addFile(file, zipName);
+              loreCoverMediaMap[l.id] = zipName;
+              mediaFilesCount++;
+            }
+          }
+        }
+
+        for (final w in storyWorks) {
+          if (w.coverImagePath != null) {
+            final file = await imageService.resolveImageFile(w.coverImagePath);
+            if (file != null && await file.exists()) {
+              final ext = p.extension(file.path);
+              final zipName = 'media/story_${w.id}$ext';
+              await encoder.addFile(file, zipName);
+              storyCoverMediaMap[w.id] = zipName;
+              mediaFilesCount++;
+            }
           }
         }
       }
 
-      final galleryMediaMap =
-          <int, String>{}; // galleryId -> 'media/gallery_xxx.png'
-      for (final g in galleries) {
-        final file = await imageService.resolveImageFile(g.imagePath);
-        if (file != null && await file.exists()) {
-          final ext = p.extension(file.path);
-          final zipName = 'media/gallery_${g.id}$ext';
-          await encoder.addFile(file, zipName);
-          galleryMediaMap[g.id] = zipName;
-          mediaFilesCount++;
-        }
-      }
       final exportedGalleries = galleries
           .where((g) => galleryMediaMap.containsKey(g.id))
           .toList();
-
-      final loreCoverMediaMap = <int, String>{};
-      for (final l in loreEntities) {
-        if (l.coverImagePath != null) {
-          final file = await imageService.resolveImageFile(l.coverImagePath);
-          if (file != null && await file.exists()) {
-            final ext = p.extension(file.path);
-            final zipName = 'media/lore_${l.id}$ext';
-            await encoder.addFile(file, zipName);
-            loreCoverMediaMap[l.id] = zipName;
-            mediaFilesCount++;
-          }
-        }
-      }
-
-      final storyCoverMediaMap = <int, String>{};
-      for (final w in storyWorks) {
-        if (w.coverImagePath != null) {
-          final file = await imageService.resolveImageFile(w.coverImagePath);
-          if (file != null && await file.exists()) {
-            final ext = p.extension(file.path);
-            final zipName = 'media/story_${w.id}$ext';
-            await encoder.addFile(file, zipName);
-            storyCoverMediaMap[w.id] = zipName;
-            mediaFilesCount++;
-          }
-        }
-      }
 
       // 3. Build Manifest
       final manifest = PackageManifest(

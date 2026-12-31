@@ -1,141 +1,102 @@
 import 'package:material_ui/material_ui.dart';
-import '../../core/design/design_tokens.dart';
 
-/// Displays a categorized modal reference of all application keyboard shortcuts.
+import '../../core/design/ui/ui.dart';
+
+/// Displays the 3.0 categorized keyboard shortcuts modal (`e4-11`: 快捷键).
 Future<void> showShortcutsHelpDialog(BuildContext context) {
-  return showDialog(
+  return showUiDialog<void>(
     context: context,
-    builder: (context) => const ShortcutsHelpDialog(),
+    builder: (_) => const ShortcutsHelpDialog(),
   );
 }
 
 class _ShortcutEntry {
-  final String keys;
   final String description;
-  const _ShortcutEntry(this.keys, this.description);
+  final String keys;
+  const _ShortcutEntry(this.description, this.keys);
 }
 
 class ShortcutsHelpDialog extends StatelessWidget {
   const ShortcutsHelpDialog({super.key});
 
   static const _globalShortcuts = [
-    _ShortcutEntry('Ctrl + K', '打开全局命令面板'),
-    _ShortcutEntry('Ctrl + F', '跳转到全局搜索'),
-    _ShortcutEntry('Ctrl + N', '新建人物 / 新建世界观'),
-    _ShortcutEntry('Ctrl + G', '打开当前世界观关系图谱'),
-    _ShortcutEntry('F1 / Ctrl + /', '打开快捷键帮助面板'),
+    _ShortcutEntry('搜索，或者直接输入要做的事', 'Ctrl K'),
+    _ShortcutEntry('搜索', 'Ctrl F'),
+    _ShortcutEntry('新建人物或世界观', 'Ctrl N'),
+    _ShortcutEntry('打开关系图', 'Ctrl G'),
+    _ShortcutEntry('打开这个窗口', 'F1'),
   ];
 
   static const _graphShortcuts = [
-    _ShortcutEntry('Ctrl + Z', '撤销上一步画布操作'),
-    _ShortcutEntry('Ctrl + Y / Ctrl + Shift + Z', '重做已撤销操作'),
-    _ShortcutEntry('Ctrl + A', '全选当前画布角色节点'),
-    _ShortcutEntry('Shift + 拖拽空白处', '临时拉框批量选中节点'),
-    _ShortcutEntry('Delete / Backspace', '删除当前选中的关系线'),
-    _ShortcutEntry('Escape', '取消当前节点或关系选中'),
+    _ShortcutEntry('撤销', 'Ctrl Z'),
+    _ShortcutEntry('重做', 'Ctrl Y'),
+    _ShortcutEntry('全选人物', 'Ctrl A'),
+    _ShortcutEntry('框选', 'Shift 拖动'),
+    _ShortcutEntry('删除选中的关系', 'Delete'),
+    _ShortcutEntry('取消选择', 'Esc'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: AppRadius.radiusLg),
-      title: Row(
+    return UiDialog(
+      title: '快捷键',
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.keyboard_rounded, color: AppColors.brand),
-          const SizedBox(width: AppSpacing.sm),
-          const Expanded(
-            child: Text(
-              '键盘快捷键指南',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-            ),
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 18),
-            onPressed: () => Navigator.pop(context),
-          ),
+          _ShortcutGroup(title: '随时可用', entries: _globalShortcuts),
+          const SizedBox(height: AppUiSpace.s22),
+          _ShortcutGroup(title: '编辑关系图时', entries: _graphShortcuts),
         ],
       ),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildGroup(context, '全局导航与创作', _globalShortcuts, isDark),
-              const SizedBox(height: AppSpacing.md),
-              _buildGroup(context, '关系图谱画布', _graphShortcuts, isDark),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('知道了'),
-        ),
-      ],
     );
   }
+}
 
-  Widget _buildGroup(
-    BuildContext context,
-    String title,
-    List<_ShortcutEntry> entries,
-    bool isDark,
-  ) {
+class _ShortcutGroup extends StatelessWidget {
+  final String title;
+  final List<_ShortcutEntry> entries;
+
+  const _ShortcutGroup({required this.title, required this.entries});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: AppColors.brand,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
+        Text(title, style: AppUiType.sectionTitle(c)),
+        const SizedBox(height: AppUiSpace.s8),
         for (final entry in entries)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    entry.description,
-                    style: const TextStyle(fontSize: 13),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: c.line)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(entry.description, style: AppUiType.body(c)),
                   ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.darkBg : AppColors.lightSidebar,
-                    borderRadius: AppRadius.radiusSm,
-                    border: Border.all(
-                      color: isDark
-                          ? AppColors.darkBorder
-                          : AppColors.lightBorder,
+                  const SizedBox(width: AppUiSpace.s14),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: c.fill,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        entry.keys,
+                        style: AppUiType.caption(c, color: c.ink),
+                      ),
                     ),
                   ),
-                  child: Text(
-                    entry.keys,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
       ],

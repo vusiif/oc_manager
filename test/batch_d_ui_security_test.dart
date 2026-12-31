@@ -112,13 +112,7 @@ void main() {
         expect(find.text('未知'), findsOneWidget);
 
         // 1. Restore the nested world item
-        final worldCard = find.ancestor(
-          of: find.text('星穹嵌套世界'),
-          matching: find.byType(Card),
-        );
-        await tester.tap(
-          find.descendant(of: worldCard, matching: find.byIcon(Icons.restore)),
-        );
+        await tester.tap(find.text('恢复').first);
         await tester.pumpAndSettle();
         expect(find.text('星穹嵌套世界'), findsNothing);
 
@@ -126,22 +120,20 @@ void main() {
         expect(worldsAfterRestore.any((w) => w.name == '星穹嵌套世界'), isTrue);
 
         // 2. Permanent delete confirmation dialog on remaining item
-        await tester.tap(find.byIcon(Icons.delete_forever).first);
+        await tester.tap(find.text('删除').first);
         await tester.pumpAndSettle();
-        expect(find.text('永久删除'), findsWidgets);
-        await tester.tap(find.widgetWithText(TextButton, '永久删除'));
+        expect(find.text('永久删除'), findsOneWidget);
+        await tester.tap(find.text('永久删除'));
         await tester.pumpAndSettle();
 
         final trashAfterOneDelete = await db.trashDao.getAllTrash();
         expect(trashAfterOneDelete.length, 1);
 
         // 3. Empty trash confirmation dialog
-        await tester.tap(find.byWidgetPredicate((w) => w is PopupMenuButton));
+        await tester.tap(find.text('清空'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('清空回收站'));
-        await tester.pumpAndSettle();
-        expect(find.text('确定要永久删除所有回收站中的内容吗？此操作不可撤销。'), findsOneWidget);
-        await tester.tap(find.widgetWithText(TextButton, '清空'));
+        expect(find.text('清空回收站？'), findsOneWidget);
+        await tester.tap(find.text('永久删除'));
         await tester.pumpAndSettle();
 
         expect(find.text('回收站是空的'), findsOneWidget);
@@ -191,21 +183,21 @@ void main() {
         expect(find.text('正常标签C'), findsOneWidget);
 
         // Create a new tag
-        await tester.tap(find.byType(FloatingActionButton));
+        await tester.tap(find.text('新建标签'));
         await tester.pumpAndSettle();
-        expect(find.text('创建标签'), findsOneWidget);
+        expect(find.text('新建标签'), findsWidgets);
         await tester.enterText(find.byType(TextField), '主角团');
-        await tester.tap(find.widgetWithText(ElevatedButton, '创建'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
 
         expect(find.text('主角团'), findsOneWidget);
 
         // Edit the first tag
-        await tester.tap(find.byIcon(Icons.edit).first);
+        await tester.tap(find.text('编辑').first);
         await tester.pumpAndSettle();
         expect(find.text('编辑标签'), findsOneWidget);
         await tester.enterText(find.byType(TextField), '修复后标签');
-        await tester.tap(find.widgetWithText(ElevatedButton, '保存'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
 
         expect(find.text('修复后标签'), findsOneWidget);
@@ -259,17 +251,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        // Toggle format to Markdown ZIP
-        await tester.tap(find.byIcon(Icons.folder_zip));
+        // Toggle format to Markdown
+        await tester.tap(find.text('Markdown'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
         // Toggle section checkboxes
-        await tester.ensureVisible(find.text('世界序章与核心背景概况'));
-        await tester.tap(find.text('世界序章与核心背景概况'));
+        await tester.ensureVisible(find.text('世界观介绍'));
+        await tester.tap(find.text('世界观介绍'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('角色档案全录与背景小传'));
-        await tester.tap(find.text('角色档案全录与背景小传'));
+        await tester.ensureVisible(find.text('人物资料和小传'));
+        await tester.tap(find.text('人物资料和小传'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 

@@ -6,50 +6,56 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/constants/app_version.dart';
-import 'package:oc_manager/core/analytics/world_analytics_engine.dart';
 import 'package:oc_manager/core/consistency/consistency_checker_engine.dart';
 import 'package:oc_manager/core/theme/app_theme.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/character/widgets/character_field_rows.dart';
 import 'package:oc_manager/features/main_shell.dart';
 import 'package:oc_manager/features/settings/settings_page.dart';
-import 'package:oc_manager/features/shell/workspace_hub_view.dart';
+import 'package:oc_manager/features/shell/app_shell_chrome.dart';
 import 'package:oc_manager/features/story/story_workbench_page.dart';
 import 'package:oc_manager/features/world/chronicle_page.dart';
 import 'package:oc_manager/features/world/consistency_checker_dialog.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_layout_engine.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_models.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_toolbar.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_node_inspector.dart';
 import 'package:oc_manager/features/world/lore_encyclopedia_page.dart';
-import 'package:oc_manager/features/world/lore_entity_detail_dialog.dart';
 import 'package:oc_manager/features/world/revision_history_dialog.dart';
 import 'package:oc_manager/features/world/views/world_table_view.dart';
-import 'package:oc_manager/features/world/widgets/analytics_metrics_row.dart';
 import 'package:oc_manager/features/world/world_analytics_dialog.dart';
 import 'package:oc_manager/features/world/world_detail_page.dart';
+import 'package:oc_manager/features/world/world_people_state.dart';
 import 'package:oc_manager/providers/character_provider.dart';
 import 'package:oc_manager/providers/consistency_provider.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/providers/group_provider.dart';
 import 'package:oc_manager/providers/lore_provider.dart';
+import 'package:oc_manager/providers/tag_provider.dart';
 import 'package:oc_manager/providers/relation_provider.dart';
 import 'package:oc_manager/providers/revision_provider.dart';
 import 'package:oc_manager/providers/settings_provider.dart';
 import 'package:oc_manager/providers/story_provider.dart';
 import 'package:oc_manager/providers/timeline_provider.dart';
 import 'package:oc_manager/providers/world_provider.dart';
+import 'package:oc_manager/features/character/character_detail_page.dart';
+import 'package:oc_manager/features/world/lore_entry_page.dart';
+import 'package:oc_manager/core/design/ui/ui.dart';
+import 'package:oc_manager/features/world/widgets/graph_viewport.dart';
 
 class _FailingCharacterActions extends CharacterActions {
   _FailingCharacterActions(super.ref);
 
   @override
-  Future<void> updateField(
-    int characterId,
-    String fieldName,
-    String fieldType,
-    String? value,
-  ) async {
+  Future<int> saveCharacterProfile({
+    required int worldId,
+    Character? existing,
+    required String name,
+    required String role,
+    required String gender,
+    required int status,
+    String? avatarPath,
+    required String description,
+    required List<int> groupIds,
+    required List<int> tagIds,
+    required List<({String fieldName, String fieldType, String value})> fields,
+    required List<({String label, double value, double maxValue})> stats,
+  }) async {
     throw Exception('simulated async db failure');
   }
 }
@@ -85,7 +91,7 @@ void main() {
 
   group('C5 Interactive UI Bug Fixes', () {
     testWidgets(
-      'Mobile Drawer selecting a character closes drawer cleanly without popping route',
+      'Narrow MainShell navigating into world & character hides bottom nav without popping parent route',
       (tester) async {
         tester.view.physicalSize = const Size(640, 844);
         tester.view.devicePixelRatio = 1.0;
@@ -138,36 +144,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(MainShell), findsOneWidget);
 
-        // Open mobile drawer
-        await tester.tap(find.byTooltip('打开导航侧栏'));
+        // Tap world card to enter the world; bottom nav appears on narrow screen
+        await tester.tap(find.text('移动测试世界'));
         await tester.pumpAndSettle();
-        expect(find.byType(Drawer), findsOneWidget);
+        expect(find.text('人物'), findsOneWidget);
+        expect(find.text('关系'), findsOneWidget);
 
-        // Expand the world node inside Drawer to reveal its character
-        final expandIcon = find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byIcon(Icons.keyboard_arrow_right_rounded),
-        );
-        expect(expandIcon, findsOneWidget);
-        await tester.tap(expandIcon);
+        // Tap the character card to open character detail; bottom nav hides
+        await tester.tap(find.text('艾琳'));
         await tester.pumpAndSettle();
 
-        // Tap the character inside Drawer
-        final drawerChar = find.descendant(
-          of: find.byType(Drawer),
-          matching: find.text('艾琳'),
-        );
-        expect(drawerChar, findsOneWidget);
-        await tester.tap(drawerChar);
-        await tester.pumpAndSettle();
-
-        // Drawer must be closed, MainShell must STILL be mounted (not popped!),
-        // and the selected character detail page must be displayed.
         expect(parentRoutePopped, isFalse);
         expect(find.byType(MainShell), findsOneWidget);
-        expect(find.byType(Drawer), findsNothing);
         expect(find.text('艾琳'), findsWidgets);
+        expect(find.byType(AppShellBottomNav), findsNothing);
         expect(charId, greaterThan(0));
+
+        // Header back returns to world without popping parent route
+        await tester.tap(find.byTooltip('返回'));
+        await tester.pumpAndSettle();
+        expect(parentRoutePopped, isFalse);
+        expect(find.byType(AppShellBottomNav), findsOneWidget);
 
         // Unmount widget tree and flush Drift's zero-duration StreamQueryStore cleanup timer
         await tester.pumpWidget(const SizedBox.shrink());
@@ -225,6 +222,10 @@ void main() {
                 1,
               ).overrideWith((ref) => Stream.value([pinnedDraft, normalDraft])),
               groupsByWorldProvider(1).overrideWith((ref) => Stream.value([])),
+              tagsProvider.overrideWith((ref) => Stream.value([])),
+              worldPeopleMetadataProvider(
+                1,
+              ).overrideWith((ref) async => WorldPeopleMetadata.empty),
             ],
             child: MaterialApp(
               home: WorldDetailPage(
@@ -237,50 +238,62 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Pinned draft should appear only once (in Pinned section, not duplicated in Drafts)
+        // Pinned draft should appear only once and sort before unpinned draft
         expect(find.text('置顶草稿角色'), findsOneWidget);
-        expect(find.text('置顶 (1)'), findsOneWidget);
-        expect(find.text('构思草稿 (1)'), findsOneWidget);
         expect(find.text('普通草稿角色'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('置顶草稿角色')).dx,
+          lessThan(tester.getTopLeft(find.text('普通草稿角色')).dx),
+        );
       },
     );
 
     testWidgets(
-      'CharacterFieldRow awaits async updateField failure and shows error SnackBar, and syncs on didUpdateWidget',
+      'Character edit page keeps the text when saving fails, and shows the right values after switching character',
       (tester) async {
-        const fieldA = CharacterField(
-          id: 1,
-          characterId: 10,
-          fieldName: '种族',
-          fieldType: 'text',
-          value: '精灵',
-        );
-        const fieldB = CharacterField(
-          id: 2,
-          characterId: 11,
-          fieldName: '种族',
-          fieldType: 'text',
-          value: '龙族',
-        );
+        tester.view.physicalSize = const Size(1200, 2600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-        final currentField = ValueNotifier<CharacterField>(fieldA);
-        addTearDown(currentField.dispose);
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final worldId = await db.worldDao.createWorld(
+          const WorldsCompanion(name: Value('种族测试')),
+        );
+        final ids = <int>[];
+        for (final (name, race) in [('艾琳', '精灵'), ('巴尔', '龙族')]) {
+          final id = await db.characterDao.createCharacter(
+            CharactersCompanion.insert(worldId: worldId, name: name),
+          );
+          await db
+              .into(db.characterFields)
+              .insert(
+                CharacterFieldsCompanion.insert(
+                  characterId: id,
+                  fieldName: '种族',
+                  fieldType: 'text',
+                  value: Value(race),
+                ),
+              );
+          ids.add(id);
+        }
+        final current = ValueNotifier<int>(ids.first);
+        addTearDown(current.dispose);
 
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              databaseProvider.overrideWithValue(db),
               characterActionsProvider.overrideWith(
                 (ref) => _FailingCharacterActions(ref),
               ),
             ],
             child: MaterialApp(
-              home: Scaffold(
-                body: ValueListenableBuilder<CharacterField>(
-                  valueListenable: currentField,
-                  builder: (context, field, _) => CharacterFieldRow(
-                    field: field,
-                    characterId: field.characterId,
-                  ),
+              home: ValueListenableBuilder<int>(
+                valueListenable: current,
+                builder: (context, id, _) => CharacterDetailPage(
+                  worldId: worldId,
+                  characterId: id,
+                  initialEditing: true,
                 ),
               ),
             ),
@@ -288,26 +301,33 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('精灵'), findsOneWidget);
-
-        // Tap check button to trigger async failure -> SnackBar must appear
-        await tester.tap(find.byIcon(Icons.check));
+        await tester.enterText(find.text('精灵'), '半精灵');
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('保存字段失败'), findsOneWidget);
+        expect(find.textContaining('保存失败，已写的内容还在'), findsOneWidget);
+        expect(find.text('半精灵'), findsOneWidget);
+        expect(find.text('保存'), findsOneWidget);
 
-        // Switch character / field externally -> controller must sync to new value
-        currentField.value = fieldB;
+        current.value = ids.last;
         await tester.pumpAndSettle();
         expect(find.text('龙族'), findsOneWidget);
+        expect(find.text('半精灵'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 6));
+        await db.close();
       },
     );
 
     testWidgets(
-      'WorkspaceHubView WorldCard delete opens confirmation dialog and calls worldActionsProvider.delete',
+      'World More menu delete opens confirmation dialog and calls worldActionsProvider.delete',
       (tester) async {
         tester.view.physicalSize = const Size(1024, 800);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db.close);
 
         final world = World(
           id: 42,
@@ -323,37 +343,37 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              databaseProvider.overrideWithValue(db),
               worldsProvider.overrideWith((ref) => Stream.value([world])),
+              worldByIdProvider(42).overrideWith((ref) async => world),
               worldActionsProvider.overrideWith((ref) {
                 trackingActions = _TrackingWorldActions(ref);
                 return trackingActions;
               }),
             ],
-            child: MaterialApp(
-              home: Scaffold(
-                body: WorkspaceHubView(
-                  onSelectWorld: (_) {},
-                  onOpenRecentItem: (_) {},
-                ),
-              ),
-            ),
+            child: const MaterialApp(home: MainShell(initialWorldId: 42)),
           ),
         );
         await tester.pumpAndSettle();
 
-        // Tap WorldCard delete icon button
-        await tester.tap(find.byTooltip('删除世界观'));
+        // Open World More menu and tap 删除世界观
+        await tester.tap(find.byTooltip('更多'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('删除世界观'));
         await tester.pumpAndSettle();
 
-        // Must show confirmation dialog, NOT WorldDialog ('编辑世界观')
-        expect(find.text('删除世界观'), findsOneWidget);
-        expect(find.text('编辑世界观'), findsNothing);
+        // Must show confirmation dialog, NOT WorldDialog ('世界观资料')
+        expect(find.text('删除“待删除世界观”？'), findsOneWidget);
+        expect(find.text('世界观资料'), findsNothing);
 
         // Confirm delete
-        await tester.tap(find.widgetWithText(FilledButton, '删除'));
+        await tester.tap(find.text('移到回收站'));
         await tester.pumpAndSettle();
 
         expect(trackingActions.deletedIds, equals([42]));
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(Duration.zero);
       },
     );
   });
@@ -397,6 +417,22 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
+            overrides: [
+              worldByIdProvider(1).overrideWith(
+                (ref) async => World(
+                  id: 1,
+                  name: '表格测试世界',
+                  description: '',
+                  isLocked: false,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              ),
+              groupsByWorldProvider(1).overrideWith((ref) => Stream.value([])),
+              worldPeopleMetadataProvider(
+                1,
+              ).overrideWith((ref) async => WorldPeopleMetadata.empty),
+            ],
             child: MaterialApp(
               home: Scaffold(
                 body: WorldTableView(worldId: 1, characters: chars),
@@ -412,7 +448,7 @@ void main() {
         expect(find.text('莫甘娜'), findsNothing);
 
         // Tap clear button
-        await tester.tap(find.byIcon(Icons.clear));
+        await tester.tap(find.byTooltip('清除搜索'));
         await tester.pumpAndSettle();
 
         // Visible text in TextField must be empty and both characters restored
@@ -422,109 +458,87 @@ void main() {
       },
     );
 
-    testWidgets(
-      'AnalyticsMetricsRow and WorldAnalyticsDialog render at 360px with zero overflow',
-      (tester) async {
-        tester.view.physicalSize = const Size(360, 800);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
+    testWidgets('WorldAnalyticsDialog renders at 360px with zero overflow', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
-        addTearDown(() async => db.close());
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(() async => db.close());
 
-        final chars = [
-          Character(
-            id: 1,
-            worldId: 1,
-            name: '角色甲',
-            avatarPath: null,
-            gender: '男',
-            description: '描述',
-            status: 2,
-            isFavorite: true,
-            isPinned: true,
-            createdAt: now,
-            updatedAt: now,
-          ),
-          Character(
-            id: 2,
-            worldId: 1,
-            name: '角色乙',
-            avatarPath: null,
-            gender: '女',
-            description: '描述',
-            status: 0,
-            isFavorite: false,
-            isPinned: false,
-            createdAt: now,
-            updatedAt: now,
-          ),
-        ];
-        final relations = [
-          const Relation(
-            id: 1,
-            fromCharacterId: 1,
-            toCharacterId: 2,
-            relationType: '挚友',
-            isBidirectional: true,
-          ),
-        ];
-        final groups = [
-          Group(id: 1, worldId: 1, name: '第一小队', sortOrder: 0, createdAt: now),
-        ];
+      final chars = [
+        Character(
+          id: 1,
+          worldId: 1,
+          name: '角色甲',
+          avatarPath: null,
+          gender: '男',
+          description: '描述',
+          status: 2,
+          isFavorite: true,
+          isPinned: true,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        Character(
+          id: 2,
+          worldId: 1,
+          name: '角色乙',
+          avatarPath: null,
+          gender: '女',
+          description: '描述',
+          status: 0,
+          isFavorite: false,
+          isPinned: false,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ];
+      final relations = [
+        const Relation(
+          id: 1,
+          fromCharacterId: 1,
+          toCharacterId: 2,
+          relationType: '挚友',
+          isBidirectional: true,
+        ),
+      ];
+      final groups = [
+        Group(id: 1, worldId: 1, name: '第一小队', sortOrder: 0, createdAt: now),
+      ];
 
-        final analyticsData = WorldAnalyticsEngine.analyze(
-          characters: chars,
-          relations: relations,
-          groups: groups,
-          characterGroupMap: const {
-            1: [1],
-          },
-        );
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              databaseProvider.overrideWithValue(db),
-              charactersByWorldProvider(
-                1,
-              ).overrideWith((ref) => Stream.value(chars)),
-              relationsByWorldProvider(
-                1,
-              ).overrideWith((ref) async => relations),
-              groupsByWorldProvider(
-                1,
-              ).overrideWith((ref) => Stream.value(groups)),
-            ],
-            child: MaterialApp(
-              home: Scaffold(
-                body: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      AnalyticsMetricsRow(data: analyticsData),
-                      const SizedBox(
-                        height: 620,
-                        child: WorldAnalyticsDialog(
-                          worldId: 1,
-                          worldName: '窄屏分析世界',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            charactersByWorldProvider(
+              1,
+            ).overrideWith((ref) => Stream.value(chars)),
+            relationsByWorldProvider(1).overrideWith((ref) async => relations),
+            groupsByWorldProvider(
+              1,
+            ).overrideWith((ref) => Stream.value(groups)),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: WorldAnalyticsDialog(worldId: 1, worldName: '窄屏分析世界'),
             ),
           ),
-        );
-        await tester.pumpAndSettle();
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        expect(find.text('人物总数'), findsWidgets);
-        expect(find.text('创作阶段分布'), findsOneWidget);
+      expect(find.text('个人物'), findsOneWidget);
+      expect(find.text('件大事'), findsOneWidget);
+      expect(find.text('关系最多的人'), findsOneWidget);
+      expect(find.text('统计'), findsOneWidget);
+      expect(find.text('写到哪一步了'), findsOneWidget);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(Duration.zero);
-      },
-    );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    });
 
     testWidgets(
       'RevisionHistoryDialog renders at 360px with zero overflow and switches between list and workspace',
@@ -532,6 +546,9 @@ void main() {
         tester.view.physicalSize = const Size(360, 800);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(() async => db.close());
 
         final character = Character(
           id: 1,
@@ -562,11 +579,22 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              databaseProvider.overrideWithValue(db),
               revisionsProvider((
                 entityType: 'character',
                 entityId: 1,
               )).overrideWith((ref) async => revisions),
               characterByIdProvider(1).overrideWith((ref) async => character),
+              worldByIdProvider(1).overrideWith(
+                (ref) async => World(
+                  id: 1,
+                  name: '历史测试世界',
+                  description: '',
+                  isLocked: false,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              ),
             ],
             child: MaterialApp(
               home: Scaffold(
@@ -584,86 +612,91 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Snapshot list view renders cleanly
+        // Snapshot list view & diff workspace render cleanly at 360px
         expect(find.text('初版快照'), findsOneWidget);
 
-        // Tapping snapshot switches cleanly to diff workspace view
         await tester.tap(find.text('初版快照'));
         await tester.pumpAndSettle();
-        expect(find.text('差异与恢复'), findsOneWidget);
+        expect(find.text('和现在相比'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));
       },
     );
 
-    testWidgets(
-      'KnowledgeNetworkToolbar and KnowledgeNodeInspectorCard render at 360px and 320px with zero overflow',
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 760);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
-
-        final controller = TextEditingController();
-        addTearDown(controller.dispose);
-
-        final node = NetworkNode(
-          id: 'char_1',
-          rawId: 1,
-          label: '超长实体名称测试节点',
-          subtitle: '一段较长的实体副标题说明',
-          type: NetworkNodeType.character,
-          degree: 3,
-        );
-        final graphData = KnowledgeNetworkGraphData(
-          nodes: {'char_1': node},
-          edges: const [],
-        );
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Column(
-                children: [
-                  KnowledgeNetworkToolbar(
-                    isDark: false,
-                    worldName: '长名称测试世界观',
-                    currentScale: 1.0,
-                    currentLayout: NetworkLayoutMode.force,
-                    filterState: const KnowledgeNetworkFilterState(),
-                    searchController: controller,
-                    onSearchChanged: (_) {},
-                    onLayoutChanged: (_) {},
-                    onResetViewport: () {},
-                    onOpenFilter: () {},
-                    onClearFilter: () {},
-                  ),
-                  Flexible(
-                    child: KnowledgeNodeInspectorCard(
-                      node: node,
-                      graphData: graphData,
-                      isDark: false,
-                      isFocused: false,
-                      onToggleFocus: () {},
-                      onClose: () {},
-                      onOpenDetail: () {},
-                      onSelectTargetNode: (_) {},
-                    ),
-                  ),
-                ],
+    for (final width in [320.0, 360.0]) {
+      testWidgets(
+        'Network graph, its bar and node details fit at ${width.toInt()}px',
+        (tester) async {
+          tester.view.physicalSize = Size(width, 760);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
+          final db = AppDatabase.forTesting(NativeDatabase.memory());
+          await db
+              .into(db.worlds)
+              .insert(WorldsCompanion.insert(name: '长名称测试世界观长名称测试世界观'));
+          for (final name in ['超长实体名称测试节点超长实体名称测试节点', '乙']) {
+            await db
+                .into(db.characters)
+                .insert(CharactersCompanion.insert(worldId: 1, name: name));
+          }
+          await db
+              .into(db.relations)
+              .insert(
+                RelationsCompanion.insert(
+                  fromCharacterId: 1,
+                  toCharacterId: 2,
+                  relationType: '一段较长的关系名称说明文字',
+                ),
+              );
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [databaseProvider.overrideWithValue(db)],
+              child: const MaterialApp(
+                home: LoreEncyclopediaPage(
+                  worldId: 1,
+                  initialNetworkView: true,
+                ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          for (final label in ['找一个', '显示哪些', '自动散开']) {
+            expect(
+              tester.getRect(find.text(label)).right,
+              lessThanOrEqualTo(width),
+            );
+          }
 
-        expect(find.text('知识网络 · 全景图谱'), findsOneWidget);
-        expect(find.text('超长实体名称测试节点'), findsOneWidget);
-      },
-    );
+          await tester.tap(
+            find.descendant(
+              of: find.byType(GraphViewport),
+              matching: find.text('乙'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: find.byType(UiDialog),
+              matching: find.text('超长实体名称测试节点超长实体名称测试节点'),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('只看它周围'));
+          await tester.pumpAndSettle();
+          expect(find.text('只看“乙”周围'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 6));
+          await db.close();
+        },
+      );
+    }
 
     testWidgets(
-      'StoryWorkbenchPage, LoreEncyclopediaPage, ChroniclePage, ConsistencyCheckerDialog, and LoreEntityDetailDialog render at 360px with zero overflow',
+      'StoryWorkbenchPage, LoreEncyclopediaPage, ChroniclePage, ConsistencyCheckerDialog, and LoreEntryPage render at 360px with zero overflow',
       (tester) async {
         tester.view.physicalSize = const Size(360, 800);
         tester.view.devicePixelRatio = 1.0;
@@ -706,7 +739,11 @@ void main() {
           issues: const [],
         );
 
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(() async => db.close());
+
         final overrides = [
+          databaseProvider.overrideWithValue(db),
           worldByIdProvider(1).overrideWith((ref) async => world),
           worksByWorldProvider(1).overrideWith((ref) => Stream.value([work])),
           chaptersByWorkProvider(1).overrideWith((ref) => Stream.value([])),
@@ -736,7 +773,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('第一卷：破晓之诗'), findsOneWidget);
+        expect(find.text('《第一卷：破晓之诗》'), findsOneWidget);
 
         // 2. LoreEncyclopediaPage
         await tester.pumpWidget(
@@ -756,7 +793,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.textContaining('编年史'), findsWidgets);
+        expect(find.textContaining('时间线'), findsWidgets);
 
         // 4. ConsistencyCheckerDialog
         await tester.pumpWidget(
@@ -770,19 +807,20 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('世界设定一致性检查器'), findsOneWidget);
+        expect(find.text('检查设定矛盾'), findsOneWidget);
 
-        // 5. LoreEntityDetailDialog
+        // 5. LoreEntryPage
         await tester.pumpWidget(
           ProviderScope(
             overrides: overrides,
-            child: MaterialApp(
-              home: Scaffold(body: LoreEntityDetailDialog(entity: lore)),
+            child: const MaterialApp(
+              home: LoreEntryPage(worldId: 1, loreId: 1),
             ),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('白银圣城'), findsOneWidget);
+        expect(find.text('白银圣城'), findsWidgets);
+        expect(find.text('详细历史记录'), findsOneWidget);
       },
     );
   });
@@ -815,11 +853,12 @@ void main() {
       expect(find.text('版本 $kAppVersion'), findsOneWidget);
       expect(find.textContaining('1.5.'), findsNothing);
 
-      // Open About dialog and verify version string
-      await tester.tap(find.text('关于 OC Manager'));
+      // Open About dialog via '查看' button on About row and verify version string
+      await tester.tap(find.text('查看').last);
       await tester.pumpAndSettle();
 
-      expect(find.text('版本：$kAppVersion'), findsOneWidget);
+      expect(find.text('版本 $kAppVersion'), findsAtLeastNWidgets(1));
+      expect(find.text('OC Manager'), findsOneWidget);
       expect(find.textContaining('1.5.'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());

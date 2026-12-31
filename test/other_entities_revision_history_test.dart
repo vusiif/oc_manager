@@ -407,13 +407,12 @@ void main() {
         await tester.pumpAndSettle();
 
         // Check dialog rendered
-        expect(find.text('设定版本历史与快照恢复'), findsOneWidget);
-        expect(find.text('词条差异 (Diff)'), findsOneWidget);
-        expect(find.text('快照内容'), findsOneWidget);
-        expect(find.text('远古设定初稿'), findsNWidgets(2));
+        expect(find.text('卡多雷暗夜精灵的修改记录'), findsOneWidget);
+        expect(find.text('和现在相比'), findsOneWidget);
+        expect(find.text('远古设定初稿'), findsOneWidget);
 
         // Close dialog
-        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.tap(find.byTooltip('关闭'));
         await tester.pumpAndSettle();
 
         // Test Event UI rendering
@@ -458,9 +457,9 @@ void main() {
         await tester.tap(find.text('打开事件历史'));
         await tester.pumpAndSettle();
 
-        expect(find.text('设定版本历史与快照恢复'), findsOneWidget);
-        expect(find.text('事件差异 (Diff)'), findsOneWidget);
-        expect(find.text('创世史快照'), findsNWidgets(2));
+        expect(find.text('永恒之井诞生的修改记录'), findsOneWidget);
+        expect(find.text('和现在相比'), findsOneWidget);
+        expect(find.text('创世史快照'), findsOneWidget);
       },
     );
   });

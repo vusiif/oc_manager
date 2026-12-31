@@ -13,6 +13,21 @@ import 'package:oc_manager/data/database/app_database.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
+/// Windows may keep a folder that was just emptied for a moment ("directory
+/// not empty"), so deleting it is tried again.
+Future<void> emptyDir(Directory dir) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      dir.createSync(recursive: true);
+      return;
+    } on FileSystemException {
+      if (attempt == 20) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -702,6 +717,111 @@ void main() {
       },
     );
 
+    group('the content from before a restore', () {
+      late Directory docs;
+      late File liveDbFile;
+      final keptDir = 'oc_manager_before_restore';
+
+      setUp(() async {
+        docs = tempDir;
+        liveDbFile = File(p.join(docs.path, 'oc_manager.db'));
+        final kept = Directory(p.join(docs.path, keptDir));
+        if (kept.existsSync()) kept.deleteSync(recursive: true);
+        final baseDir = await ImageStorageService.instance.getBaseDir();
+        baseDir.deleteSync(recursive: true);
+        baseDir.createSync(recursive: true);
+      });
+
+      Future<String> makeBundle(String worldName) async {
+        final other = AppDatabase.forTesting(NativeDatabase.memory());
+        await other
+            .into(other.worlds)
+            .insert(WorldsCompanion.insert(name: worldName));
+        final path = p.join(docs.path, '$worldName.zip');
+        await ProjectBackupService(other).exportFullProjectBundle(path);
+        await other.close();
+        return path;
+      }
+
+      AppDatabase openLive() =>
+          AppDatabase.forTesting(NativeDatabase(liveDbFile));
+
+      test('stays on disk and can be restored again', () async {
+        final incoming = await makeBundle('换进来的世界');
+        final images = ImageStorageService.instance;
+        final baseDir = await images.getBaseDir();
+        final src = File(p.join(docs.path, 'old_cover.png'))
+          ..writeAsStringSync('OLD');
+        final oldImage = await images.saveAvatarImage(
+          sourcePath: src.path,
+          characterId: 101,
+        );
+
+        final result = await backupService.restoreBackup(backupPath: incoming);
+        final kept = File(result.previousContentPath!);
+        expect(kept.existsSync(), isTrue);
+        expect(File(p.join(baseDir.path, oldImage)).existsSync(), isFalse);
+
+        final live = openLive();
+        expect((await live.select(live.worlds).get()).single.name, '换进来的世界');
+        final service = ProjectBackupService(live);
+        expect((await service.preRestoreCopies()).single.path, kept.path);
+
+        await service.restoreBackup(backupPath: kept.path);
+        final back = openLive();
+        expect((await back.select(back.worlds).get()).single.name, '备份测试世界');
+        await back.close();
+        expect(File(p.join(baseDir.path, oldImage)).readAsStringSync(), 'OLD');
+      });
+
+      test('only the newest three are kept', () async {
+        final incoming = await makeBundle('反复恢复');
+        for (var i = 0; i < 5; i++) {
+          final db = AppDatabase.forTesting(NativeDatabase.memory());
+          await ProjectBackupService(db).restoreBackup(backupPath: incoming);
+        }
+        expect(Directory(p.join(docs.path, keptDir)).listSync(), hasLength(3));
+      });
+
+      test('a failed restore leaves neither changes nor a copy', () async {
+        final incoming = await makeBundle('不会成功');
+        final live = openLive();
+        await live.delete(live.worlds).go();
+        await live
+            .into(live.worlds)
+            .insert(WorldsCompanion.insert(name: '原来的世界'));
+        await expectLater(
+          ProjectBackupService(live).restoreBackup(
+            backupPath: incoming,
+            onBeforeCommit: () async => throw const FormatException('中途出错'),
+          ),
+          throwsFormatException,
+        );
+        final back = openLive();
+        expect((await back.select(back.worlds).get()).single.name, '原来的世界');
+        await back.close();
+        expect(Directory(p.join(docs.path, keptDir)).listSync(), isEmpty);
+      });
+
+      test('nothing is replaced when it cannot be saved', () async {
+        final incoming = await makeBundle('不该换进来');
+        final live = openLive();
+        await live.delete(live.worlds).go();
+        await live
+            .into(live.worlds)
+            .insert(WorldsCompanion.insert(name: '原来的世界'));
+        // A file where the folder should be.
+        final blocker = File(p.join(docs.path, keptDir))..createSync();
+        addTearDown(blocker.deleteSync);
+        await expectLater(
+          ProjectBackupService(live).restoreBackup(backupPath: incoming),
+          throwsA(isA<PreRestoreCopyException>()),
+        );
+        expect((await live.select(live.worlds).get()).single.name, '原来的世界');
+        await live.close();
+      });
+    });
+
     test(
       'DATA-01: a media file in use neither undoes a finished restore nor loses old media',
       () async {
@@ -724,15 +844,13 @@ void main() {
           }
         }
 
-        baseDir.deleteSync(recursive: true);
-        baseDir.createSync(recursive: true);
+        await emptyDir(baseDir);
         await addImages('NEW', 1);
         final newMedia = media();
         final bundle = p.join(tempDir.path, 'in_use.zip');
         await backupService.exportFullProjectBundle(bundle);
 
-        baseDir.deleteSync(recursive: true);
-        baseDir.createSync(recursive: true);
+        await emptyDir(baseDir);
         await addImages('OLD', 11);
         final oldMedia = media();
 
@@ -754,8 +872,7 @@ void main() {
         // restore is already complete and must stay so.
         final db2 = AppDatabase.forTesting(NativeDatabase.memory());
         addTearDown(db2.close);
-        baseDir.deleteSync(recursive: true);
-        baseDir.createSync(recursive: true);
+        await emptyDir(baseDir);
         await addImages('OLD', 11);
         RandomAccessFile? late;
         try {

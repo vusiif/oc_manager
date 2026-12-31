@@ -1,7 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../../core/design/design_tokens.dart';
+import '../../core/design/ui/ui.dart';
 import '../../core/export/story/story_script_export_models.dart';
 import '../../core/export/story/story_script_export_service.dart';
 import '../../core/services/export_file_saver.dart';
@@ -9,14 +9,14 @@ import '../../data/database/app_database.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/story_provider.dart';
 
-/// Dialog enabling authors to export their story scripts, scene outlines, and cast tables.
+/// 3.0 "导出作品" dialog (`e2-10`) preserving full HTML / Markdown / ZIP export.
 class StoryExportDialog extends ConsumerStatefulWidget {
   final StoryWork work;
 
   const StoryExportDialog({super.key, required this.work});
 
   static Future<void> show(BuildContext context, StoryWork work) {
-    return showDialog(
+    return showUiDialog<void>(
       context: context,
       builder: (_) => StoryExportDialog(work: work),
     );
@@ -38,267 +38,14 @@ class _StoryExportDialogState extends ConsumerState<StoryExportDialog> {
   bool _initializedChapters = false;
   bool _isExporting = false;
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final chaptersAsync = ref.watch(chaptersByWorkProvider(widget.work.id));
-
-    final chapters = chaptersAsync.value ?? [];
-    if (!_initializedChapters && chapters.isNotEmpty) {
-      _selectedChapterIds = chapters.map((c) => c.id).toSet();
-      _initializedChapters = true;
-    }
-
-    final selectedChapters = chapters
-        .where((c) => _selectedChapterIds.contains(c.id))
-        .toList();
-    final selectedWords = selectedChapters.fold<int>(
-      0,
-      (sum, c) => sum + c.wordCount,
-    );
-
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Row(
-        children: [
-          const Icon(Icons.import_contacts_rounded, color: AppColors.brand),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '导出剧本与分镜大纲 · ${widget.work.title}',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. Format Selection
-              const Text(
-                '选择导出格式',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 8),
-              RadioGroup<StoryScriptExportFormat>(
-                groupValue: _format,
-                onChanged: (val) {
-                  if (val != null) setState(() => _format = val);
-                },
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: StoryScriptExportFormat.values.map((f) {
-                    return RadioListTile<StoryScriptExportFormat>(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      value: f,
-                      title: Text(
-                        f.label,
-                        style: const TextStyle(fontSize: 14),
-                      ),
-                      subtitle: Text(
-                        _formatDescription(f),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-
-              const Divider(height: 24),
-
-              // 2. Content Modules Toggle
-              const Text(
-                '导出包含内容',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              const SizedBox(height: 6),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _includeSynopsis,
-                title: const Text(
-                  '包含故事梗概与基础属性',
-                  style: TextStyle(fontSize: 13),
-                ),
-                onChanged: (v) => setState(() => _includeSynopsis = v ?? true),
-              ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _includeCastTable,
-                title: const Text(
-                  '包含演职人员登场统计表',
-                  style: TextStyle(fontSize: 13),
-                ),
-                onChanged: (v) => setState(() => _includeCastTable = v ?? true),
-              ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _includeSceneCards,
-                title: const Text(
-                  '包含分镜规划大纲 (POV/地点/时段/基调)',
-                  style: TextStyle(fontSize: 13),
-                ),
-                onChanged: (v) =>
-                    setState(() => _includeSceneCards = v ?? true),
-              ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _includeChapterContent,
-                title: const Text(
-                  '包含场景剧情正文与台词',
-                  style: TextStyle(fontSize: 13),
-                ),
-                onChanged: (v) =>
-                    setState(() => _includeChapterContent = v ?? true),
-              ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _includeWordCountStats,
-                title: const Text(
-                  '包含章节状态与字数统计',
-                  style: TextStyle(fontSize: 13),
-                ),
-                onChanged: (v) =>
-                    setState(() => _includeWordCountStats = v ?? true),
-              ),
-
-              const Divider(height: 24),
-
-              // 3. Chapters Selection
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      '导出章节范围 (${selectedChapters.length}/${chapters.length} 章 · $selectedWords 字)',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      setState(() {
-                        if (_selectedChapterIds.length == chapters.length) {
-                          _selectedChapterIds.clear();
-                        } else {
-                          _selectedChapterIds = chapters
-                              .map((c) => c.id)
-                              .toSet();
-                        }
-                      });
-                    },
-                    child: Text(
-                      _selectedChapterIds.length == chapters.length
-                          ? '反选/清空'
-                          : '全选',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Container(
-                constraints: const BoxConstraints(maxHeight: 180),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: isDark ? Colors.white12 : Colors.black12,
-                  ),
-                ),
-                child: chapters.isEmpty
-                    ? const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text(
-                            '当前作品暂无章节',
-                            style: TextStyle(color: Colors.grey, fontSize: 13),
-                          ),
-                        ),
-                      )
-                    : ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: chapters.length,
-                        itemBuilder: (ctx, idx) {
-                          final ch = chapters[idx];
-                          final isSelected = _selectedChapterIds.contains(
-                            ch.id,
-                          );
-                          return CheckboxListTile(
-                            dense: true,
-                            value: isSelected,
-                            title: Text(
-                              '第 ${idx + 1} 章: ${ch.title}',
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                            subtitle: Text(
-                              '${ch.arcName} · ${ch.wordCount} 字',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Colors.grey,
-                              ),
-                            ),
-                            onChanged: (v) {
-                              setState(() {
-                                if (v == true) {
-                                  _selectedChapterIds.add(ch.id);
-                                } else {
-                                  _selectedChapterIds.remove(ch.id);
-                                }
-                              });
-                            },
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isExporting ? null : () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton.icon(
-          icon: _isExporting
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : const Icon(Icons.file_download_rounded, size: 18),
-          label: Text(_isExporting ? '导出中...' : '开始导出'),
-          onPressed: (_isExporting || _selectedChapterIds.isEmpty)
-              ? null
-              : _handleExport,
-        ),
-      ],
-    );
-  }
+  bool get _hasAnyPart =>
+      _includeSynopsis ||
+      _includeCastTable ||
+      _includeSceneCards ||
+      _includeChapterContent ||
+      _includeWordCountStats;
 
   Future<void> _handleExport() async {
-    final messenger = ScaffoldMessenger.of(context);
     final db = ref.read(databaseProvider);
     final service = StoryScriptExportService(db);
 
@@ -337,35 +84,216 @@ class _StoryExportDialogState extends ConsumerState<StoryExportDialog> {
       }
 
       if (mounted) {
-        Navigator.pop(context);
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('已成功导出【${widget.work.title}】至: $savePath'),
-            duration: const Duration(seconds: 4),
-          ),
-        );
+        Navigator.of(context).pop();
+        showUiToast(context, '已导出《${widget.work.title}》');
       }
     } catch (e) {
       if (mounted) {
         setState(() => _isExporting = false);
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text('导出失败: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
+        showUiToast(context, '导出失败：$e');
       }
     }
   }
 
-  static String _formatDescription(StoryScriptExportFormat f) {
-    switch (f) {
-      case StoryScriptExportFormat.html:
-        return '单文件离线网页，优雅书本排版、响应式目录索引，支持浏览器直接另存为精美 PDF';
-      case StoryScriptExportFormat.singleMarkdown:
-        return '单一 Markdown 文档，包含完整大纲、演职表、分镜卡片与正文';
-      case StoryScriptExportFormat.markdownZip:
-        return '标准分卷目录结构 ZIP 压缩包，方便导入 Obsidian、Scrivener 或 Notion 生产力工具';
+  static ({String label, String subtitle}) _formatMeta(
+    StoryScriptExportFormat f,
+  ) {
+    return switch (f) {
+      StoryScriptExportFormat.html => (
+        label: '网页',
+        subtitle: '排好版，可以直接打印成 PDF',
+      ),
+      StoryScriptExportFormat.singleMarkdown => (
+        label: '一个 Markdown 文件',
+        subtitle: '适合继续编辑',
+      ),
+      StoryScriptExportFormat.markdownZip => (
+        label: '每章一个 Markdown 文件',
+        subtitle: '打包成 ZIP',
+      ),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chaptersAsync = ref.watch(chaptersByWorkProvider(widget.work.id));
+    final chapters = chaptersAsync.value ?? const <StoryChapter>[];
+    if (!_initializedChapters && chapters.isNotEmpty) {
+      _selectedChapterIds = chapters.map((c) => c.id).toSet();
+      _initializedChapters = true;
     }
+
+    final canExport =
+        !_isExporting &&
+        _hasAnyPart &&
+        (chapters.isEmpty || _selectedChapterIds.isNotEmpty);
+
+    return UiDialog(
+      title: '导出作品',
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          UiSection(
+            title: '格式',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final f in StoryScriptExportFormat.values)
+                  _RadioChoiceRow(
+                    selected: _format == f,
+                    label: _formatMeta(f).label,
+                    subtitle: _formatMeta(f).subtitle,
+                    onTap: () => setState(() => _format = f),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppUiSpace.s22),
+          UiSection(
+            title: '放进哪些内容',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                UiCheckbox(
+                  label: '作品简介',
+                  value: _includeSynopsis,
+                  onChanged: (v) => setState(() => _includeSynopsis = v),
+                ),
+                UiCheckbox(
+                  label: '登场人物',
+                  value: _includeCastTable,
+                  onChanged: (v) => setState(() => _includeCastTable = v),
+                ),
+                UiCheckbox(
+                  label: '场景的时间、地点和视角',
+                  value: _includeSceneCards,
+                  onChanged: (v) => setState(() => _includeSceneCards = v),
+                ),
+                UiCheckbox(
+                  label: '正文',
+                  value: _includeChapterContent,
+                  onChanged: (v) => setState(() => _includeChapterContent = v),
+                ),
+                UiCheckbox(
+                  label: '章节进度和字数',
+                  value: _includeWordCountStats,
+                  onChanged: (v) => setState(() => _includeWordCountStats = v),
+                ),
+              ],
+            ),
+          ),
+          if (chapters.isNotEmpty) ...[
+            const SizedBox(height: AppUiSpace.s22),
+            UiSection(
+              title: '哪些章节',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final ch in chapters)
+                    UiCheckbox(
+                      label: ch.title,
+                      subtitle: '${ch.wordCount} 字',
+                      value: _selectedChapterIds.contains(ch.id),
+                      onChanged: (checked) => setState(() {
+                        if (checked) {
+                          _selectedChapterIds.add(ch.id);
+                        } else {
+                          _selectedChapterIds.remove(ch.id);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        UiButton.quiet(
+          label: '取消',
+          onPressed: _isExporting ? null : () => Navigator.of(context).pop(),
+        ),
+        UiButton.primary(
+          label: _isExporting ? '导出中…' : '导出',
+          onPressed: canExport ? _handleExport : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _RadioChoiceRow extends StatelessWidget {
+  final bool selected;
+  final String label;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _RadioChoiceRow({
+    required this.selected,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    return Semantics(
+      inMutuallyExclusiveGroup: true,
+      selected: selected,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: AppUiRadius.brInput,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppUiSize.minTap),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Container(
+                    width: 20,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected ? c.pri : c.edge,
+                        width: 1.8,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: selected
+                        ? Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: c.pri,
+                              shape: BoxShape.circle,
+                            ),
+                          )
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: AppUiType.body(c)),
+                      if (subtitle.isNotEmpty)
+                        Text(subtitle, style: AppUiType.caption(c)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

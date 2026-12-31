@@ -1,20 +1,233 @@
-import '../../providers/revision_provider.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../core/constants/character_status.dart';
+import '../../core/design/ui/ui.dart';
+import '../../core/services/world_lock_guard.dart';
 import '../../data/database/app_database.dart';
+import '../../providers/character_provider.dart';
+import '../../providers/lore_provider.dart';
+import '../../providers/revision_provider.dart';
 import '../../providers/timeline_provider.dart';
+import '../character/character_profile_widgets.dart';
+import 'revision_history_dialog.dart';
+import 'world_people_state.dart';
 
+const List<({int value, String label})> kEventImportanceOptions = [
+  (value: 1, label: '小事'),
+  (value: 2, label: '重要'),
+  (value: 3, label: '非常重要'),
+];
+
+String eventImportanceLabel(int importance) {
+  return switch (importance.clamp(1, 3)) {
+    1 => '小事',
+    2 => '重要',
+    _ => '非常重要',
+  };
+}
+
+/// 3.0 "看一件事" read-only event detail dialog (`e2-02`).
+Future<void> showChronicleEventDetailDialog({
+  required BuildContext context,
+  required WidgetRef ref,
+  required int worldId,
+  required TimelineEvent event,
+  required List<Character> characters,
+  required bool isLocked,
+  ValueChanged<int>? onOpenCharacter,
+  ValueChanged<int>? onOpenLore,
+}) async {
+  await showUiDialog<void>(
+    context: context,
+    builder: (dialogCtx) => Consumer(
+      builder: (ctx, dialogRef, _) {
+        final c = ctx.uiColors;
+        final cat = TimelineCategoryConfig.find(event.category);
+        final worldChars =
+            dialogRef.watch(charactersByWorldProvider(worldId)).value ??
+            characters;
+        final worldLores =
+            dialogRef.watch(loreEntitiesByWorldProvider(worldId)).value ??
+            const <LoreEntity>[];
+        final meta =
+            dialogRef.watch(worldPeopleMetadataProvider(worldId)).value ??
+            WorldPeopleMetadata.empty;
+        final boundChar = event.characterId != null
+            ? worldChars.where((ch) => ch.id == event.characterId).firstOrNull
+            : null;
+        final subtitle = [
+          event.year,
+          cat.label,
+          eventImportanceLabel(event.importance),
+        ].where((s) => s.trim().isNotEmpty).join('，');
+
+        return UiDialog(
+          title: event.title,
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(subtitle, style: AppUiType.body(c, color: c.mute)),
+              const SizedBox(height: AppUiSpace.s14),
+              if (event.description.trim().isNotEmpty)
+                CharacterWikiRichText(
+                  text: event.description.trim(),
+                  worldCharacters: worldChars,
+                  worldLores: worldLores,
+                  onOpenCharacter: (id) {
+                    Navigator.of(dialogCtx).pop();
+                    onOpenCharacter?.call(id);
+                  },
+                  onOpenLore: (id) {
+                    Navigator.of(dialogCtx).pop();
+                    onOpenLore?.call(id);
+                  },
+                )
+              else
+                Text('没有写经过。', style: AppUiType.body(c, color: c.mute)),
+              if (boundChar != null) ...[
+                const SizedBox(height: AppUiSpace.s16),
+                InkWell(
+                  onTap: onOpenCharacter == null
+                      ? null
+                      : () {
+                          Navigator.of(dialogCtx).pop();
+                          onOpenCharacter(boundChar.id);
+                        },
+                  borderRadius: AppUiRadius.brInput,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        UiAvatar(
+                          isDraft: CharacterCreationStatus.isDraft(
+                            boundChar.status,
+                          ),
+                          avatarPath: boundChar.avatarPath,
+                          name: boundChar.name,
+                          size: 44,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                boundChar.name,
+                                style: AppUiType.body(
+                                  c,
+                                  weight: FontWeight.w600,
+                                ),
+                              ),
+                              if (meta.roleOf(boundChar.id).isNotEmpty)
+                                Text(
+                                  meta.roleOf(boundChar.id),
+                                  style: AppUiType.caption(c),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            UiButton.quiet(
+              label: '修改记录',
+              onPressed: () {
+                Navigator.of(dialogCtx).pop();
+                RevisionHistoryDialog.show(
+                  context,
+                  worldId: worldId,
+                  entityType: 'event',
+                  entityId: event.id,
+                  entityName: event.title,
+                  currentContent: event.description,
+                  event: event,
+                );
+              },
+            ),
+            if (!isLocked) ...[
+              UiButton.danger(
+                label: '删除',
+                onPressed: () async {
+                  final confirmed = await showUiDialog<bool>(
+                    context: dialogCtx,
+                    builder: (confirmCtx) => UiDialog(
+                      title: '删除“${event.title}”？',
+                      mini: true,
+                      body: Text(
+                        '删除后不能恢复。',
+                        style: AppUiType.body(confirmCtx.uiColors),
+                      ),
+                      actions: [
+                        UiButton.quiet(
+                          label: '取消',
+                          onPressed: () => Navigator.of(confirmCtx).pop(false),
+                        ),
+                        UiButton.dangerConfirm(
+                          label: '删除',
+                          onPressed: () => Navigator.of(confirmCtx).pop(true),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirmed != true) return;
+                  try {
+                    await ref
+                        .read(timelineActionsProvider)
+                        .deleteEvent(event.id);
+                    if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                  } catch (e) {
+                    if (context.mounted) {
+                      final msg = e is WorldLockedException
+                          ? e.toString()
+                          : '删除失败：$e';
+                      showUiToast(context, msg);
+                    }
+                  }
+                },
+              ),
+              UiButton.primary(
+                label: '编辑',
+                onPressed: () {
+                  Navigator.of(dialogCtx).pop();
+                  showUiDialog<void>(
+                    context: context,
+                    builder: (_) => ChronicleEventEditDialog(
+                      worldId: worldId,
+                      event: event,
+                      characters: worldChars,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// 3.0 "记一件事" / "编辑事件" dialog (`e2-03`).
 class ChronicleEventEditDialog extends ConsumerStatefulWidget {
   final int worldId;
   final TimelineEvent? event;
   final List<Character> characters;
+  final int? initialCharacterId;
 
   const ChronicleEventEditDialog({
     super.key,
     required this.worldId,
     this.event,
     required this.characters,
+    this.initialCharacterId,
   });
 
   @override
@@ -24,15 +237,21 @@ class ChronicleEventEditDialog extends ConsumerStatefulWidget {
 
 class _ChronicleEventEditDialogState
     extends ConsumerState<ChronicleEventEditDialog> {
-  final _formKey = GlobalKey<FormState>();
   late final TextEditingController _yearController;
   late final TextEditingController _titleController;
   late final TextEditingController _descController;
   late final TextEditingController _sortController;
+  final FocusNode _titleFocus = FocusNode();
+  final FocusNode _yearFocus = FocusNode();
 
   late String _category;
   late int _importance;
   int? _characterId;
+
+  String? _titleError;
+  String? _yearError;
+  String? _sortError;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -42,11 +261,16 @@ class _ChronicleEventEditDialogState
     _titleController = TextEditingController(text: ev?.title ?? '');
     _descController = TextEditingController(text: ev?.description ?? '');
     _sortController = TextEditingController(
-      text: (ev?.sortOrder ?? 0.0).toString(),
+      text: ev != null && ev.sortOrder != 0.0 ? _formatSort(ev.sortOrder) : '',
     );
     _category = TimelineCategoryConfig.find(ev?.category).key;
-    _importance = (ev?.importance ?? 1).clamp(1, 3);
-    _characterId = ev?.characterId;
+    _importance = (ev?.importance ?? 2).clamp(1, 3);
+    _characterId = ev != null ? ev.characterId : widget.initialCharacterId;
+  }
+
+  static String _formatSort(double v) {
+    final rounded = v.roundToDouble();
+    return (v - rounded).abs() < 1e-6 ? rounded.toInt().toString() : '$v';
   }
 
   @override
@@ -55,26 +279,63 @@ class _ChronicleEventEditDialogState
     _titleController.dispose();
     _descController.dispose();
     _sortController.dispose();
+    _titleFocus.dispose();
+    _yearFocus.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-
-    final year = _yearController.text.trim();
+    if (_saving) return;
     final title = _titleController.text.trim();
+    final year = _yearController.text.trim();
     final desc = _descController.text.trim();
     final sortText = _sortController.text.trim();
-    final parsedSort = sortText.isEmpty ? 0.0 : double.tryParse(sortText);
+
+    String? titleErr;
+    String? yearErr;
+    String? sortErr;
+
+    if (title.isEmpty) {
+      titleErr = '先写下发生了什么';
+    } else if (title.length > 100) {
+      titleErr = '标题不能超过 100 个字符';
+    }
+
+    if (year.isEmpty) {
+      yearErr = '还要写上什么时候';
+    } else if (year.length > 50) {
+      yearErr = '时间不能超过 50 个字符';
+    }
+
+    final double? parsedSort = sortText.isEmpty
+        ? 0.0
+        : double.tryParse(sortText);
     if (parsedSort == null || !parsedSort.isFinite) {
+      sortErr = '请输入有效的有限数字';
+    }
+
+    if (titleErr != null || yearErr != null || sortErr != null) {
+      setState(() {
+        _titleError = titleErr;
+        _yearError = yearErr;
+        _sortError = sortErr;
+      });
+      if (titleErr != null) {
+        _titleFocus.requestFocus();
+      } else if (yearErr != null) {
+        _yearFocus.requestFocus();
+      }
       return;
     }
-    final sort = parsedSort;
+
+    final sort = parsedSort!;
     final effectiveCharacterId =
         (_characterId != null &&
             widget.characters.any((c) => c.id == _characterId))
         ? _characterId
         : null;
+
+    setState(() => _saving = true);
 
     try {
       final actions = ref.read(timelineActionsProvider);
@@ -106,7 +367,7 @@ class _ChronicleEventEditDialogState
               .recordEventSnapshot(event: ev, source: 'auto');
         }
         await actions.updateEvent(
-          id: widget.event!.id,
+          id: ev.id,
           worldId: widget.worldId,
           characterId: effectiveCharacterId,
           year: year,
@@ -119,294 +380,155 @@ class _ChronicleEventEditDialogState
       }
 
       if (mounted) {
+        final rootCtx = Navigator.of(context).context;
         Navigator.of(context).pop();
+        if (rootCtx.mounted) showUiToast(rootCtx, '已保存');
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存事件失败: $e')));
-      }
+      if (!mounted) return;
+      setState(() => _saving = false);
+      final msg = e is WorldLockedException ? e.toString() : '保存事件失败：$e';
+      showUiToast(context, msg);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final c = context.uiColors;
+    final isWide = context.isUiWide;
     final isEditing = widget.event != null;
     final effectiveCharacterId =
         (_characterId != null &&
-            widget.characters.any((c) => c.id == _characterId))
+            widget.characters.any((ch) => ch.id == _characterId))
         ? _characterId
         : null;
     final hasMissingCharacter =
         _characterId != null && effectiveCharacterId == null;
 
-    return AlertDialog(
-      title: Text(isEditing ? '修撰编年史纪事' : '新撰编年史纪事'),
-      content: SizedBox(
-        width: 520,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 关联人物选择
-                DropdownButtonFormField<int?>(
-                  key: ValueKey<String>('char_$effectiveCharacterId'),
-                  initialValue: effectiveCharacterId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: '关联角色 (可选)',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text(
-                        '无角色绑定（世界宏观大事件）',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    for (final c in widget.characters)
-                      DropdownMenuItem<int?>(
-                        value: c.id,
-                        child: Text(c.name, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: (val) {
-                    setState(() => _characterId = val);
-                  },
-                ),
-                if (hasMissingCharacter) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        size: 16,
-                        color: theme.colorScheme.error,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '原关联角色已不存在，保存将清空此关联',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 12),
+    final dialogTitle = isEditing
+        ? '编辑事件'
+        : (effectiveCharacterId != null ? '记一段经历' : '记一件事');
 
-                // 纪元 / 年份
-                TextFormField(
-                  controller: _yearController,
-                  maxLength: 50,
-                  buildCounter:
-                      (
-                        _, {
-                        required currentLength,
-                        required isFocused,
-                        maxLength,
-                      }) => null,
-                  decoration: const InputDecoration(
-                    labelText: '纪元 / 年份 *',
-                    hintText: '例如：帝国历 1024 年、创世纪、第三纪元初期',
-                    prefixIcon: Icon(Icons.calendar_month_rounded, size: 20),
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (v) {
-                    if (v == null || v.trim().isEmpty) {
-                      return '请输入纪元或年份';
-                    }
-                    if (v.trim().length > 50) {
-                      return '纪元或年份不能超过 50 个字符';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
+    final whenField = UiTextField(
+      label: '什么时候',
+      controller: _yearController,
+      focusNode: _yearFocus,
+      placeholder: '例如：星历 420',
+      errorText: _yearError,
+      onChanged: (_) {
+        if (_yearError != null) setState(() => _yearError = null);
+      },
+    );
 
-                // 标题
-                TextFormField(
-                  controller: _titleController,
-                  maxLength: 100,
-                  buildCounter:
-                      (
-                        _, {
-                        required currentLength,
-                        required isFocused,
-                        maxLength,
-                      }) => null,
-                  decoration: const InputDecoration(
-                    labelText: '事件大标题 *',
-                    hintText: '例如：星落浩劫、王都政变、神降契约缔结',
-                    prefixIcon: Icon(Icons.subtitles_rounded, size: 20),
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (v) {
-                    if (v == null || v.trim().isEmpty) {
-                      return '请输入纪事大标题';
-                    }
-                    if (v.trim().length > 100) {
-                      return '大标题不能超过 100 个字符';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
+    final whoField = UiSelect<int?>(
+      label: '谁的经历',
+      value: effectiveCharacterId,
+      options: [
+        const UiSelectOption<int?>(value: null, label: '不是某个人的，是世界大事'),
+        for (final ch in widget.characters)
+          UiSelectOption<int?>(value: ch.id, label: ch.name),
+      ],
+      onChanged: (v) => setState(() => _characterId = v),
+    );
 
-                // 分类与重要度
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _category,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: '事件分类',
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 14,
-                          ),
-                        ),
-                        items: TimelineCategoryConfig.all.map((c) {
-                          return DropdownMenuItem<String>(
-                            value: c.key,
-                            child: Row(
-                              children: [
-                                Icon(c.icon, size: 16, color: c.color),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    c.label,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() => _category = val);
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: DropdownButtonFormField<int>(
-                        initialValue: _importance,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: '重要度',
-                          border: OutlineInputBorder(),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 14,
-                          ),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 1,
-                            child: Text(
-                              '常规记事 (★)',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 2,
-                            child: Text(
-                              '重大转折 (★★)',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          DropdownMenuItem(
-                            value: 3,
-                            child: Text(
-                              '史诗浩劫 (★★★)',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() => _importance = val);
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
+    final catField = UiSelect<String>(
+      label: '类型',
+      value: _category,
+      options: [
+        for (final cat in TimelineCategoryConfig.all)
+          UiSelectOption<String>(value: cat.key, label: cat.label),
+      ],
+      onChanged: (v) => setState(() => _category = v),
+    );
 
-                // 排序辅助权重
-                TextFormField(
-                  controller: _sortController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                    signed: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: '排序权重 (可选)',
-                    hintText: '数字越小排在越前，支持小数 (如 1.0, 2.5)',
-                    prefixIcon: Icon(Icons.sort_rounded, size: 20),
-                    border: OutlineInputBorder(),
-                  ),
-                  validator: (v) {
-                    final trimmed = v?.trim() ?? '';
-                    if (trimmed.isEmpty) return null;
-                    final parsed = double.tryParse(trimmed);
-                    if (parsed == null || !parsed.isFinite) {
-                      return '请输入有效的有限数字';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
+    final impField = UiSelect<int>(
+      label: '有多重要',
+      value: _importance,
+      options: [
+        for (final opt in kEventImportanceOptions)
+          UiSelectOption<int>(value: opt.value, label: opt.label),
+      ],
+      onChanged: (v) => setState(() => _importance = v),
+    );
 
-                // 详细描述
-                TextFormField(
-                  controller: _descController,
-                  maxLength: 2000,
-                  buildCounter:
-                      (
-                        _, {
-                        required currentLength,
-                        required isFocused,
-                        maxLength,
-                      }) => null,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: '长卷详细记载',
-                    hintText: '叙述该事件的历史背景、各方势力交锋过程与长远历史影响…',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
+    Widget twoCol(Widget left, Widget right) {
+      if (isWide) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: left),
+            const SizedBox(width: AppUiSpace.s14),
+            Expanded(child: right),
+          ],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          left,
+          const SizedBox(height: AppUiSpace.s14),
+          right,
+        ],
+      );
+    }
+
+    return UiDialog(
+      title: dialogTitle,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          UiTextField(
+            label: '发生了什么',
+            controller: _titleController,
+            focusNode: _titleFocus,
+            autofocus: !isEditing,
+            errorText: _titleError,
+            onChanged: (_) {
+              if (_titleError != null) setState(() => _titleError = null);
+            },
           ),
-        ),
+          const SizedBox(height: AppUiSpace.s14),
+          twoCol(whenField, whoField),
+          if (hasMissingCharacter) ...[
+            const SizedBox(height: 6),
+            Text(
+              '原关联角色已不存在，保存将清空此关联',
+              style: AppUiType.caption(c, color: c.bad),
+            ),
+          ],
+          const SizedBox(height: AppUiSpace.s14),
+          twoCol(catField, impField),
+          const SizedBox(height: AppUiSpace.s14),
+          UiTextField(
+            label: '经过',
+            controller: _descController,
+            minLines: 4,
+            maxLines: 6,
+          ),
+          const SizedBox(height: AppUiSpace.s14),
+          UiTextField(
+            label: '同一时间里排第几',
+            controller: _sortController,
+            placeholder: '可以不填',
+            helperText: '数字小的排在前面，可以写小数，比如 1.5。',
+            errorText: _sortError,
+            keyboardType: const TextInputType.numberWithOptions(
+              decimal: true,
+              signed: true,
+            ),
+            onChanged: (_) {
+              if (_sortError != null) setState(() => _sortError = null);
+            },
+          ),
+        ],
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
+        UiButton.quiet(
+          label: '取消',
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(isEditing ? '保存修改' : '确认收录'),
-        ),
+        UiButton.primary(label: '保存', onPressed: _saving ? null : _submit),
       ],
     );
   }

@@ -1,20 +1,22 @@
 import 'package:drift/drift.dart' show Value;
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
-import '../../providers/template_provider.dart';
-import '../../providers/database_provider.dart';
 import '../../data/database/app_database.dart';
+import '../../providers/database_provider.dart';
+import '../../providers/template_provider.dart';
 
-const _fieldTypes = [
-  ('text', '文本'),
-  ('number', '数字'),
-  ('long_text', '长文本'),
-  ('select', '单选'),
-  ('multi_select', '多选'),
+const _fieldTypeOptions = <UiSelectOption<String>>[
+  UiSelectOption(value: 'text', label: '文本'),
+  UiSelectOption(value: 'number', label: '数字'),
+  UiSelectOption(value: 'long_text', label: '长文本'),
+  UiSelectOption(value: 'select', label: '单选'),
+  UiSelectOption(value: 'multi_select', label: '多选'),
 ];
 
+/// 3.0 Create / edit template dialog (`e4-04`: 新建模板 / 编辑模板).
 class TemplateDialog extends ConsumerStatefulWidget {
   final Template? template;
 
@@ -28,6 +30,8 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
   late final TextEditingController _nameController;
   List<_FieldEntry> _fields = [];
   bool _loading = true;
+  bool _saving = false;
+  String? _nameError;
 
   @override
   void initState() {
@@ -47,16 +51,29 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
             (f) => _FieldEntry(
               id: f.id,
               nameController: TextEditingController(text: f.fieldName),
-              type: f.fieldType,
+              type: _normalizeType(f.fieldType),
               defaultController: TextEditingController(
                 text: f.defaultValue ?? '',
               ),
             ),
           )
           .toList();
+    } else {
+      _fields = [
+        _FieldEntry(
+          nameController: TextEditingController(),
+          type: 'text',
+          defaultController: TextEditingController(),
+        ),
+      ];
     }
     if (!mounted) return;
     setState(() => _loading = false);
+  }
+
+  String _normalizeType(String raw) {
+    if (_fieldTypeOptions.any((o) => o.value == raw)) return raw;
+    return 'text';
   }
 
   @override
@@ -67,148 +84,6 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
       f.defaultController.dispose();
     }
     super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isEditing = widget.template != null;
-
-    return AlertDialog(
-      title: Text(isEditing ? '编辑模板' : '创建模板'),
-      content: _loading
-          ? const SizedBox(
-              height: 100,
-              child: Center(child: CircularProgressIndicator()),
-            )
-          : SizedBox(
-              width: 400,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: _nameController,
-                      maxLength: 50,
-                      buildCounter:
-                          (
-                            _, {
-                            required currentLength,
-                            required isFocused,
-                            maxLength,
-                          }) => null,
-                      decoration: const InputDecoration(
-                        labelText: '模板名称',
-                        hintText: '例如：奇幻角色、现代角色',
-                      ),
-                      autofocus: true,
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '字段列表',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        TextButton.icon(
-                          icon: const Icon(Icons.add, size: 16),
-                          label: const Text('添加字段'),
-                          onPressed: _addField,
-                        ),
-                      ],
-                    ),
-                    const Divider(),
-                    if (_fields.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Center(
-                          child: Text(
-                            '还没有字段，点击上方添加',
-                            style: TextStyle(color: Colors.grey),
-                          ),
-                        ),
-                      ),
-                    for (int i = 0; i < _fields.length; i++) _buildFieldTile(i),
-                  ],
-                ),
-              ),
-            ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        ElevatedButton(onPressed: _save, child: Text(isEditing ? '保存' : '创建')),
-      ],
-    );
-  }
-
-  Widget _buildFieldTile(int index) {
-    final field = _fields[index];
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: field.nameController,
-                    decoration: const InputDecoration(
-                      labelText: '字段名',
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: field.type,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      labelText: '类型',
-                      isDense: true,
-                    ),
-                    items: _fieldTypes
-                        .map(
-                          (t) => DropdownMenuItem(
-                            value: t.$1,
-                            child: Text(
-                              t.$2,
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => field.type = v);
-                    },
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete, size: 18, color: Colors.red),
-                  onPressed: () => _removeField(index),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: field.defaultController,
-              decoration: const InputDecoration(
-                labelText: '默认值（可选）',
-                isDense: true,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   void _addField() {
@@ -233,17 +108,18 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
   Future<void> _save() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请输入模板名称')));
+      setState(() => _nameError = '先写模板名称');
       return;
     }
     if (name.length > 50) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('模板名称长度不能超过 50 个字符')));
+      setState(() => _nameError = '模板名称不能超过 50 个字');
       return;
     }
+
+    setState(() {
+      _saving = true;
+      _nameError = null;
+    });
 
     try {
       final db = ref.read(databaseProvider);
@@ -264,7 +140,6 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
             ),
           );
           id = existing.id;
-          // 在同一事务内删除旧字段并重新创建，防止中途失败清空所有字段
           await dao.deleteAllTemplateFields(id);
         } else {
           id = await dao.createTemplate(
@@ -302,18 +177,150 @@ class _TemplateDialogState extends ConsumerState<TemplateDialog> {
       if (existing?.worldId != null) {
         ref.invalidate(templatesByWorldProvider(existing!.worldId!));
       }
-      Navigator.pop(context);
+      Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {
-        final msg = e is WorldLockedException ? e.toString() : '保存模板失败: $e';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(msg),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
+        setState(() => _saving = false);
+        final msg = e is WorldLockedException ? e.toString() : '保存模板失败：$e';
+        showUiToast(context, msg);
       }
     }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    final isEditing = widget.template != null;
+
+    return UiDialog(
+      title: isEditing ? '编辑模板' : '新建模板',
+      locked: _saving,
+      body: _loading
+          ? const UiDelayedLoading(
+              placeholder: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  UiSkeleton(height: 46),
+                  SizedBox(height: AppUiSpace.s16),
+                  UiSkeleton(height: 46),
+                ],
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                UiTextField(
+                  label: '模板名称',
+                  controller: _nameController,
+                  placeholder: '例如：奇幻角色、现代角色',
+                  errorText: _nameError,
+                  autofocus: !isEditing,
+                  enabled: !_saving,
+                  onChanged: (_) {
+                    if (_nameError != null) {
+                      setState(() => _nameError = null);
+                    }
+                  },
+                ),
+                const SizedBox(height: AppUiSpace.s22),
+                Text('资料项', style: AppUiType.sectionTitle(c)),
+                const SizedBox(height: AppUiSpace.s14),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final compact = constraints.maxWidth < 420;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < _fields.length; i++)
+                          _buildFieldRow(c, i, compact: compact),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: AppUiSpace.s8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: UiButton.quiet(
+                    label: '添加一项',
+                    onPressed: _saving ? null : _addField,
+                  ),
+                ),
+              ],
+            ),
+      actions: [
+        UiButton.quiet(
+          label: '取消',
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+        ),
+        UiButton.primary(label: '保存', onPressed: _saving ? null : _save),
+      ],
+    );
+  }
+
+  Widget _buildFieldRow(AppUiColors c, int index, {required bool compact}) {
+    final field = _fields[index];
+    final nameField = UiTextField(
+      controller: field.nameController,
+      placeholder: '名称',
+      enabled: !_saving,
+    );
+    final typeSelect = UiSelect<String>(
+      value: field.type,
+      options: _fieldTypeOptions,
+      enabled: !_saving,
+      onChanged: (v) => setState(() => field.type = v),
+    );
+    final defaultField = UiTextField(
+      controller: field.defaultController,
+      placeholder: '默认内容',
+      enabled: !_saving,
+    );
+    final removeBtn = UiIconButton(
+      icon: UiIconName.close,
+      semanticLabel: '删掉这一项',
+      onPressed: _saving ? null : () => _removeField(index),
+    );
+
+    if (compact) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.line)),
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(child: nameField),
+                const SizedBox(width: AppUiSpace.s8),
+                Expanded(child: typeSelect),
+                const SizedBox(width: AppUiSpace.s4),
+                removeBtn,
+              ],
+            ),
+            const SizedBox(height: AppUiSpace.s8),
+            defaultField,
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppUiSpace.s8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(flex: 12, child: nameField),
+          const SizedBox(width: AppUiSpace.s8),
+          Expanded(flex: 10, child: typeSelect),
+          const SizedBox(width: AppUiSpace.s8),
+          Expanded(flex: 12, child: defaultField),
+          const SizedBox(width: AppUiSpace.s4),
+          removeBtn,
+        ],
+      ),
+    );
   }
 }
 

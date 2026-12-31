@@ -24,7 +24,7 @@ import 'widgets/selective_render_builder.dart';
 import 'widgets/zoom_control_bar.dart';
 
 /// Responsive Relation Studio 2.0 editor page mounted at `/world/:worldId/graph`
-/// and `/world/:worldId/family-tree`.
+/// and `/world/:worldId/family-tree/edit`.
 class RelationEditorPage extends ConsumerStatefulWidget {
   final int worldId;
   final int? canvasId;
@@ -238,7 +238,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
     if (!mounted) return;
     final targetRoute = widget.workspaceMode == GraphWorkspaceMode.family
         ? '/world/${widget.worldId}/graph'
-        : '/world/${widget.worldId}/family-tree';
+        : '/world/${widget.worldId}/family-tree/edit';
     router.pushReplacement(targetRoute);
   }
 

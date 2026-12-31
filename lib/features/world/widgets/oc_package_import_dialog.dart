@@ -1,7 +1,9 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
+import '../../../core/design/ui/ui.dart';
 import '../../../core/export/models/export_bundle.dart';
 import '../../../core/export/oc_package_service.dart';
 import '../../../providers/character_provider.dart';
@@ -13,16 +15,26 @@ import '../../../providers/story_provider.dart';
 import '../../../providers/timeline_provider.dart';
 import '../../../providers/world_provider.dart';
 
-/// Modal dialog for importing an .ocpkg file with pre-inspection & conflict resolution
+/// 3.0 Import share package dialog (`e3-06`～`e3-08`: 导入分享包).
 class OcPackageImportDialog extends ConsumerStatefulWidget {
   final int? targetWorldId;
+  final PackageInspectionResult? initialInspection;
+  final String? initialFileName;
+  final String? initialErrorMessage;
+  final bool initialChecking;
 
-  const OcPackageImportDialog({super.key, this.targetWorldId});
+  const OcPackageImportDialog({
+    super.key,
+    this.targetWorldId,
+    this.initialInspection,
+    this.initialFileName,
+    this.initialErrorMessage,
+    this.initialChecking = false,
+  });
 
   static Future<void> show(BuildContext context, {int? targetWorldId}) {
-    return showDialog(
+    return showUiDialog<void>(
       context: context,
-      barrierDismissible: false,
       builder: (_) => OcPackageImportDialog(targetWorldId: targetWorldId),
     );
   }
@@ -34,48 +46,24 @@ class OcPackageImportDialog extends ConsumerStatefulWidget {
 
 class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
   String? _selectedFilePath;
+  String? _displayFileName;
   PackageInspectionResult? _inspection;
-  bool _isLoading = false;
+  bool _isChecking = false;
   bool _isImporting = false;
-  bool _isTargetWorldLocked = false;
   String? _errorMessage;
-
   ConflictPolicy _conflictPolicy = ConflictPolicy.renameCopy;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _initAndPickFile();
-    });
-  }
-
-  Future<void> _initAndPickFile() async {
-    if (widget.targetWorldId != null) {
-      try {
-        final world = await ref.read(
-          worldByIdProvider(widget.targetWorldId!).future,
-        );
-        if (!mounted) return;
-        if (world.isLocked) {
-          setState(() {
-            _isTargetWorldLocked = true;
-            _isLoading = false;
-          });
-          return;
-        }
-      } catch (_) {
-        // Proceed if world lookup fails; import service will validate.
-      }
-    }
-    if (!mounted) return;
-    await _pickAndInspectFile();
+    _inspection = widget.initialInspection;
+    _displayFileName = widget.initialFileName;
+    _errorMessage = widget.initialErrorMessage;
+    _isChecking = widget.initialChecking;
   }
 
   Future<void> _pickAndInspectFile() async {
     setState(() {
-      _isLoading = true;
       _errorMessage = null;
     });
 
@@ -83,15 +71,19 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
       final result = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: ['ocpkg', 'zip'],
-        dialogTitle: '选择要导入的 .ocpkg 数据包',
+        dialogTitle: '选择要导入的 .ocpkg 分享包',
       );
 
       final path = result?.path;
       if (path == null) {
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
         return;
+      }
+
+      if (mounted) {
+        setState(() {
+          _isChecking = true;
+          _errorMessage = null;
+        });
       }
 
       final service = ref.read(ocPackageServiceProvider);
@@ -103,406 +95,248 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
       if (mounted) {
         setState(() {
           _selectedFilePath = path;
+          _displayFileName = p.basename(path);
           _inspection = inspection;
-          _isLoading = false;
+          _isChecking = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _isLoading = false;
+          _isChecking = false;
+          _inspection = null;
           _errorMessage = e.toString();
         });
       }
     }
   }
 
+  String _formatFileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
   @override
   Widget build(BuildContext context) {
     final targetWorldLocked =
-        _isTargetWorldLocked ||
-        (widget.targetWorldId != null &&
-            (ref
-                    .watch(worldByIdProvider(widget.targetWorldId!))
-                    .value
-                    ?.isLocked ??
-                false));
+        widget.targetWorldId != null &&
+        (ref.watch(worldByIdProvider(widget.targetWorldId!)).value?.isLocked ??
+            false);
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 580, maxHeight: 680),
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.unarchive,
-                      color: Theme.of(context).colorScheme.primary,
-                      size: 26,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
+    if (targetWorldLocked) {
+      return UiDialog(
+        title: '导入分享包',
+        body: const UiEmptyState(
+          title: '这个世界观已锁定',
+          description: '请先解除锁定，再导入分享包。',
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 32),
+        ),
+        actions: [
+          UiButton.primary(
+            label: '关闭',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      );
+    }
+
+    if (_isChecking) {
+      return const UiDialog(
+        title: '导入分享包',
+        locked: true,
+        body: UiLoadingBar(label: '正在检查文件…'),
+      );
+    }
+
+    if (_isImporting) {
+      return const UiDialog(
+        title: '正在导入',
+        locked: true,
+        body: UiLoadingBar(label: '正在导入分享包…'),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return UiDialog(
+        title: '导入分享包',
+        body: const UiEmptyState(
+          title: '这个文件打不开',
+          description: '可能下载不完整，或者不是 OC Manager 的分享包。您的内容没有受到影响。',
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 36),
+        ),
+        actions: [
+          UiButton.quiet(
+            label: '关闭',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          UiButton.primary(
+            label: '换一个文件',
+            onPressed: () {
+              setState(() => _errorMessage = null);
+              _pickAndInspectFile();
+            },
+          ),
+        ],
+      );
+    }
+
+    if (_inspection != null) {
+      return UiDialog(
+        title: '导入分享包',
+        body: _buildInspectionBody(context, _inspection!),
+        actions: [
+          UiButton.quiet(
+            label: '取消',
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          UiButton.primary(label: '导入', onPressed: _handleImport),
+        ],
+      );
+    }
+
+    // Pick state (`e3-06`)
+    return UiDialog(
+      title: '导入分享包',
+      body: _DashedPickButton(onPressed: _pickAndInspectFile),
+      actions: [
+        UiButton.quiet(
+          label: '取消',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInspectionBody(
+    BuildContext context,
+    PackageInspectionResult ins,
+  ) {
+    final c = context.uiColors;
+    final counts = ins.manifest.entityCounts;
+    final fileName = _displayFileName ?? '${ins.manifest.title}.ocpkg';
+    final sizeText = _formatFileSize(ins.fileSizeBytes);
+    final hasConflict =
+        ins.hasWorldConflict || ins.existingConflictedCharacters.isNotEmpty;
+
+    final charCount = counts['characters'] ?? ins.characterNames.length;
+    final relCount = counts['relations'] ?? 0;
+    final eventCount = counts['timelineEvents'] ?? 0;
+    final mediaCount = ins.mediaCount;
+
+    final conflictHeading = ins.hasWorldConflict
+        ? '您已经有同名的世界观，怎么处理？'
+        : '您已经有同名的人物，怎么处理？';
+    final keepBothSubtitle = ins.hasWorldConflict
+        ? '导入的会另存为“${ins.manifest.title} (导入)”，推荐'
+        : '同名人物会加上“(导入)”，原内容不动，推荐';
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth;
+        final cols = maxW >= 420 ? 4 : (maxW >= 290 ? 3 : 2);
+        const gap = 14.0;
+        final itemWidth = (maxW - gap * (cols - 1)) / cols;
+
+        final statItems = [
+          (value: '$charCount', label: '个人物'),
+          (value: '$relCount', label: '条关系'),
+          (value: '$eventCount', label: '件事'),
+          (value: '$mediaCount', label: '张图片'),
+        ];
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              ins.manifest.title,
+              style: AppUiType.sectionTitle(c).copyWith(fontSize: 17.5),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$fileName，$sizeText',
+              style: AppUiType.body(c, color: c.mute),
+            ),
+            const SizedBox(height: AppUiSpace.s16),
+            Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final item in statItems)
+                  SizedBox(
+                    width: itemWidth > 0 ? itemWidth : null,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
-                          '导入数据分享包 (.ocpkg)',
+                        Text(
+                          item.value,
                           style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
+                            fontSize: 32,
+                            height: 1.1,
+                            fontWeight: FontWeight.w700,
+                            color: c.ink,
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          '安全解析外部数据包并合并至当前知识库',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
+                        Text(item.label, style: AppUiType.body(c)),
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: _isImporting
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // Content Area
-              Expanded(
-                child: targetWorldLocked
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.lock_outline_rounded,
-                              size: 48,
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                            const SizedBox(height: 12),
-                            const Text(
-                              '目标世界观已开启只读防误改锁定，无法导入数据包。\n请先解除锁定后再尝试导入。',
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                      )
-                    : _isLoading
-                    ? const Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircularProgressIndicator(),
-                            SizedBox(height: 16),
-                            Text('正在解析数据包与安全校验...'),
-                          ],
-                        ),
-                      )
-                    : _errorMessage != null
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.error_outline,
-                              size: 48,
-                              color: Colors.red,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              '解析失败：$_errorMessage',
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton(
-                              onPressed: _pickAndInspectFile,
-                              child: const Text('重新选择文件'),
-                            ),
-                          ],
-                        ),
-                      )
-                    : _inspection != null
-                    ? _buildInspectionView()
-                    : const SizedBox.shrink(),
-              ),
-
-              const SizedBox(height: 16),
-
-              // Bottom Actions
-              if (targetWorldLocked)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    FilledButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('关闭'),
-                    ),
-                  ],
-                )
-              else if (!_isLoading &&
-                  _errorMessage == null &&
-                  _inspection != null)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: _isImporting
-                          ? null
-                          : () => Navigator.of(context).pop(),
-                      child: const Text('取消'),
-                    ),
-                    const SizedBox(width: 12),
-                    FilledButton.icon(
-                      onPressed: _isImporting ? null : _handleImport,
-                      icon: _isImporting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.download_done),
-                      label: Text(_isImporting ? '导入合并中...' : '开始安全导入'),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInspectionView() {
-    final ins = _inspection!;
-    final counts = ins.manifest.entityCounts;
-    final hasConflict =
-        ins.existingConflictedCharacters.isNotEmpty || ins.hasWorldConflict;
-
-    return ListView(
-      children: [
-        // Summary Card
-        Card(
-          elevation: 0,
-          color: Theme.of(
-            context,
-          ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.inventory_2_outlined, size: 20),
-                    const SizedBox(width: 8),
-                    Text(
-                      ins.manifest.title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        '版本 ${ins.manifest.version}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (ins.manifest.description != null &&
-                    ins.manifest.description!.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    ins.manifest.description!,
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ],
-                const Divider(height: 24),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  children: [
-                    _buildStatPill('收录角色', '${counts['characters'] ?? 0} 位'),
-                    _buildStatPill(
-                      '编年事件',
-                      '${counts['timelineEvents'] ?? 0} 条',
-                    ),
-                    _buildStatPill('关系纽带', '${counts['relations'] ?? 0} 条'),
-                    _buildStatPill('包含画廊/图片', '${ins.mediaCount} 个文件'),
-                  ],
-                ),
               ],
             ),
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // Characters in package
-        const Text(
-          '包内角色一览',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: ins.characterNames.map((name) {
-            final isConflicted = ins.existingConflictedCharacters.contains(
-              name,
-            );
-            return Chip(
-              avatar: isConflicted
-                  ? const Icon(Icons.warning, size: 16, color: Colors.amber)
-                  : const Icon(Icons.person, size: 16),
-              label: Text(name),
-              backgroundColor: isConflicted
-                  ? Colors.amber.withValues(alpha: 0.15)
-                  : null,
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 20),
-
-        // Conflict Warning & Policy selection
-        if (hasConflict) ...[
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.amber.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.info_outline, color: Colors.amber),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    ins.existingConflictedCharacters.isNotEmpty &&
-                            ins.hasWorldConflict
-                        ? '检测到世界观同名冲突，且包内有 ${ins.existingConflictedCharacters.length} 位角色与当前数据库同名。请选择冲突解决策略：'
-                        : ins.existingConflictedCharacters.isNotEmpty
-                        ? '检测到包内有 ${ins.existingConflictedCharacters.length} 位角色与当前数据库同名。请选择冲突解决策略：'
-                        : '检测到包内世界观与当前已有世界观同名。请选择冲突解决策略：',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-
-        const Text(
-          '冲突处理策略',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-        ),
-        RadioGroup<ConflictPolicy>(
-          groupValue: _conflictPolicy,
-          onChanged: (v) {
-            if (!_isImporting && v != null) {
-              setState(() => _conflictPolicy = v);
-            }
-          },
-          child: const Column(
-            children: [
-              RadioListTile<ConflictPolicy>(
-                title: Text('自动创建副本 (推荐)'),
-                subtitle: Text('为同名角色添加「(导入)」后缀，自动重映射所有关系与外键，原数据不受任何影响'),
+            if (hasConflict) ...[
+              const SizedBox(height: AppUiSpace.s22),
+              Text(conflictHeading, style: AppUiType.sectionTitle(c)),
+              const SizedBox(height: AppUiSpace.s8),
+              UiRadio<ConflictPolicy>(
+                label: '都保留',
+                subtitle: keepBothSubtitle,
                 value: ConflictPolicy.renameCopy,
+                groupValue: _conflictPolicy,
+                onChanged: (v) => setState(() => _conflictPolicy = v),
               ),
-              RadioListTile<ConflictPolicy>(
-                title: Text('覆盖已有记录'),
-                subtitle: Text('若发现同名角色，直接更新其基础小传与设定内容'),
-                value: ConflictPolicy.overwrite,
-              ),
-              RadioListTile<ConflictPolicy>(
-                title: Text('跳过同名记录'),
-                subtitle: Text('若已存在同名角色，直接忽略包内的对应角色，仅导入新增角色'),
+              UiRadio<ConflictPolicy>(
+                label: '跳过同名人物',
+                subtitle: '保留自己的，只导入没有的',
                 value: ConflictPolicy.skip,
+                groupValue: _conflictPolicy,
+                onChanged: (v) => setState(() => _conflictPolicy = v),
+              ),
+              UiRadio<ConflictPolicy>(
+                label: '覆盖同名人物',
+                subtitle: '用文件里的内容替换自己的',
+                value: ConflictPolicy.overwrite,
+                groupValue: _conflictPolicy,
+                onChanged: (v) => setState(() => _conflictPolicy = v),
               ),
             ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatPill(String label, String value) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          '$label：',
-          style: const TextStyle(fontSize: 12, color: Colors.grey),
-        ),
-        Text(
-          value,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
   Future<void> _handleImport() async {
-    if (_selectedFilePath == null) return;
+    final path = _selectedFilePath;
+    if (path == null) {
+      Navigator.of(context).pop();
+      return;
+    }
 
-    // Outlives this dialog, which may be closed before the import finishes.
     final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _isImporting = true);
 
     try {
       final service = ref.read(ocPackageServiceProvider);
       final result = await service.importPackage(
-        packagePath: _selectedFilePath!,
+        packagePath: path,
         conflictPolicy: _conflictPolicy,
         targetWorldId: widget.targetWorldId,
       );
 
-      // Invalidate all affected providers
       container.invalidate(worldsProvider);
       final targetId = widget.targetWorldId;
       if (targetId != null) {
@@ -522,21 +356,99 @@ class _OcPackageImportDialogState extends ConsumerState<OcPackageImportDialog> {
 
       if (mounted) {
         Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '导入成功！共导入 ${result.importedCharacters} 位角色、${result.importedGalleries} 张相册立绘、${result.importedTimelineEvents} 条大事件。',
-            ),
-          ),
-        );
+        showUiToast(context, '已导入 ${result.importedCharacters} 个人物');
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isImporting = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('导入失败：$e')));
+        setState(() {
+          _isImporting = false;
+          _errorMessage = e.toString();
+        });
       }
     }
+  }
+}
+
+class _DashedPickButton extends StatefulWidget {
+  final VoidCallback onPressed;
+
+  const _DashedPickButton({required this.onPressed});
+
+  @override
+  State<_DashedPickButton> createState() => _DashedPickButtonState();
+}
+
+class _DashedPickButtonState extends State<_DashedPickButton> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.uiColors;
+    return Semantics(
+      button: true,
+      label: '选择 .ocpkg 文件，导入前会先让您看看里面有什么',
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _hovered = v),
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          child: UiFocusRing(
+            show: _focused,
+            borderRadius: 14,
+            child: CustomPaint(
+              painter: UiDashedBorderPainter(
+                color: c.edge,
+                radius: 14,
+                strokeWidth: 2,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: _hovered ? c.fill : Colors.transparent,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 150),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 24,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        UiIcon(UiIconName.plus, size: 22, color: c.ink),
+                        const SizedBox(height: 6),
+                        Text(
+                          '选择 .ocpkg 文件',
+                          textAlign: TextAlign.center,
+                          style: AppUiType.body(c, weight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '导入前会先让您看看里面有什么',
+                          textAlign: TextAlign.center,
+                          style: AppUiType.caption(c),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

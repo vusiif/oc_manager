@@ -5,15 +5,16 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:oc_manager/core/design/ui/ui.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/character/character_relation_section.dart';
-import 'package:oc_manager/features/story/story_scene_dialog.dart';
 import 'package:oc_manager/features/world/chronicle_event_edit_dialog.dart';
 import 'package:oc_manager/features/world/chronicle_page.dart';
 import 'package:oc_manager/providers/character_provider.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/providers/timeline_provider.dart';
 import 'package:oc_manager/providers/world_provider.dart';
+import 'package:oc_manager/features/character/character_detail_page.dart';
+import 'package:oc_manager/features/story/story_workbench_page.dart';
 
 void main() {
   late AppDatabase db;
@@ -69,7 +70,7 @@ void main() {
 
   group('Batch A3-part2 Dropdown Safety Tests', () {
     testWidgets(
-      'CharacterRelationSection opens edit dialog for 亲子 and custom relation type 宿命羁绊 without AssertionError',
+      'Character edit page opens relation dialog for 亲子 and custom relation type 宿命羁绊 without AssertionError',
       (tester) async {
         await db.relationDao.createRelation(
           const RelationsCompanion(
@@ -90,54 +91,61 @@ void main() {
           ),
         );
 
+        tester.view.physicalSize = const Size(1200, 2600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [databaseProvider.overrideWithValue(db)],
             child: const MaterialApp(
-              home: Scaffold(
-                body: CharacterRelationSection(worldId: 1, characterId: 101),
+              home: CharacterDetailPage(
+                worldId: 1,
+                characterId: 101,
+                initialEditing: true,
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('亲子'), findsOneWidget);
-        expect(find.text('宿命羁绊'), findsOneWidget);
-        final editButtons = find.byIcon(Icons.edit);
-        expect(editButtons, findsNWidgets(2));
-
-        // Open edit dialog for '亲子'
-        await tester.tap(editButtons.at(0));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(find.text('编辑关系'), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('亲子'),
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(find.text('取消'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-
-        // Open edit dialog for custom type '宿命羁绊' and save
-        await tester.tap(editButtons.at(1));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(find.text('编辑关系'), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('宿命羁绊'),
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(find.text('保存'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
+        final editButtons = find.text('编辑');
+        for (final type in ['亲子', '宿命羁绊']) {
+          final row = find.textContaining(type);
+          expect(row, findsOneWidget);
+          // The "编辑" button on the same line as this relation.
+          final rowY = tester.getCenter(row).dy;
+          final button = editButtons.evaluate().toList().indexWhere(
+            (e) =>
+                (tester.getCenter(find.byElementPredicate((x) => x == e)).dy -
+                        rowY)
+                    .abs() <
+                24,
+          );
+          expect(button, isNonNegative);
+          await tester.tap(editButtons.at(button));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.text('编辑关系'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(UiDialog),
+              matching: find.text(type),
+            ),
+            findsOneWidget,
+          );
+          // Leave the first one alone and save the other unchanged.
+          final close = find.descendant(
+            of: find.byType(UiDialog),
+            matching: find.text(type == '亲子' ? '取消' : '保存'),
+          );
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.text('编辑关系'), findsNothing);
+        }
+        final saved = await db.relationDao.getRelationsByCharacter(101);
+        expect(saved.map((r) => r.relationType).toSet(), {'亲子', '宿命羁绊'});
+        expect(saved.map((r) => r.note).toSet(), {'父女关系', '自定义关系类型'});
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));
@@ -145,7 +153,7 @@ void main() {
     );
 
     testWidgets(
-      'StorySceneDialog opens existing scene with missing povCharacterId and locationId without AssertionError and clears stale IDs on save',
+      'Story page edits a scene whose POV character, place and cast are gone and clears them on save',
       (tester) async {
         final workId = await db.storyDao.createWork(
           StoryWorksCompanion.insert(worldId: 1, title: '冰封纪元'),
@@ -153,62 +161,47 @@ void main() {
         final chapterId = await db.storyDao.createChapter(
           StoryChaptersCompanion.insert(workId: workId, title: '第一章'),
         );
+        await db.customStatement('PRAGMA foreign_keys = OFF');
         final sceneId = await db.storyDao.createScene(
           StoryScenesCompanion.insert(
             chapterId: chapterId,
             title: '失落的密室',
+            povCharacterId: const Value(9999),
+            locationId: const Value(8888),
             characterIds: const Value('{corrupt-json'),
           ),
         );
-        final persistedScene = (await db.storyDao.getSceneById(sceneId))!;
-        final staleScene = persistedScene.copyWith(
-          povCharacterId: const Value(9999),
-          locationId: const Value(8888),
-        );
+        await db.customStatement('PRAGMA foreign_keys = ON');
 
-        int? savedSceneId;
+        tester.view.physicalSize = const Size(1280, 1800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [databaseProvider.overrideWithValue(db)],
             child: MaterialApp(
-              home: Scaffold(
-                body: Builder(
-                  builder: (context) => ElevatedButton(
-                    onPressed: () async {
-                      savedSceneId = await StorySceneDialog.show(
-                        context,
-                        worldId: 1,
-                        chapterId: chapterId,
-                        scene: staleScene,
-                      );
-                    },
-                    child: const Text('编辑场景'),
-                  ),
-                ),
-              ),
+              home: StoryWorkbenchPage(worldId: 1, initialSceneId: sceneId),
             ),
           ),
         );
-
-        await tester.tap(find.text('编辑场景'));
         await tester.pumpAndSettle();
+        expect((await db.storyDao.getSceneById(sceneId))?.povCharacterId, 9999);
 
-        expect(tester.takeException(), isNull);
-        expect(find.text('编辑场景分镜'), findsOneWidget);
-        expect(find.text('原关联 POV 人物已不存在，保存将清空此关联'), findsOneWidget);
-        expect(find.text('原关联百科地点已不存在，保存将清空此关联'), findsOneWidget);
-
-        await tester.tap(find.text('确定'));
+        await tester.tap(find.text('编辑'));
         await tester.pumpAndSettle();
-
         expect(tester.takeException(), isNull);
-        expect(savedSceneId, equals(sceneId));
-        final updatedScene = await db.storyDao.getSceneById(sceneId);
-        expect(updatedScene?.povCharacterId, isNull);
-        expect(updatedScene?.locationId, isNull);
+        expect(find.text('不指定'), findsOneWidget);
+
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final saved = await db.storyDao.getSceneById(sceneId);
+        expect(saved?.povCharacterId, isNull);
+        expect(saved?.locationId, isNull);
+        expect(saved?.characterIds, '[]');
 
         await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(seconds: 6));
       },
     );
 
@@ -261,42 +254,47 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('修撰编年史纪事'), findsOneWidget);
+        expect(find.text('编辑事件'), findsOneWidget);
         expect(find.text('原关联角色已不存在，保存将清空此关联'), findsOneWidget);
 
-        final sortField = find.widgetWithText(TextFormField, '排序权重 (可选)');
+        final sortField = find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is UiTextField && w.label == '同一时间里排第几',
+          ),
+          matching: find.byType(EditableText),
+        );
         expect(sortField, findsOneWidget);
         await tester.ensureVisible(sortField);
         await tester.pumpAndSettle();
 
         // Reject NaN
         await tester.enterText(sortField, 'NaN');
-        await tester.tap(find.text('保存修改'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
         expect(find.text('请输入有效的有限数字'), findsOneWidget);
-        expect(find.text('修撰编年史纪事'), findsOneWidget);
+        expect(find.text('编辑事件'), findsOneWidget);
 
         // Reject Infinity
         await tester.enterText(sortField, 'Infinity');
-        await tester.tap(find.text('保存修改'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
         expect(find.text('请输入有效的有限数字'), findsOneWidget);
-        expect(find.text('修撰编年史纪事'), findsOneWidget);
+        expect(find.text('编辑事件'), findsOneWidget);
 
         // Reject -Infinity
         await tester.enterText(sortField, '-Infinity');
-        await tester.tap(find.text('保存修改'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
         expect(find.text('请输入有效的有限数字'), findsOneWidget);
-        expect(find.text('修撰编年史纪事'), findsOneWidget);
+        expect(find.text('编辑事件'), findsOneWidget);
 
         // Accept valid finite number and clear deleted characterId
         await tester.enterText(sortField, '2.5');
-        await tester.tap(find.text('保存修改'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('修撰编年史纪事'), findsNothing);
+        expect(find.text('编辑事件'), findsNothing);
         final updatedEvent = await db.timelineDao.getEventById(eventId);
         expect(updatedEvent?.characterId, isNull);
         expect(updatedEvent?.sortOrder, equals(2.5));
@@ -368,19 +366,19 @@ void main() {
         charsController.add([charA, charB]);
         await tester.pumpAndSettle();
 
-        // Select character filter for charA
-        await tester.tap(find.byType(DropdownButton<int?>));
+        // Select character filter for charA via 3.0 "按人物看" menu
+        await tester.tap(find.text('按人物看'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('人物: 阿尔萨斯').last);
+        await tester.tap(find.text('阿尔萨斯'));
         await tester.pumpAndSettle();
-        expect(find.text('人物: 阿尔萨斯'), findsOneWidget);
+        expect(find.text('和阿尔萨斯有关'), findsOneWidget);
 
         // Emit updated characters list without charA (deleted)
         charsController.add([charB]);
         await tester.pumpAndSettle();
 
         expect(tester.takeException(), isNull);
-        expect(find.text('全域视角 (含人物与世界)'), findsOneWidget);
+        expect(find.text('按人物看'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));

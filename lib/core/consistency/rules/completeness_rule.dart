@@ -180,7 +180,7 @@ class CompletenessRule extends ConsistencyRule {
               category: category,
               severity: IssueSeverity.info,
               title: '百科词条未明确分类',
-              description: '百科实体 “${lore.name}” 目前处于未分类或默认状态，不利于多维度世界观知识索引。',
+              description: '百科词条 “${lore.name}” 目前处于未分类或默认状态，不利于按分类查找。',
               suggestion: '在百科编辑中将其归入地点、组织、种族、物品、能力等专属分类。',
               evidence:
                   '当前分类: ${entityTypeStr.isEmpty ? '未填写' : entityTypeStr}',
@@ -202,7 +202,7 @@ class CompletenessRule extends ConsistencyRule {
               category: category,
               severity: IssueSeverity.info,
               title: '百科词条内容为空',
-              description: '百科实体 “${lore.name}” 缺少摘要与正文详述，建议丰富世界观背景。',
+              description: '百科词条 “${lore.name}” 缺少摘要与正文详述，建议丰富世界观背景。',
               suggestion: '在百科详情中补充摘要介绍或正文设定；若为规划中占位条目，可在名称或标签中注明 “待补充”。',
               evidence: '摘要与正文字数均为 0',
               targetType: 'lore',

@@ -14,6 +14,9 @@ class OcAvatar extends StatefulWidget {
   final bool isDraft;
   final bool solidFallback;
 
+  /// Shown instead of the first letter when there is no image.
+  final Widget? fallback;
+
   const OcAvatar({
     super.key,
     required this.avatarPath,
@@ -24,6 +27,7 @@ class OcAvatar extends StatefulWidget {
     this.borderRadius = 8.0,
     this.isDraft = false,
     this.solidFallback = false,
+    this.fallback,
   });
 
   @override
@@ -86,8 +90,10 @@ class _OcAvatarState extends State<OcAvatar> {
         width: widget.size,
         height: widget.size,
         fit: BoxFit.cover,
+        // Portraits are taller than wide and the face is at the top. Setting
+        // the height as well would squash them into a square.
+        alignment: Alignment.topCenter,
         cacheWidth: pixelSize,
-        cacheHeight: pixelSize,
         errorBuilder: (context, error, stackTrace) =>
             _buildFallback(genderColor, initial),
       );
@@ -121,6 +127,7 @@ class _OcAvatarState extends State<OcAvatar> {
   }
 
   Widget _buildFallback(Color genderColor, String initial) {
+    if (widget.fallback != null) return widget.fallback!;
     if (widget.solidFallback) {
       final baseColor = widget.isDraft ? Colors.grey.shade500 : genderColor;
       return Container(

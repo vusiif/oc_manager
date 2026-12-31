@@ -21,9 +21,7 @@ class SampleWorldService {
       final worldId = await db.worldDao.createWorld(
         WorldsCompanion(
           name: Value(worldName),
-          description: const Value(
-            '官方示例世界观：近未来星际拓荒时代，包含核心角色小传、维基双链、雷达属性与可视化关系图谱。',
-          ),
+          description: const Value('官方示例世界观：近未来星际拓荒时代，包含人物小传、互相链接、能力图和人物关系图。'),
         ),
       );
 

@@ -1,17 +1,16 @@
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oc_manager/core/design/components/oc_avatar.dart';
-import 'package:oc_manager/core/design/components/oc_draggable.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/sidebar/tree_sidebar.dart';
 import 'package:oc_manager/features/world/views/world_table_view.dart';
+import 'package:oc_manager/features/world/world_detail_page.dart';
+import 'package:oc_manager/features/world/world_people_state.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 
 void main() {
-  group('OPT-03: TreeSidebar & WorldTableView Virtualization', () {
+  group('OPT-03: Character List & WorldTableView Virtualization', () {
     late AppDatabase db;
 
     setUp(() {
@@ -23,9 +22,9 @@ void main() {
     });
 
     testWidgets(
-      'TreeSidebar virtualizes 1,000 ungrouped characters on expand and preserves selection & collapse',
+      'WorldDetailPage virtualizes 1,000 ungrouped characters and preserves selection',
       (tester) async {
-        tester.view.physicalSize = const Size(800, 600);
+        tester.view.physicalSize = const Size(1000, 600);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() {
           tester.view.resetPhysicalSize();
@@ -34,72 +33,53 @@ void main() {
 
         final worldId = await db
             .into(db.worlds)
-            .insert(WorldsCompanion.insert(name: '千人侧栏测试世界'));
+            .insert(WorldsCompanion.insert(name: '千人列表测试世界'));
 
+        final baseTime = DateTime(2026, 12, 12);
         await db.batch((batch) {
           batch.insertAll(db.characters, [
             for (var i = 1; i <= 1000; i++)
               CharactersCompanion.insert(
                 worldId: worldId,
                 name: '未分组角色_${i.toString().padLeft(4, '0')}',
+                updatedAt: drift.Value(baseTime.subtract(Duration(minutes: i))),
               ),
           ]);
         });
 
-        int? selectedWorldId;
-        int? selectedGroupId;
         int? selectedCharId;
 
         await tester.pumpWidget(
           ProviderScope(
             overrides: [databaseProvider.overrideWithValue(db)],
             child: MaterialApp(
-              home: Scaffold(
-                body: TreeSidebar(
-                  selectedWorldId: worldId,
-                  onSelectLocation: (w, g, c) {
-                    selectedWorldId = w;
-                    selectedGroupId = g;
-                    selectedCharId = c;
-                  },
-                ),
+              home: WorldDetailPage(
+                worldId: worldId,
+                onCharacterSelected: (c) => selectedCharId = c,
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        // Initially collapsed: no character rows built.
-        expect(find.text('千人侧栏测试世界'), findsOneWidget);
-        expect(find.byType(OcDraggable<int>), findsNothing);
-
-        // Expand the world node.
-        await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded).first);
+        // Filter to 未分组 chip
+        await tester.tap(find.text('未分组'));
         await tester.pumpAndSettle();
 
-        // Only viewport + cacheExtent rows should be constructed (far fewer than 100).
-        final builtRows = tester.widgetList<OcDraggable<int>>(
-          find.byType(OcDraggable<int>),
+        final builtCards = tester.widgetList<WorldPortraitCard>(
+          find.byType(WorldPortraitCard),
         );
-        expect(builtRows.length, greaterThan(0));
+        expect(builtCards.length, greaterThan(0));
         expect(
-          builtRows.length,
+          builtCards.length,
           lessThan(100),
           reason:
-              'WorldTreeNode must virtualize 1,000 ungrouped character rows',
+              'WorldDetailPage must virtualize 1,000 ungrouped character cards',
         );
 
-        // Tapping a visible character row invokes onSelectLocation.
         await tester.tap(find.text('未分组角色_0001'));
         await tester.pumpAndSettle();
-        expect(selectedWorldId, equals(worldId));
-        expect(selectedGroupId, isNull);
         expect(selectedCharId, isNotNull);
-
-        // Collapsing removes all character rows again.
-        await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded).first);
-        await tester.pumpAndSettle();
-        expect(find.byType(OcDraggable<int>), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(milliseconds: 100));
@@ -107,9 +87,9 @@ void main() {
     );
 
     testWidgets(
-      'TreeSidebar virtualizes 1,000 grouped characters inside an expanded GroupTreeNode',
+      'WorldDetailPage virtualizes 1,000 grouped characters inside a selected group filter',
       (tester) async {
-        tester.view.physicalSize = const Size(800, 600);
+        tester.view.physicalSize = const Size(1000, 600);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() {
           tester.view.resetPhysicalSize();
@@ -123,6 +103,7 @@ void main() {
             .into(db.groups)
             .insert(GroupsCompanion.insert(worldId: worldId, name: '千人军团'));
 
+        final baseTime = DateTime(2026, 12, 12);
         await db.batch((batch) {
           batch.insertAll(db.characters, [
             for (var i = 1; i <= 1000; i++)
@@ -130,6 +111,7 @@ void main() {
                 id: drift.Value(i),
                 worldId: worldId,
                 name: '军团成员_${i.toString().padLeft(4, '0')}',
+                updatedAt: drift.Value(baseTime.subtract(Duration(minutes: i))),
               ),
           ]);
           batch.insertAll(db.characterGroups, [
@@ -138,54 +120,36 @@ void main() {
           ]);
         });
 
-        int? selectedWorldId;
-        int? selectedGroupId;
         int? selectedCharId;
 
         await tester.pumpWidget(
           ProviderScope(
             overrides: [databaseProvider.overrideWithValue(db)],
             child: MaterialApp(
-              home: Scaffold(
-                body: TreeSidebar(
-                  selectedWorldId: worldId,
-                  onSelectLocation: (w, g, c) {
-                    selectedWorldId = w;
-                    selectedGroupId = g;
-                    selectedCharId = c;
-                  },
-                ),
+              home: WorldDetailPage(
+                worldId: worldId,
+                onCharacterSelected: (c) => selectedCharId = c,
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        // Expand world first -> group row appears, 0 ungrouped character rows.
-        await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded).first);
-        await tester.pumpAndSettle();
-        expect(find.text('千人军团'), findsOneWidget);
-        expect(find.byType(OcDraggable<int>), findsNothing);
-
-        // Expand group -> member rows are virtualized.
-        await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded).first);
+        await tester.tap(find.text('千人军团'));
         await tester.pumpAndSettle();
 
-        final builtRows = tester.widgetList<OcDraggable<int>>(
-          find.byType(OcDraggable<int>),
+        final builtCards = tester.widgetList<WorldPortraitCard>(
+          find.byType(WorldPortraitCard),
         );
-        expect(builtRows.length, greaterThan(0));
+        expect(builtCards.length, greaterThan(0));
         expect(
-          builtRows.length,
+          builtCards.length,
           lessThan(100),
-          reason: 'GroupTreeNode must virtualize 1,000 grouped character rows',
+          reason: 'Group filter must virtualize 1,000 grouped character cards',
         );
 
-        // Tap first visible member inside group.
         await tester.tap(find.text('军团成员_0001'));
         await tester.pumpAndSettle();
-        expect(selectedWorldId, equals(worldId));
-        expect(selectedGroupId, equals(groupId));
         expect(selectedCharId, equals(1));
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -216,7 +180,7 @@ void main() {
                 worldId: worldId,
                 name: '角色_${i.toString().padLeft(3, '0')}',
                 gender: drift.Value(i.isEven ? '女' : '男'),
-                status: const drift.Value(1), // 构思草稿
+                status: const drift.Value(1), // 草稿
                 updatedAt: drift.Value(baseTime.subtract(Duration(minutes: i))),
               ),
           ]);
@@ -240,39 +204,39 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Viewport virtualization: far fewer than 50 OcAvatars built for a 50-row page.
-        final builtAvatars = tester.widgetList<OcAvatar>(find.byType(OcAvatar));
-        expect(builtAvatars.length, greaterThan(0));
+        // Viewport virtualization: far fewer than 50 status triggers built for a 50-row page.
+        final builtStatusCells = find.byTooltip('切换创作状态').evaluate();
+        expect(builtStatusCells.length, greaterThan(0));
         expect(
-          builtAvatars.length,
+          builtStatusCells.length,
           lessThan(35),
           reason:
               'WorldTableView ListView.builder must only build visible rows',
         );
 
-        // Pagination bar & default sort (updatedAt desc -> 角色_001 first)
+        // Pagination bar & default order
         expect(find.text('第 1 / 3 页 · 共 120 条'), findsOneWidget);
         expect(find.text('角色_001'), findsOneWidget);
 
-        // Tap row to select character
+        // Tap row name to select character
         await tester.tap(find.text('角色_001'));
         await tester.pumpAndSettle();
         expect(tappedCharId, equals(1));
 
-        // In-place status change via PopupMenuButton
-        await tester.tap(find.byTooltip('切换创作阶段').first);
+        // In-place status change via 3.0 menu
+        await tester.tap(find.byTooltip('切换创作状态').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('已定稿').last);
+        await tester.tap(find.text('定稿').last);
         await tester.pumpAndSettle();
         final updated = await db.characterDao.getCharacterById(1);
         expect(updated.status, equals(2));
 
-        // Sort by 姓名 ascending -> 角色_001 first; tap again -> descending -> 角色_120 first
-        await tester.tap(find.text('姓名'));
+        // Sort by 名字 ascending -> 角色_001 first; tap again -> descending -> 角色_120 first
+        await tester.tap(find.text('名字'));
         await tester.pumpAndSettle();
         expect(find.text('角色_001'), findsOneWidget);
 
-        await tester.tap(find.text('姓名'));
+        await tester.tap(find.text('名字'));
         await tester.pumpAndSettle();
         expect(find.text('角色_120'), findsOneWidget);
 

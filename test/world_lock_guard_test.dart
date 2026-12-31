@@ -103,15 +103,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('已开启只读防误改锁定'), findsOneWidget);
-        expect(find.text('一键解锁'), findsOneWidget);
-        expect(find.text('已只读锁定'), findsOneWidget);
+        expect(find.text('已锁定，只能查看'), findsOneWidget);
+        expect(find.text('解除锁定'), findsOneWidget);
+        expect(find.text('新建人物'), findsNothing);
 
         // Tap one-click unlock
-        await tester.tap(find.text('一键解锁'));
+        await tester.tap(find.text('解除锁定'));
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('已开启只读防误改锁定'), findsNothing);
+        expect(find.text('已锁定，只能查看'), findsNothing);
         expect(find.text('新建人物'), findsOneWidget);
 
         // Flush Drift StreamQueryStore close timers and SnackBar timers before tearDown

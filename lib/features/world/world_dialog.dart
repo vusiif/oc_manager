@@ -1,9 +1,13 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../core/design/ui/ui.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/world_provider.dart';
 
+/// 3.0 Create / Edit World dialog (`a-07`):
+/// - Create title: "新建世界观", primary action: "新建" (pops with created world ID)
+/// - Edit title: "世界观资料", primary action: "保存" (pops with `true`)
 class WorldDialog extends ConsumerStatefulWidget {
   final World? world;
 
@@ -16,6 +20,10 @@ class WorldDialog extends ConsumerStatefulWidget {
 class _WorldDialogState extends ConsumerState<WorldDialog> {
   late final TextEditingController _nameController;
   late final TextEditingController _descController;
+  final FocusNode _nameFocus = FocusNode();
+
+  String? _nameError;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -30,6 +38,7 @@ class _WorldDialogState extends ConsumerState<WorldDialog> {
   void dispose() {
     _nameController.dispose();
     _descController.dispose();
+    _nameFocus.dispose();
     super.dispose();
   }
 
@@ -37,91 +46,83 @@ class _WorldDialogState extends ConsumerState<WorldDialog> {
   Widget build(BuildContext context) {
     final isEditing = widget.world != null;
 
-    return AlertDialog(
-      title: Text(isEditing ? '编辑世界观' : '创建世界观'),
-      content: Column(
+    return UiDialog(
+      title: isEditing ? '世界观资料' : '新建世界观',
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          TextField(
+          UiTextField(
+            label: '名字',
             controller: _nameController,
-            maxLength: 100,
-            buildCounter:
-                (_, {required currentLength, required isFocused, maxLength}) =>
-                    null,
-            decoration: const InputDecoration(
-              labelText: '世界观名称',
-              hintText: '例如：魔法大陆',
-            ),
+            focusNode: _nameFocus,
             autofocus: true,
+            errorText: _nameError,
+            onChanged: (_) {
+              if (_nameError != null) {
+                setState(() => _nameError = null);
+              }
+            },
+            onSubmitted: (_) => _save(),
           ),
-          const SizedBox(height: 16),
-          TextField(
+          const SizedBox(height: AppUiSpace.s14),
+          UiTextField(
+            label: '简介',
             controller: _descController,
-            maxLength: 500,
-            buildCounter:
-                (_, {required currentLength, required isFocused, maxLength}) =>
-                    null,
-            decoration: const InputDecoration(
-              labelText: '描述（可选）',
-              hintText: '简要描述这个世界观',
-            ),
-            maxLines: 3,
+            placeholder: '可以不写',
+            minLines: 3,
+            maxLines: 5,
           ),
         ],
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
+        UiButton.quiet(
+          label: '取消',
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
         ),
-        ElevatedButton(onPressed: _save, child: Text(isEditing ? '保存' : '创建')),
+        UiButton.primary(
+          label: isEditing ? '保存' : '新建',
+          onPressed: _isSaving ? null : _save,
+        ),
       ],
     );
   }
 
   Future<void> _save() async {
+    if (_isSaving) return;
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请输入世界观名称')));
+      setState(() => _nameError = '先起个名字');
+      _nameFocus.requestFocus();
       return;
     }
     if (name.length > 100) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('世界观名称长度不能超过 100 个字符')));
+      setState(() => _nameError = '名字不能超过 100 个字');
+      _nameFocus.requestFocus();
       return;
     }
 
+    setState(() {
+      _isSaving = true;
+      _nameError = null;
+    });
+
     try {
       final actions = ref.read(worldActionsProvider);
-      if (widget.world != null) {
-        await actions.update(
-          widget.world!.id,
-          name,
-          description: _descController.text.trim().isEmpty
-              ? null
-              : _descController.text.trim(),
-        );
-      } else {
-        await actions.create(
-          name,
-          description: _descController.text.trim().isEmpty
-              ? null
-              : _descController.text.trim(),
-        );
-      }
+      final desc = _descController.text.trim();
+      final descValue = desc.isEmpty ? null : desc;
 
-      if (mounted) {
-        Navigator.pop(context);
+      if (widget.world != null) {
+        await actions.update(widget.world!.id, name, description: descValue);
+        if (mounted) Navigator.of(context).pop(true);
+      } else {
+        final newId = await actions.create(name, description: descValue);
+        if (mounted) Navigator.of(context).pop(newId);
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('保存世界观失败: $e')));
-      }
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      showUiToast(context, '保存失败：$e');
     }
   }
 }

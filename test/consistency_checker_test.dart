@@ -270,18 +270,19 @@ void main() {
 
         await tester.pumpAndSettle();
 
-        // Verify title & world name
-        expect(find.text('世界设定一致性检查器'), findsOneWidget);
-        expect(find.textContaining('艾泽拉斯'), findsWidgets);
+        // Verify 3.0 title & filter bar
+        expect(find.text('检查设定矛盾'), findsOneWidget);
+        expect(find.textContaining('待处理 '), findsOneWidget);
+        expect(find.textContaining('处理过 '), findsOneWidget);
+        expect(find.text('全部程度'), findsOneWidget);
 
-        // Verify health overview score card exists
-        expect(find.textContaining('健康指数'), findsOneWidget);
-
-        // Verify filter chips exist
-        expect(find.textContaining('全部'), findsOneWidget);
-        expect(find.textContaining('严重矛盾'), findsOneWidget);
-        expect(find.textContaining('逻辑警告'), findsOneWidget);
-        expect(find.textContaining('设定建议'), findsOneWidget);
+        // Open severity dropdown menu and verify 3.0 plain-language levels
+        await tester.tap(find.text('全部程度'));
+        await tester.pumpAndSettle();
+        expect(find.text('全部'), findsOneWidget);
+        expect(find.text('要改'), findsOneWidget);
+        expect(find.text('可能有问题'), findsOneWidget);
+        expect(find.text('建议'), findsOneWidget);
       },
     );
   });

@@ -29,10 +29,8 @@ import 'package:oc_manager/features/relation_editor/export/scene_exporter.dart';
 import 'package:oc_manager/features/relation_editor/geometry/scene_geometry_builder.dart';
 import 'package:oc_manager/features/relation_editor/geometry/scene_hit_tester.dart';
 import 'package:oc_manager/features/relation_editor/rendering/relation_canvas_painter.dart';
-import 'package:oc_manager/features/sidebar/tree_sidebar.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_layout_engine.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_models.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_painter.dart';
 import 'package:oc_manager/features/world/lore_encyclopedia_page.dart';
 import 'package:oc_manager/features/world/views/world_kanban_view.dart';
 import 'package:oc_manager/features/world/views/world_table_view.dart';
@@ -40,6 +38,9 @@ import 'package:oc_manager/features/world/world_detail_page.dart';
 import 'package:oc_manager/providers/backlink_provider.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:path/path.dart' as p;
+import 'package:oc_manager/features/world/widgets/graph_viewport.dart';
+import 'package:oc_manager/core/design/ui/ui.dart';
+import 'package:oc_manager/core/theme/app_theme.dart';
 
 Future<int> _seedFullWorld(
   AppDatabase db, {
@@ -584,97 +585,120 @@ void main() {
       }
     });
 
-    test('3. Knowledge Network Layout & Painter (200N / 500N / 1000N)', () {
-      for (final spec in const [
-        (nodes: 200, edges: 500),
-        (nodes: 500, edges: 1200),
-        (nodes: 1000, edges: 2500),
-      ]) {
-        final nodes = <NetworkNode>[
-          for (var i = 0; i < spec.nodes; i++)
-            NetworkNode(
-              id: 'n_$i',
-              rawId: i,
-              type: NetworkNodeType.values[i % NetworkNodeType.values.length],
-              label: '节点_$i',
-              subtitle: '摘要',
-            ),
-        ];
-        final edges = <NetworkEdge>[
-          for (var i = 0; i < spec.edges; i++)
-            NetworkEdge(
-              id: 'e_$i',
-              fromId: 'n_${i % spec.nodes}',
-              toId: 'n_${(i * 13 + 1) % spec.nodes}',
-              label: '关联',
-              type: NetworkEdgeType.values[i % NetworkEdgeType.values.length],
-            ),
-        ];
+    testWidgets(
+      '3. Knowledge Network Layout & Graph (200N / 300N / 500N / 1000N)',
+      (tester) async {
+        for (final spec in const [
+          (nodes: 200, edges: 500),
+          (nodes: 300, edges: 750),
+          (nodes: 500, edges: 1200),
+          (nodes: 1000, edges: 2500),
+        ]) {
+          final nodes = <NetworkNode>[
+            for (var i = 0; i < spec.nodes; i++)
+              NetworkNode(
+                id: 'n_$i',
+                rawId: i,
+                type: NetworkNodeType.values[i % NetworkNodeType.values.length],
+                label: '节点_$i',
+                subtitle: '摘要',
+              ),
+          ];
+          final edges = <NetworkEdge>[
+            for (var i = 0; i < spec.edges; i++)
+              NetworkEdge(
+                id: 'e_$i',
+                fromId: 'n_${i % spec.nodes}',
+                toId: 'n_${(i * 13 + 1) % spec.nodes}',
+                label: '关联',
+                type: NetworkEdgeType.values[i % NetworkEdgeType.values.length],
+              ),
+          ];
 
-        late Map<String, Offset> pos;
-        _benchSync(
-          'KN[${spec.nodes}N/${spec.edges}E].Layout(galaxy)',
-          () {
-            pos = KnowledgeNetworkLayoutEngine.computeLayout(
-              mode: NetworkLayoutMode.galaxy,
-              nodes: nodes,
-              edges: edges,
+          late Map<String, Offset> pos;
+          _benchSync(
+            'KN[${spec.nodes}N/${spec.edges}E].Layout(galaxy)',
+            () {
+              pos = KnowledgeNetworkLayoutEngine.computeLayout(
+                mode: NetworkLayoutMode.galaxy,
+                nodes: nodes,
+                edges: edges,
+              );
+            },
+            warmup: 1,
+            runs: 5,
+          );
+          _benchSync(
+            'KN[${spec.nodes}N/${spec.edges}E].Layout(force_60iter)',
+            () {
+              pos = KnowledgeNetworkLayoutEngine.computeLayout(
+                mode: NetworkLayoutMode.force,
+                nodes: nodes,
+                edges: edges,
+              );
+            },
+            warmup: 0,
+            runs: 3,
+          );
+
+          // The graph as the encyclopedia shows it: the first frame with
+          // everything in view, zooming until names and labels appear, and
+          // moving it around in that state.
+          final controller = GraphViewportController();
+          final name = 'KN[${spec.nodes}N/${spec.edges}E].Graph';
+          await _benchAsync('$name(first_frame_all)', () async {
+            await tester.pumpWidget(const SizedBox());
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: AppTheme.lightTheme(),
+                home: GraphViewport(
+                  controller: controller,
+                  nodes: [
+                    for (final n in nodes)
+                      GraphViewNode(
+                        id: n.id,
+                        name: n.label,
+                        picture: (d) =>
+                            UiAvatar(avatarPath: null, name: n.label, size: d),
+                        onTap: () {},
+                      ),
+                  ],
+                  edges: [
+                    for (final e in edges)
+                      GraphViewEdge(
+                        fromId: e.fromId,
+                        toId: e.toId,
+                        label: e.label,
+                      ),
+                  ],
+                  layoutKey: const [],
+                  computeLayout: (size) => fillGraphLayout(pos, size, 72),
+                ),
+              ),
             );
-          },
-          warmup: 1,
-          runs: 5,
-        );
-        _benchSync(
-          'KN[${spec.nodes}N/${spec.edges}E].Layout(force_60iter)',
-          () {
-            pos = KnowledgeNetworkLayoutEngine.computeLayout(
-              mode: NetworkLayoutMode.force,
-              nodes: nodes,
-              edges: edges,
+          }, runs: 3);
+          await _benchAsync(
+            '$name(zoom_to_1x)',
+            () async {
+              controller.show(nodes.first.id);
+              await tester.pump();
+              await tester.pump(const Duration(seconds: 1));
+            },
+            warmup: 0,
+            runs: 1,
+          );
+          await _benchAsync('$name(pan_frame_1x)', () async {
+            await tester.drag(
+              find.byType(GraphViewport),
+              const Offset(-40, -30),
             );
-          },
-          warmup: 0,
-          runs: 3,
-        );
-
-        final nodeMap = {for (final n in nodes) n.id: n};
-        final painterFull = KnowledgeNetworkPainter(
-          edges: edges,
-          positions: pos,
-          nodes: nodeMap,
-          scale: 1.0,
-          visibleRect: const Rect.fromLTWH(960, 800, 1280, 800),
-        );
-        _benchSync(
-          'KN[${spec.nodes}N/${spec.edges}E].Painter(1.0x_culled)',
-          () {
-            final rec = ui.PictureRecorder();
-            painterFull.paint(Canvas(rec), const Size(1280, 800));
-            rec.endRecording().dispose();
-          },
-          warmup: 1,
-          runs: 5,
-        );
-
-        final painterOverview = KnowledgeNetworkPainter(
-          edges: edges,
-          positions: pos,
-          nodes: nodeMap,
-          scale: 0.2,
-          visibleRect: null,
-        );
-        _benchSync(
-          'KN[${spec.nodes}N/${spec.edges}E].Painter(0.2x_overview_all)',
-          () {
-            final rec = ui.PictureRecorder();
-            painterOverview.paint(Canvas(rec), const Size(1280, 800));
-            rec.endRecording().dispose();
-          },
-          warmup: 1,
-          runs: 3,
-        );
-      }
-    });
+            await tester.pump();
+          });
+          await tester.pumpWidget(const SizedBox());
+        }
+      },
+      semanticsEnabled: false,
+    );
 
     test('4. Consistency, Analytics, WikiLinks & Diff Engines', () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -964,28 +988,24 @@ void main() {
         '${swLore.elapsedMilliseconds}ms',
       );
 
-      // 6E. TreeSidebar (expanding 1 world with 1,000 ungrouped characters)
+      // 6E. WorldDetailPage group filter switch (1,000 characters)
       await tester.pumpWidget(
         ProviderScope(
           overrides: [databaseProvider.overrideWithValue(db)],
-          child: MaterialApp(
-            home: Scaffold(
-              body: TreeSidebar(
-                selectedWorldId: worldId,
-                onSelectLocation: (_, _, _) {},
-              ),
-            ),
-          ),
+          child: MaterialApp(home: WorldDetailPage(worldId: worldId)),
         ),
       );
       await tester.pumpAndSettle();
-      final swExpand = Stopwatch()..start();
-      await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded).first);
-      await tester.pumpAndSettle();
-      swExpand.stop();
+      final swFilter = Stopwatch()..start();
+      final ungroupedChip = find.textContaining('未分组');
+      if (ungroupedChip.evaluate().isNotEmpty) {
+        await tester.tap(ungroupedChip.first);
+        await tester.pumpAndSettle();
+      }
+      swFilter.stop();
       debugPrint(
-        '[PERF] UI.TreeSidebar_expand_1000C_nonVirtualizedColumn | '
-        '${swExpand.elapsedMilliseconds}ms',
+        '[PERF] UI.WorldDetailPage_groupSwitch_1000C | '
+        '${swFilter.elapsedMilliseconds}ms',
       );
 
       await tester.pumpWidget(const SizedBox.shrink());

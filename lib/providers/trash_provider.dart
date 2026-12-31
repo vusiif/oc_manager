@@ -6,6 +6,7 @@ import 'database_provider.dart';
 import 'group_provider.dart';
 import 'lore_provider.dart';
 import 'relation_provider.dart';
+import 'settings_provider.dart';
 import 'story_provider.dart';
 import 'template_provider.dart';
 import 'timeline_provider.dart';
@@ -51,6 +52,21 @@ class TrashActions {
   Future<void> restoreCharacter(TrashData trashItem) =>
       _characterHandler.restoreCharacter(trashItem);
 
+  /// 撤销刚才的删除：把回收站里对应的人物或世界观恢复回来。已不在回收站时返回 `false`
+  Future<bool> undoDelete({
+    required String itemType,
+    required int itemId,
+  }) async {
+    final match = (await _db.trashDao.getAllTrash())
+        .where((t) => t.itemType == itemType && t.itemId == itemId)
+        .firstOrNull;
+    if (match == null) return false;
+    itemType == 'world'
+        ? await restoreWorld(match)
+        : await restoreCharacter(match);
+    return true;
+  }
+
   /// 恢复世界观
   Future<void> restoreWorld(TrashData trashItem) =>
       _worldHandler.restoreWorld(trashItem);
@@ -69,7 +85,10 @@ class TrashActions {
 
   /// 清理超过保留期限的过期回收站条目
   Future<int> cleanExpiredTrash({DateTime? now}) async {
-    final deleted = await _db.trashDao.cleanExpiredTrash(now: now);
+    final deleted = await _db.trashDao.cleanExpiredTrash(
+      now: now,
+      autoDeleteDays: await _ref.read(trashRetentionProvider.future),
+    );
     if (deleted > 0) {
       _refresh();
     }

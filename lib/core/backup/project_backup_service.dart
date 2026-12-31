@@ -43,6 +43,37 @@ class ProjectBackupLimitException implements Exception {
   String toString() => message;
 }
 
+/// The backup was made by a newer version of the app.
+class BackupTooNewException implements Exception {
+  final int backupVersion;
+  final int supportedVersion;
+  const BackupTooNewException(this.backupVersion, this.supportedVersion);
+
+  @override
+  String toString() =>
+      '备份数据库版本 (v$backupVersion) 高于当前应用支持版本 (v$supportedVersion)，无法恢复';
+}
+
+/// The current content could not be copied first, so the restore never began.
+class PreRestoreCopyException implements Exception {
+  final Object cause;
+  const PreRestoreCopyException(this.cause);
+
+  @override
+  String toString() => '$cause';
+}
+
+/// A restore failed halfway and the previous content could not be fully put
+/// back. [keptCopyPath] is the copy made before the restore began.
+class RestoreRollbackException implements Exception {
+  final Object cause;
+  final String keptCopyPath;
+  const RestoreRollbackException(this.cause, this.keptCopyPath);
+
+  @override
+  String toString() => '$cause';
+}
+
 const allowedBackupMediaExtensions = {
   '.png',
   '.jpg',
@@ -95,7 +126,11 @@ class RestoreResult {
   /// Number of media files declared in `manifest.json` that were not present to restore.
   final int missingMediaFiles;
 
+  /// Full bundle holding the content from before the restore.
+  final String? previousContentPath;
+
   RestoreResult({
+    this.previousContentPath,
     required this.type,
     required this.restoredWorlds,
     required this.restoredCharacters,
@@ -372,7 +407,7 @@ class ProjectBackupService {
           ? integrityRows.first.values.first?.toString()
           : null;
       if (status != 'ok') {
-        throw Exception('数据库快照完整性校验失败 (PRAGMA integrity_check failed)');
+        throw Exception('备份里的数据库已损坏，无法读取');
       }
 
       _assertRequiredCoreTables(rawDb);
@@ -428,9 +463,7 @@ class ProjectBackupService {
           ? (versionRows.first.values.first as num?)?.toInt() ?? 0
           : 0;
       if (actualSchemaVersion > supportedVersion) {
-        throw Exception(
-          '备份数据库版本 (v$actualSchemaVersion) 高于当前应用支持版本 (v$supportedVersion)，无法恢复',
-        );
+        throw BackupTooNewException(actualSchemaVersion, supportedVersion);
       }
 
       return actualSchemaVersion;
@@ -635,8 +668,78 @@ class ProjectBackupService {
     return mediaCount;
   }
 
+  /// Folder next to the live data, not inside the media folder: that one is
+  /// replaced as a whole by a restore.
+  static const _preRestoreFolderName = 'oc_manager_before_restore';
+  static const _preRestoreCopiesKept = 3;
+
+  static Future<Directory> _preRestoreDir() async => Directory(
+    p.join(
+      (await getApplicationDocumentsDirectory()).path,
+      _preRestoreFolderName,
+    ),
+  );
+
+  /// Content saved before earlier restores, newest first. Each is a normal full
+  /// bundle that [restoreBackup] accepts.
+  Future<List<File>> preRestoreCopies() async {
+    final dir = await _preRestoreDir();
+    if (!await dir.exists()) return const [];
+    final files = [
+      await for (final entity in dir.list(followLinks: false))
+        if (entity is File && p.extension(entity.path) == '.zip') entity,
+    ];
+    // Names start with the time, so newest first.
+    files.sort((a, b) => p.basename(b.path).compareTo(p.basename(a.path)));
+    return files;
+  }
+
+  Future<File> _createPreRestoreCopy() async {
+    try {
+      final dir = await _preRestoreDir();
+      await dir.create(recursive: true);
+      String two(int n) => n.toString().padLeft(2, '0');
+      final t = DateTime.now();
+      final stamp =
+          '${t.year}${two(t.month)}${two(t.day)}'
+          '_${two(t.hour)}${two(t.minute)}${two(t.second)}'
+          '_${t.millisecond.toString().padLeft(3, '0')}';
+      final file = File(p.join(dir.path, '$stamp.zip'));
+      await exportFullProjectBundle(file.path);
+      return file;
+    } catch (e) {
+      throw PreRestoreCopyException(e);
+    }
+  }
+
+  /// Removes the oldest copies. [inUse] is the bundle just restored.
+  Future<void> _prunePreRestoreCopies(String inUse) async {
+    try {
+      for (final old in (await preRestoreCopies()).skip(
+        _preRestoreCopiesKept,
+      )) {
+        if (p.equals(old.path, inUse)) continue;
+        await old.delete();
+      }
+    } on FileSystemException {
+      // Tried again after the next restore.
+    }
+  }
+
+  static Future<void> _deleteFileBestEffort(File file) async {
+    try {
+      if (await file.exists()) await file.delete();
+    } on FileSystemException {
+      // Leftovers do no harm.
+    }
+  }
+
   /// Restores database and/or project media using staging extraction, integrity
   /// & checksum verification, WAL-safe rollback snapshot, and atomic dual swap.
+  ///
+  /// The current content is first saved as a full bundle that stays on disk
+  /// ([RestoreResult.previousContentPath]); without it the restore does not
+  /// begin.
   Future<RestoreResult> restoreBackup({
     required String backupPath,
     @visibleForTesting Future<void> Function()? onBeforeCommit,
@@ -650,9 +753,7 @@ class ProjectBackupService {
     );
 
     if (inspection.schemaVersion > db.schemaVersion) {
-      throw Exception(
-        '备份数据库版本 (v${inspection.schemaVersion}) 高于当前应用支持版本 (v${db.schemaVersion})，无法恢复',
-      );
+      throw BackupTooNewException(inspection.schemaVersion, db.schemaVersion);
     }
 
     final dbFolder = await getApplicationDocumentsDirectory();
@@ -718,6 +819,10 @@ class ProjectBackupService {
         hasDbRollback = true;
       }
 
+      // Kept after the restore. Needs the open database, and comes last so that
+      // it only exists if the restore really begins.
+      final previousContent = await _createPreRestoreCopy();
+
       // 3. Close active database connection before replacing DB file
       await db.close();
 
@@ -757,6 +862,7 @@ class ProjectBackupService {
           await onBeforeCommit();
         }
       } catch (e) {
+        var rolledBack = true;
         // Rollback DB: only delete rollbackBakFile after copy back to dbFile succeeds
         if (dbSwapped && hasDbRollback && await rollbackBakFile.exists()) {
           try {
@@ -765,6 +871,7 @@ class ProjectBackupService {
             await rollbackBakFile.copy(dbFile.path);
             await rollbackBakFile.delete();
           } catch (_) {
+            rolledBack = false;
             // Preserve rollbackBakFile if rollback failed so manual recovery remains possible
           }
         }
@@ -772,9 +879,15 @@ class ProjectBackupService {
         // Rollback Media
         if (mediaMovedToBackup && await mediaRollbackDir.exists()) {
           await _deleteDirectoryBestEffort(baseDir);
-          await _restoreMediaFromRollback(mediaRollbackDir, baseDir);
+          if (!await _restoreMediaFromRollback(mediaRollbackDir, baseDir)) {
+            rolledBack = false;
+          }
         }
 
+        if (!rolledBack) {
+          throw RestoreRollbackException(e, previousContent.path);
+        }
+        await _deleteFileBestEffort(previousContent);
         rethrow;
       }
 
@@ -789,6 +902,7 @@ class ProjectBackupService {
         // Overwritten by the next restore.
       }
       await _deleteDirectoryBestEffort(mediaRollbackDir);
+      await _prunePreRestoreCopies(backupPath);
 
       final missingMediaFiles =
           inspection.type == BackupType.fullProject &&
@@ -802,6 +916,7 @@ class ProjectBackupService {
         restoredCharacters: inspection.characterCount,
         restoredMediaFiles: extractedMediaCount,
         missingMediaFiles: missingMediaFiles,
+        previousContentPath: previousContent.path,
       );
     } finally {
       try {
@@ -852,15 +967,15 @@ class ProjectBackupService {
 
   /// Puts the old media back into [baseDir], which may still hold files that
   /// could not be deleted. [rollbackDir] is kept if any file fails, so manual
-  /// recovery remains possible.
-  static Future<void> _restoreMediaFromRollback(
+  /// recovery remains possible; the result then is `false`.
+  static Future<bool> _restoreMediaFromRollback(
     Directory rollbackDir,
     Directory baseDir,
   ) async {
     try {
       if (!await baseDir.exists()) {
         await rollbackDir.rename(baseDir.path);
-        return;
+        return true;
       }
     } on FileSystemException {
       // Fall through to copying file by file.
@@ -880,13 +995,28 @@ class ProjectBackupService {
           await target.parent.create(recursive: true);
           await entity.copy(target.path);
         } on FileSystemException {
-          complete = false;
+          // A file in use was never removed, so it still holds the old picture.
+          if (!await _hasSameContent(entity, target)) complete = false;
         }
       }
     } on FileSystemException {
       complete = false;
     }
     if (complete) await _deleteDirectoryBestEffort(rollbackDir);
+    return complete;
+  }
+
+  static Future<bool> _hasSameContent(File a, File b) async {
+    try {
+      if (await a.length() != await b.length()) return false;
+      final digests = await Future.wait([
+        sha256.bind(a.openRead()).first,
+        sha256.bind(b.openRead()).first,
+      ]);
+      return digests[0] == digests[1];
+    } on FileSystemException {
+      return false;
+    }
   }
 
   /// Deletes as much of [dir] as possible, skipping files that are in use.

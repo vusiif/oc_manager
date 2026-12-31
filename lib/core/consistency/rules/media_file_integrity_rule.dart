@@ -11,7 +11,7 @@ class MediaFileIntegrityRule extends ConsistencyRule {
   String get name => '多媒体本地资源存活检查';
 
   @override
-  String get description => '诊断角色头像、画廊立绘切片及百科封面的沙盒本地文件是否缺失或损坏。';
+  String get description => '检查角色头像、画廊图片和百科封面的本地图片文件是否缺失或损坏。';
 
   @override
   IssueCategory get category => IssueCategory.media;
@@ -41,7 +41,7 @@ class MediaFileIntegrityRule extends ConsistencyRule {
               category: category,
               severity: IssueSeverity.error,
               title: '角色主头像文件丢失',
-              description: '角色 “${char.name}” 绑定的本地立绘头像在沙盒磁盘上已不存在。',
+              description: '角色 “${char.name}” 绑定的本地头像图片已找不到。',
               suggestion: '请重新为该角色选择并上传头像，或清除已失效的头像引用。',
               evidence: '缺失文件相对路径: ${char.avatarPath}',
               targetType: 'character',
@@ -69,7 +69,7 @@ class MediaFileIntegrityRule extends ConsistencyRule {
             category: category,
             severity: IssueSeverity.error,
             title: '角色画廊立绘丢失',
-            description: '画廊 ID #${g.id} 对应的本地差分切片文件在沙盒磁盘上已不存在。',
+            description: '画廊图片 #${g.id} 对应的本地图片文件已找不到。',
             suggestion: '重新导入对应的立绘切片图片，或在画廊中删除无效切片。',
             evidence: '缺失画廊切片路径: ${g.imagePath}',
             targetType: 'character',
@@ -94,7 +94,7 @@ class MediaFileIntegrityRule extends ConsistencyRule {
                 category: category,
                 severity: IssueSeverity.error,
                 title: '百科图鉴封面丢失',
-                description: '百科实体 “${lore.name}” 关联的封面图片在沙盒磁盘上已不存在。',
+                description: '百科词条 “${lore.name}” 关联的封面图片已找不到。',
                 suggestion: '重新上传该词条的封面图，或在词条详情中移除封面。',
                 evidence: '缺失封面路径: ${lore.coverImagePath}',
                 targetType: 'lore',
@@ -118,7 +118,7 @@ class MediaFileIntegrityRule extends ConsistencyRule {
                 category: category,
                 severity: IssueSeverity.error,
                 title: '故事作品封面丢失',
-                description: '故事作品《${work.title}》关联的封面图片在沙盒磁盘上已不存在。',
+                description: '故事作品《${work.title}》关联的封面图片已找不到。',
                 suggestion: '重新上传该作品的封面图，或在作品设置中移除失效封面引用。',
                 evidence: '缺失封面路径: ${work.coverImagePath}',
                 targetType: 'story',

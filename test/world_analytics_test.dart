@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/native.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/core/analytics/world_analytics_engine.dart';
-import 'package:oc_manager/core/design/components/donut_chart.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/providers/character_provider.dart';
 import 'package:oc_manager/providers/relation_provider.dart';
@@ -195,39 +194,45 @@ void main() {
       expect(data.centralityRanking, isEmpty);
     });
 
-    testWidgets('DonutChart and DonutLegend render slices correctly', (
+    testWidgets('WorldAnalyticsDialog shows the right count for each group', (
       tester,
     ) async {
-      const slices = [
-        CategorySlice(label: '已定稿', count: 6, ratio: 0.6, color: Colors.green),
-        CategorySlice(label: '构思中', count: 4, ratio: 0.4, color: Colors.blue),
-      ];
-
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: Row(
-              children: [
-                DonutChart(
-                  slices: slices,
-                  centerValue: '10',
-                  centerTitle: '总计',
-                ),
-                DonutLegend(slices: slices),
-              ],
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            charactersByWorldProvider(
+              10,
+            ).overrideWith((ref) => Stream.value([charA, charB, charC, charD])),
+            relationsByWorldProvider(
+              10,
+            ).overrideWith((ref) => Future.value(const <Relation>[])),
+            groupsByWorldProvider(10).overrideWith((ref) => Stream.value([])),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: WorldAnalyticsDialog(worldId: 10, worldName: '亚瑟王传奇'),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // 验证中心数值与标题
-      expect(find.text('10'), findsOneWidget);
-      expect(find.text('总计'), findsOneWidget);
-
-      // 验证图例文本与百分比
-      expect(find.textContaining('已定稿'), findsOneWidget);
-      expect(find.textContaining('构思中'), findsOneWidget);
+      Finder count(String label, String value) => find.descendant(
+        of: find
+            .ancestor(of: find.text(label), matching: find.byType(Row))
+            .first,
+        matching: find.text(value),
+      );
+      expect(count('定稿', '2'), findsOneWidget);
+      expect(count('草稿', '1'), findsOneWidget);
+      expect(count('设定中', '1'), findsOneWidget);
+      expect(count('归档', '0'), findsOneWidget);
+      expect(count('男', '3'), findsOneWidget);
+      expect(count('女', '1'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));
@@ -277,24 +282,26 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 验证大盘标题
-        expect(find.textContaining('亚瑟王传奇 · 全景数据大盘与人际网络分析'), findsOneWidget);
+        // 验证 3.0 统计弹窗标题
+        expect(find.text('统计'), findsOneWidget);
 
-        // 验证核心大盘指标卡片
-        expect(find.text('人物总数'), findsOneWidget);
-        expect(find.text('人际纽带'), findsOneWidget);
-        expect(find.text('设定定稿率'), findsOneWidget);
-        expect(find.text('网络紧密度'), findsOneWidget);
+        // 验证顶部核心数字
+        expect(find.text('个人物'), findsOneWidget);
+        expect(find.text('个已定稿'), findsOneWidget);
+        expect(find.text('条关系'), findsOneWidget);
+        expect(find.text('个词条'), findsOneWidget);
+        expect(find.text('件大事'), findsOneWidget);
 
-        // 验证图表卡片
-        expect(find.text('创作阶段分布'), findsOneWidget);
-        expect(find.text('角色性别构成'), findsOneWidget);
-        expect(find.text('阵营与组织势力规模'), findsOneWidget);
-        expect(find.text('人际网络核心纽带人物 (Top Hubs)'), findsOneWidget);
+        // 验证各统计小节
+        expect(find.text('写到哪一步了'), findsOneWidget);
+        expect(find.text('分组'), findsOneWidget);
+        expect(find.text('性别'), findsOneWidget);
+        expect(find.text('关系最多的人'), findsOneWidget);
 
-        // 验证核心纽带人物榜上出现人物
+        // 验证核心纽带人物榜上出现人物，以及孤立人物提示
         expect(find.text('亚瑟王'), findsWidgets);
         expect(find.text('梅林'), findsWidgets);
+        expect(find.textContaining('还没有和任何人建立关系'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));

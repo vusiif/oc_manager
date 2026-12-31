@@ -77,7 +77,14 @@ class OcPackageService {
   Future<void> exportWorldPackage({
     required int worldId,
     required String outputPath,
-  }) => _exporter.exportWorldPackage(worldId: worldId, outputPath: outputPath);
+    String? descriptionOverride,
+    bool includeMedia = true,
+  }) => _exporter.exportWorldPackage(
+    worldId: worldId,
+    outputPath: outputPath,
+    descriptionOverride: descriptionOverride,
+    includeMedia: includeMedia,
+  );
 
   /// Exports selected characters into an independent .ocpkg archive.
   Future<void> exportCharactersPackage({

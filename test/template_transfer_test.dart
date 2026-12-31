@@ -135,12 +135,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('浏览官方预设模板'), findsOneWidget);
-        await tester.tap(find.text('浏览官方预设模板'));
+        expect(find.text('添加官方模板'), findsOneWidget);
+        await tester.tap(find.text('添加官方模板'));
         await tester.pumpAndSettle();
 
-        expect(find.text('官方预设模板库'), findsOneWidget);
-        await tester.tap(find.text('导入已选 (5)'));
+        expect(find.text('官方模板'), findsOneWidget);
+        for (final preset in TemplateTransferService.officialPresets) {
+          await tester.tap(find.text(preset.name));
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('添加'));
         await tester.pumpAndSettle();
 
         final globals = await db.templateDao.getGlobalTemplates();

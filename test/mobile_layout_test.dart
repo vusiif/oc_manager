@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/command_palette/command_palette_dialog.dart';
 import 'package:oc_manager/features/main_shell.dart';
+import 'package:oc_manager/features/search/unified_search_dialog.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/providers/world_provider.dart';
 
@@ -12,7 +12,7 @@ void main() {
   final now = DateTime(2026, 1, 1);
 
   testWidgets(
-    'MainShell adapts to 390px mobile width with drawer and zero overflow',
+    'MainShell adapts to 390px mobile width with bottom nav, sheet menu, search dialog, and zero overflow',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -25,7 +25,7 @@ void main() {
         World(
           id: 1,
           name: '移动端测试世界观',
-          description: '验证窄屏下欢迎 Banner、世界观网格与 Drawer 抽屉交互正常。',
+          description: '验证窄屏下首页、底部导航、抽屉菜单与统一搜索交互正常。',
           isLocked: false,
           createdAt: now,
           updatedAt: now,
@@ -44,22 +44,24 @@ void main() {
       await tester.pumpAndSettle();
 
       // Workspace Hub renders without overflow
-      expect(find.text('欢迎回到 OC Manager 2.0'), findsOneWidget);
+      expect(find.text('OC Manager'), findsOneWidget);
+      expect(find.text('我的世界观'), findsOneWidget);
+      expect(find.text('新建世界观'), findsOneWidget);
       expect(find.text('移动端测试世界观'), findsOneWidget);
 
-      // Drawer opens when tapping leading menu button on compact screens
-      await tester.tap(find.byTooltip('打开导航侧栏'));
+      // Home more menu opens as a bottom sheet on narrow screens (no shortcuts item)
+      await tester.tap(find.byTooltip('更多'));
       await tester.pumpAndSettle();
-      expect(find.byType(Drawer), findsOneWidget);
-      tester.state<ScaffoldState>(find.byType(Scaffold).first).closeDrawer();
+      expect(find.text('标签'), findsOneWidget);
+      expect(find.text('人物模板'), findsOneWidget);
+      expect(find.text('快捷键'), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // The command palette has no shortcut here, so it is in the menu.
-      await tester.tap(find.byTooltip('更多功能'));
+      // Header search button opens the unified 3.0 search & command dialog
+      await tester.tap(find.byTooltip('搜索'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('命令面板'));
-      await tester.pumpAndSettle();
-      expect(find.byType(CommandPaletteDialog), findsOneWidget);
+      expect(find.byType(UnifiedSearchDialog), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox());

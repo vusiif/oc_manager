@@ -11,6 +11,10 @@ class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
 
   static const int defaultAutoDeleteDays = 30;
 
+  /// Zero or fewer [autoDeleteDays] means items are never removed on their own.
+  static bool isExpired(DateTime deletedAt, DateTime now, int autoDeleteDays) =>
+      autoDeleteDays > 0 && now.difference(deletedAt).inDays >= autoDeleteDays;
+
   // 回收站
   Future<List<TrashData>> getAllTrash() => select(trash).get();
 
@@ -34,8 +38,7 @@ class TrashDao extends DatabaseAccessor<AppDatabase> with _$TrashDaoMixin {
     final items = await getAllTrash();
     final expiredIds = <int>[
       for (final item in items)
-        if (effectiveNow.difference(item.deletedAt).inDays >= autoDeleteDays)
-          item.id,
+        if (isExpired(item.deletedAt, effectiveNow, autoDeleteDays)) item.id,
     ];
     if (expiredIds.isEmpty) return 0;
     return (delete(trash)..where((t) => t.id.isIn(expiredIds))).go();
