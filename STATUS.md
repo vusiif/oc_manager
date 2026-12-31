@@ -25,10 +25,11 @@
 - **搜索与旧地址**：新增 [`shell_navigation.dart`](lib/features/shell/shell_navigation.dart)；搜索结果打开具体的人物、词条、事件或场景；旧地址指向 3.0 的对应位置；编辑中离开会先询问。家谱编辑器改用 `/family-tree/edit`，为此 `relation_editor_page.dart` 改了一行路由。验证：[`shell_navigation_test.dart`](test/shell_navigation_test.dart)。
 - **外观**：无图人物统一为灰色人像，插入链接可选词条；删除 18 个无引用的旧界面文件。
 - **草稿与回收站**：草稿人物加虚线框，可选择隐藏；回收站保留天数可更改（1～3650 天或不自动清除），缩短期限前会提示将被清除的数量。两项都存在现有设置表中。验证：[`drafts_and_retention_test.dart`](test/drafts_and_retention_test.dart)。
-- **收尾计划**：新增 [`docs/UI重构收尾计划.md`](docs/UI重构收尾计划.md)。R1、R2 已完成，剩 R3 迁移旧测试并删旧文件、R4 走查、R5 收尾。
+- **收尾计划**：新增 [`docs/UI重构收尾计划.md`](docs/UI重构收尾计划.md)。R1、R2、R3 已完成，剩 R4 走查、R5 收尾。
+- **R3 完成（2026-12-31）**：旧测试改为检查新界面，删除 41 个走不到的旧文件（约 1.13 万行）；修好场景地点关联与出场人物在保存时丢失、搜索结果过多时同名词条被挤掉、事件修改记录漏显示类型和重要程度；统一搜索可按名字找到并打开世界观。`flutter test` 723 通过、116 跳过。真机未测。
 - **R2 完成（2026-12-31）**：“记下这一版”、词条与事件的恢复弹窗换成新样式；`/search` 改为打开统一搜索，可只搜当前世界观；修好点进输入框后要再点一次才能打字的问题。`flutter test` 719 通过、116 跳过。真机未测。
 - **R1 完成（2026-12-31）**：关系图、家谱、网络图可缩放、拖动、看全部，60 人以上头像不重叠；网络图加“找一个”；打开人物或词条再返回，原标签页的缩放、筛选与滚动位置不变。`flutter test` 710 通过、114 跳过。真机未测。
-- **剩余**：旧测试仍引用的旧界面文件待迁移；安卓编译、真机与 CI 未检查。
+- **剩余**：安卓编译、真机与 CI 未检查。下文更早记录里提到的 `command_palette/`、`lore_details/`、`knowledge_network_page.dart` 等旧界面文件已随 R3 移除。
 
 ### [2026-12-29] 真实 v2.3.0 备份搬家演练、缺图恢复提示与开发文档同步（PR #15 / PR #16，Schema 保持 v17）
 - **真实 v2.3.0 备份搬家演练（MIGRATE-002，PR #15）**：由 `v2.3.0`（`c1e7ab9`）真实代码生成覆盖全部 26 张表、9 张 `.png`/`.jpg`/`.webp` 图片与回收站快照的样本（`test/fixtures/backup_v2.3.0/`，`.gitattributes` 固定 `expected.json` 为 LF），新增 [`backup_migration_v230_test.dart`](test/backup_migration_v230_test.dart)（M1～M9，含 M6 回收站还原全量关联数据核对）。验证：Windows 本机与 Linux CI（`ubuntu-latest`，含 M4 大小写敏感路径）均通过。剩余：正式签名发版后由维护者完成实机搬家与 Windows 覆盖升级演练。

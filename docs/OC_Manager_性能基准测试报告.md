@@ -63,6 +63,8 @@
 
 ### 4. 知识网络视图 (Knowledge Network · LORE-007)
 
+> 2026-12-31 起，`knowledge_network_painter.dart` 与 `knowledge_network_page.dart` 已移除，网络图改由 `lib/features/world/widgets/graph_viewport.dart` 绘制；下表中 `KnowledgeNetworkPainter` 的数字只作历史记录。新图的数字见 `docs/UI重构收尾计划.md` 的 R3。
+
 | 操作 | 200N / 500E (Median) | 500N / 1200E (Median) | 1000N / 2500E (Median) | 评价 |
 | :--- | ---: | ---: | ---: | :--- |
 | `KnowledgeNetworkLayoutEngine` (`galaxy`) | **0.10 ms** | **0.14 ms** | **0.14 ms** | 极佳 |

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/design/ui/ui.dart';
 import '../../core/history/diff/character_revision_diff.dart';
+import '../../core/history/diff/event_revision_diff.dart';
 import '../../core/history/diff/lore_revision_diff.dart';
 import '../../core/history/diff/text_diff_util.dart';
 import '../../core/history/models/character_snapshot.dart';
@@ -15,7 +16,9 @@ import '../../data/database/app_database.dart';
 import '../../data/database/daos/revision_dao.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/revision_provider.dart';
+import '../../providers/timeline_provider.dart';
 import '../../providers/world_provider.dart';
+import 'chronicle_event_edit_dialog.dart' show eventImportanceLabel;
 import 'revision/revision_create_snapshot_dialog.dart';
 import 'revision/revision_restore_dialogs.dart';
 
@@ -632,18 +635,19 @@ class _RevisionDiffPane extends ConsumerWidget {
         defaultTitle: event!.title,
         defaultTimestamp: revision.createdAt,
       );
-      final rows = <({String label, String oldText, String newText})>[
-        if (baseSnap.year != event!.year)
-          (label: '时间', oldText: baseSnap.year, newText: event!.year),
-        if (baseSnap.title != event!.title)
-          (label: '标题', oldText: baseSnap.title, newText: event!.title),
-        if (baseSnap.description != event!.description)
-          (
-            label: '经过',
-            oldText: baseSnap.description,
-            newText: event!.description,
-          ),
-      ];
+      final diff = EventRevisionDiffEngine.compare(
+        base: baseSnap,
+        current: ref
+            .read(revisionActionsProvider)
+            .buildCurrentEventSnapshot(event!),
+      );
+      final people = {
+        for (final person
+            in ref.watch(charactersByWorldProvider(worldId)).value ??
+                const <Character>[])
+          person.id: person.name,
+      };
+      final rows = _eventRows(diff, people);
       if (rows.isEmpty) {
         return Text('这一版和现在的内容相同。', style: AppUiType.body(c));
       }
@@ -659,6 +663,46 @@ class _RevisionDiffPane extends ConsumerWidget {
       rows: [(label: '内容', oldText: oldRaw, newText: currentContent)],
     );
   }
+}
+
+/// What changed in an event, in the words and order of its editor.
+List<({String label, String oldText, String newText})> _eventRows(
+  EventDiffResult diff,
+  Map<int, String> people,
+) {
+  final old = diff.baseSnapshot;
+  final now = diff.currentSnapshot;
+  final changed = {
+    for (final f in diff.fieldDiffs)
+      if (f.hasChanged) f.key,
+  };
+  String whose(int? id) => id == null ? '世界大事' : people[id] ?? '已不在的人物';
+  String kind(EventSnapshot s) => TimelineCategoryConfig.find(s.category).label;
+
+  return [
+    if (changed.contains('year'))
+      (label: '时间', oldText: old.year, newText: now.year),
+    if (changed.contains('characterId'))
+      (
+        label: '谁的经历',
+        oldText: whose(old.characterId),
+        newText: whose(now.characterId),
+      ),
+    if (changed.contains('category') && kind(old) != kind(now))
+      (label: '类型', oldText: kind(old), newText: kind(now)),
+    if (changed.contains('importance') &&
+        eventImportanceLabel(old.importance) !=
+            eventImportanceLabel(now.importance))
+      (
+        label: '有多重要',
+        oldText: eventImportanceLabel(old.importance),
+        newText: eventImportanceLabel(now.importance),
+      ),
+    if (changed.contains('title'))
+      (label: '标题', oldText: old.title, newText: now.title),
+    if (old.description != now.description)
+      (label: '经过', oldText: old.description, newText: now.description),
+  ];
 }
 
 class _DiffRowsBlock extends StatelessWidget {

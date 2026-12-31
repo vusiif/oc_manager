@@ -5,8 +5,8 @@ import 'package:drift/native.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/providers/database_provider.dart';
-import 'package:oc_manager/features/world/lore_entity_detail_dialog.dart';
 import 'package:oc_manager/features/character/character_detail_page.dart';
+import 'package:oc_manager/features/world/lore_entry_page.dart';
 
 void main() {
   group('LORE-004 Item & Equipment Management Tests', () {
@@ -172,95 +172,90 @@ void main() {
       },
     );
 
-    testWidgets(
-      'LoreEntityDetailDialog renders item rarity badge, powers, costs, and bearers',
-      (tester) async {
-        tester.view.physicalSize = const Size(1280, 1024);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() => tester.view.resetPhysicalSize());
+    testWidgets('LoreEntryPage shows item rarity, powers, costs, and bearers', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 1024);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
 
-        // 1. 种子装备
-        final itemId = await db.loreDao.createEntity(
-          LoreEntitiesCompanion.insert(
-            worldId: 1,
-            entityType: 'item',
-            name: '埃提耶什·守护者的传说之杖',
-            summary: const drift.Value('提瑞斯法守护者历代相传的神圣法杖'),
-            content: const drift.Value('法杖镶嵌有乌鸦之神印记，可打开通往卡拉赞的传送门。'),
-            customFields: const drift.Value(
-              '{"物品类别":"传奇法杖","品阶稀有度":"神话 (Mythic)","持有状态":"现世活跃","特殊效果":"极大增幅奥术法术，可化身渡鸦自由翱翔","使用代价":"需与提瑞斯法历代守护者意志共鸣"}',
-            ),
-          ),
-        );
-
-        final medivhId = await db.characterDao.createCharacter(
-          CharactersCompanion.insert(worldId: 1, name: '麦迪文'),
-        );
-
-        final karazhanId = await db.loreDao.createEntity(
-          LoreEntitiesCompanion.insert(
-            worldId: 1,
-            entityType: 'location',
-            name: '卡拉赞高塔',
-          ),
-        );
-
-        // 关联麦迪文为持有者
-        await db.loreDao.addCharacterRelation(
+      // 1. 种子装备
+      final itemId = await db.loreDao.createEntity(
+        LoreEntitiesCompanion.insert(
           worldId: 1,
-          loreId: itemId,
-          characterId: medivhId,
-          role: '最后守护者（持有者）',
-        );
-
-        // 关联存放地卡拉赞
-        await db.loreDao.addEntityRelation(
-          worldId: 1,
-          fromLoreId: itemId,
-          toLoreId: karazhanId,
-          relationType: '存放于/封印地',
-          isBidirectional: true,
-          note: '常驻于卡拉赞藏书塔顶',
-        );
-
-        final loadedItem = (await db.loreDao.getEntityById(itemId))!;
-
-        // 2. 渲染详情弹窗
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [databaseProvider.overrideWithValue(db)],
-            child: MaterialApp(
-              home: Scaffold(body: LoreEntityDetailDialog(entity: loadedItem)),
-            ),
+          entityType: 'item',
+          name: '埃提耶什·守护者的传说之杖',
+          summary: const drift.Value('提瑞斯法守护者历代相传的神圣法杖'),
+          content: const drift.Value('法杖镶嵌有乌鸦之神印记，可打开通往卡拉赞的传送门。'),
+          customFields: const drift.Value(
+            '{"物品类别":"传奇法杖","品阶稀有度":"神话 (Mythic)","持有状态":"现世活跃","特殊效果":"极大增幅奥术法术，可化身渡鸦自由翱翔","使用代价":"需与提瑞斯法历代守护者意志共鸣"}',
           ),
-        );
+        ),
+      );
 
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
+      final medivhId = await db.characterDao.createCharacter(
+        CharactersCompanion.insert(worldId: 1, name: '麦迪文'),
+      );
 
-        // 3. 验证渲染
-        expect(find.text('埃提耶什·守护者的传说之杖'), findsWidgets);
-        expect(find.text('神话 (Mythic)'), findsWidgets); // 品阶徽章
-        expect(find.text('现世活跃'), findsWidgets); // 状态
-        expect(
-          find.textContaining('装备特效与威能：极大增幅奥术法术，可化身渡鸦自由翱翔'),
-          findsOneWidget,
-        ); // 特效卡片
-        expect(
-          find.textContaining('使用代价与限制：需与提瑞斯法历代守护者意志共鸣'),
-          findsOneWidget,
-        ); // 代价卡片
-        expect(find.textContaining('持有者与制造传承'), findsOneWidget); // 角色区域标题
-        expect(find.text('麦迪文'), findsOneWidget); // 角色姓名
-        expect(find.text('最后守护者（持有者）'), findsOneWidget); // 角色身份
-        expect(find.textContaining('归属势力与存放地缘'), findsOneWidget); // 关系区域标题
-        expect(find.text('卡拉赞高塔'), findsOneWidget); // 地点
-        expect(find.text('存放于/封印地'), findsOneWidget); // 关系类型
+      final karazhanId = await db.loreDao.createEntity(
+        LoreEntitiesCompanion.insert(
+          worldId: 1,
+          entityType: 'location',
+          name: '卡拉赞高塔',
+        ),
+      );
 
-        await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(milliseconds: 100));
-      },
-    );
+      // 关联麦迪文为持有者
+      await db.loreDao.addCharacterRelation(
+        worldId: 1,
+        loreId: itemId,
+        characterId: medivhId,
+        role: '最后守护者（持有者）',
+      );
+
+      // 关联存放地卡拉赞
+      await db.loreDao.addEntityRelation(
+        worldId: 1,
+        fromLoreId: itemId,
+        toLoreId: karazhanId,
+        relationType: '存放于/封印地',
+        isBidirectional: true,
+        note: '常驻于卡拉赞藏书塔顶',
+      );
+
+      // 2. 渲染详情弹窗
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(home: LoreEntryPage(worldId: 1, loreId: itemId)),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 3. 验证渲染
+      expect(find.text('埃提耶什·守护者的传说之杖'), findsWidgets);
+      for (final (label, value) in [
+        ('物品类别', '传奇法杖'),
+        ('品阶稀有度', '神话 (Mythic)'),
+        ('持有状态', '现世活跃'),
+        ('特殊效果', '极大增幅奥术法术，可化身渡鸦自由翱翔'),
+        ('使用代价', '需与提瑞斯法历代守护者意志共鸣'),
+      ]) {
+        expect(find.text(label), findsOneWidget);
+        expect(find.text(value), findsOneWidget);
+      }
+      expect(find.text('持有过的人'), findsOneWidget); // 角色区域标题
+      expect(find.text('麦迪文'), findsOneWidget); // 角色姓名
+      expect(find.text('最后守护者（持有者）'), findsOneWidget); // 角色身份
+      expect(find.text('相关词条'), findsOneWidget); // 关系区域标题
+      expect(find.text('卡拉赞高塔'), findsOneWidget); // 地点
+      expect(find.text('存放于/封印地'), findsOneWidget); // 关系类型
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 100));
+    });
 
     testWidgets(
       'CharacterDetailPage renders equipment & weapon affiliation cleanly',

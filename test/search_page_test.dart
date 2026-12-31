@@ -1,3 +1,5 @@
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,9 @@ import 'package:oc_manager/core/services/global_search_service.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/search/unified_search_dialog.dart';
 import 'package:oc_manager/providers/database_provider.dart';
+import 'package:oc_manager/features/world/world_dialog.dart';
+import 'package:oc_manager/providers/settings_provider.dart';
+import 'package:oc_manager/providers/world_provider.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -220,6 +225,178 @@ void main() {
       await type(tester, '银手');
       expect(find.bySemanticsLabel(RegExp('^强尼·银手，人物')), findsOneWidget);
       expect(find.text('赛博纪元'), findsNothing);
+    });
+
+    testWidgets('worlds are found by name, but not inside one world', (
+      tester,
+    ) async {
+      await pumpSearch(tester, worldId: 1);
+      final world = find.bySemanticsLabel(RegExp('^魔法异界，世界观'));
+      await type(tester, '魔法');
+      expect(world, findsOneWidget);
+      // Before 梅林, whose text mentions it.
+      expect(
+        tester.getTopLeft(world).dy,
+        lessThan(tester.getTopLeft(find.bySemanticsLabel(RegExp('^梅林，人物'))).dy),
+      );
+
+      await tester.tap(find.text('人物').first);
+      await tester.pumpAndSettle();
+      expect(world, findsNothing);
+      await tester.tap(find.text('全部'));
+      await tester.pumpAndSettle();
+      expect(world, findsOneWidget);
+      await tester.tap(find.text('只搜这个世界观'));
+      await tester.pumpAndSettle();
+      expect(world, findsNothing);
+    });
+
+    testWidgets('an empty search offers recent people and things to do', (
+      tester,
+    ) async {
+      await pumpSearch(tester, worldId: 1);
+      expect(find.bySemanticsLabel(RegExp('^新建人物，操作')), findsOneWidget);
+
+      await tester.tap(find.text('操作').first);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('^打开关系图，操作')), findsOneWidget);
+      // Nothing is in a world until one is open.
+      await tester.pumpWidget(const SizedBox());
+      await pumpSearch(tester);
+      expect(find.bySemanticsLabel(RegExp('^新建人物，操作')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('^新建世界观，操作')), findsOneWidget);
+    });
+
+    testWidgets('an exact name comes first and is never cut off', (
+      tester,
+    ) async {
+      for (var i = 0; i < 40; i++) {
+        await db
+            .into(db.characters)
+            .insert(
+              CharactersCompanion.insert(
+                worldId: 1,
+                name: '船员$i',
+                description: const drift.Value('在第七舰队服役'),
+              ),
+            );
+      }
+      for (final name in ['第七舰队旗舰', '第七舰队']) {
+        await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: 1,
+            entityType: 'faction',
+            name: name,
+          ),
+        );
+      }
+      await pumpSearch(tester, worldId: 1);
+      await type(tester, '第七舰队');
+      final exact = find.bySemanticsLabel(RegExp('^第七舰队，百科'));
+      expect(exact, findsOneWidget);
+      expect(
+        tester.getTopLeft(exact).dy,
+        lessThan(
+          tester.getTopLeft(find.bySemanticsLabel(RegExp('^船员0，人物'))).dy,
+        ),
+      );
+      await tester.scrollUntilVisible(
+        find.bySemanticsLabel(RegExp('^第七舰队旗舰，百科')),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+    });
+
+    testWidgets('wildcards are plain text and a miss says so', (tester) async {
+      for (final name in ['100%纯金圣杯', '翡翠圣殿']) {
+        await db.loreDao.createEntity(
+          LoreEntitiesCompanion.insert(
+            worldId: 1,
+            entityType: 'item',
+            name: name,
+          ),
+        );
+      }
+      await pumpSearch(tester);
+      await type(tester, '%');
+      expect(find.bySemanticsLabel(RegExp('^100%纯金圣杯，百科')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^翡翠圣殿')), findsNothing);
+      await type(tester, 'xyznonexistent123');
+      expect(find.text('没有找到，换个词试试。'), findsOneWidget);
+    });
+
+    Future<ProviderContainer> pumpOpener(WidgetTester tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          activeWorldIdProvider.overrideWithBuild((_, _) => 1),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(themeModeProvider.future);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showUnifiedSearchDialog(context),
+                  child: const Text('打开'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    testWidgets('arrow keys move the selection and Escape closes', (
+      tester,
+    ) async {
+      await pumpOpener(tester);
+      SemanticsNode row(String title) =>
+          tester.getSemantics(find.bySemanticsLabel(RegExp('^$title，操作')));
+      expect(row('新建人物'), isSemantics(isSelected: true));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(row('新建人物'), isSemantics(isSelected: false));
+      expect(row('新建词条'), isSemantics(isSelected: true));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(row('新建人物'), isSemantics(isSelected: true));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(UnifiedSearchDialog), findsNothing);
+    });
+
+    testWidgets('a chosen action runs on the page behind the search', (
+      tester,
+    ) async {
+      final container = await pumpOpener(tester);
+      await type(tester, '新建世界观');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(UnifiedSearchDialog), findsNothing);
+      expect(find.byType(WorldDialog), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      await type(tester, '深色');
+      await tester.tap(find.text('切换深色 / 浅色'));
+      await tester.pumpAndSettle();
+      expect(find.byType(UnifiedSearchDialog), findsNothing);
+      expect(container.read(themeModeProvider).value, ThemeMode.dark);
+      expect(find.text('已切换为深色'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
     });
 
     test(

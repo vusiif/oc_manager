@@ -5,8 +5,8 @@ import 'package:drift/native.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/providers/database_provider.dart';
-import 'package:oc_manager/features/world/lore_entity_detail_dialog.dart';
 import 'package:oc_manager/features/character/character_detail_page.dart';
+import 'package:oc_manager/features/world/lore_entry_page.dart';
 
 void main() {
   group('LORE-005 Race & LORE-006 Ability Management Tests', () {
@@ -259,142 +259,135 @@ void main() {
       },
     );
 
-    testWidgets(
-      'UI Widget Test: LoreEntityDetailDialog renders Race badges, traits and faith cards',
-      (tester) async {
-        tester.view.physicalSize = const Size(1280, 1024);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() => tester.view.resetPhysicalSize());
+    testWidgets('UI Widget Test: LoreEntryPage shows race facts and members', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 1024);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
 
-        final highElfId = await db.loreDao.createEntity(
-          LoreEntitiesCompanion.insert(
-            worldId: 1,
-            entityType: 'race',
-            name: '高等精灵',
-            summary: const drift.Value('永恒纯净的太阳种族'),
-            customFields: const drift.Value(
-              '{"种族类别":"智慧人型","平均寿命":"2000-3000年","外貌特征":"修长优雅，银发金瞳，长耳感知魔能","生活习性":"聚居于魔法都城","信仰崇拜":"崇拜太阳之井"}',
-            ),
-          ),
-        );
-
-        final charId = await db.characterDao.createCharacter(
-          CharactersCompanion.insert(worldId: 1, name: '阿纳斯特里安·逐日者'),
-        );
-        await db.loreDao.addCharacterRelation(
+      final highElfId = await db.loreDao.createEntity(
+        LoreEntitiesCompanion.insert(
           worldId: 1,
-          loreId: highElfId,
-          characterId: charId,
-          role: '先祖始祖国王',
-        );
-
-        final entity = (await db.loreDao.getEntityById(highElfId))!;
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [databaseProvider.overrideWithValue(db)],
-            child: MaterialApp(
-              home: Scaffold(body: LoreEntityDetailDialog(entity: entity)),
-            ),
+          entityType: 'race',
+          name: '高等精灵',
+          summary: const drift.Value('永恒纯净的太阳种族'),
+          customFields: const drift.Value(
+            '{"种族类别":"智慧人型","平均寿命":"2000-3000年","外貌特征":"修长优雅，银发金瞳，长耳感知魔能","生活习性":"聚居于魔法都城","信仰崇拜":"崇拜太阳之井"}',
           ),
-        );
+        ),
+      );
 
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
+      final charId = await db.characterDao.createCharacter(
+        CharactersCompanion.insert(worldId: 1, name: '阿纳斯特里安·逐日者'),
+      );
+      await db.loreDao.addCharacterRelation(
+        worldId: 1,
+        loreId: highElfId,
+        characterId: charId,
+        role: '先祖始祖国王',
+      );
 
-        // 验证种族名称
-        expect(find.text('高等精灵'), findsWidgets);
-
-        // 验证种族特征徽章
-        expect(find.text('智慧人型'), findsWidgets);
-        expect(find.text('寿命: 2000-3000年'), findsWidgets);
-
-        // 验证种族外貌特征卡片与信仰卡片
-        expect(find.textContaining('生理与外貌特征：修长优雅，银发金瞳，长耳感知魔能'), findsOneWidget);
-        expect(
-          find.textContaining('文化习俗与信仰：聚居于魔法都城 | 信仰崇拜：崇拜太阳之井'),
-          findsOneWidget,
-        );
-
-        // 验证族系角色标题
-        expect(find.textContaining('族系角色与血脉成员'), findsOneWidget);
-        expect(find.text('阿纳斯特里安·逐日者'), findsOneWidget);
-        expect(find.text('先祖始祖国王'), findsOneWidget);
-
-        await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(milliseconds: 100));
-      },
-    );
-
-    testWidgets(
-      'UI Widget Test: LoreEntityDetailDialog renders Ability badges, power and cost cards',
-      (tester) async {
-        tester.view.physicalSize = const Size(1280, 1024);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() => tester.view.resetPhysicalSize());
-
-        final blizzardSpellId = await db.loreDao.createEntity(
-          LoreEntitiesCompanion.insert(
-            worldId: 1,
-            entityType: 'ability',
-            name: '极寒风暴禁咒',
-            summary: const drift.Value('极冰毁灭魔法'),
-            customFields: const drift.Value(
-              '{"能力分类":"禁断冰霜体系","威能阶位":"天灾禁咒","生效方式":"数平方公里内引发绝对零度暴风雪","前置条件":"掌握高阶冰霜亲和","反噬代价":"永久冻损施法者神经脉络"}',
-            ),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: LoreEntryPage(worldId: 1, loreId: highElfId),
           ),
-        );
+        ),
+      );
 
-        final charId = await db.characterDao.createCharacter(
-          CharactersCompanion.insert(worldId: 1, name: '吉安娜'),
-        );
-        await db.loreDao.addCharacterRelation(
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 验证种族名称
+      expect(find.text('高等精灵'), findsWidgets);
+
+      // 验证种族资料
+      for (final (label, value) in [
+        ('种族类别', '智慧人型'),
+        ('平均寿命', '2000-3000年'),
+        ('外貌特征', '修长优雅，银发金瞳，长耳感知魔能'),
+        ('生活习性', '聚居于魔法都城'),
+        ('信仰崇拜', '崇拜太阳之井'),
+      ]) {
+        expect(find.text(label), findsOneWidget);
+        expect(find.text(value), findsOneWidget);
+      }
+
+      // 验证族系角色标题
+      expect(find.text('族人'), findsOneWidget);
+      expect(find.text('阿纳斯特里安·逐日者'), findsOneWidget);
+      expect(find.text('先祖始祖国王'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 100));
+    });
+
+    testWidgets('UI Widget Test: LoreEntryPage shows ability facts and masters', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 1024);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final blizzardSpellId = await db.loreDao.createEntity(
+        LoreEntitiesCompanion.insert(
           worldId: 1,
-          loreId: blizzardSpellId,
-          characterId: charId,
-          role: '大成创造宗师',
-        );
-
-        final entity = (await db.loreDao.getEntityById(blizzardSpellId))!;
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [databaseProvider.overrideWithValue(db)],
-            child: MaterialApp(
-              home: Scaffold(body: LoreEntityDetailDialog(entity: entity)),
-            ),
+          entityType: 'ability',
+          name: '极寒风暴禁咒',
+          summary: const drift.Value('极冰毁灭魔法'),
+          customFields: const drift.Value(
+            '{"能力分类":"禁断冰霜体系","威能阶位":"天灾禁咒","生效方式":"数平方公里内引发绝对零度暴风雪","前置条件":"掌握高阶冰霜亲和","反噬代价":"永久冻损施法者神经脉络"}',
           ),
-        );
+        ),
+      );
 
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
+      final charId = await db.characterDao.createCharacter(
+        CharactersCompanion.insert(worldId: 1, name: '吉安娜'),
+      );
+      await db.loreDao.addCharacterRelation(
+        worldId: 1,
+        loreId: blizzardSpellId,
+        characterId: charId,
+        role: '大成创造宗师',
+      );
 
-        // 验证能力名称
-        expect(find.text('极寒风暴禁咒'), findsWidgets);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: LoreEntryPage(worldId: 1, loreId: blizzardSpellId),
+          ),
+        ),
+      );
 
-        // 验证阶位与派系徽章
-        expect(find.text('天灾禁咒'), findsWidgets);
-        expect(find.text('禁断冰霜体系'), findsWidgets);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
 
-        // 验证威能生效方式与前置反噬代价卡片
-        expect(
-          find.textContaining('生效方式与威能表现：数平方公里内引发绝对零度暴风雪'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('修习前置与限制代价：前置要求: 掌握高阶冰霜亲和 | 代价限制: 永久冻损施法者神经脉络'),
-          findsOneWidget,
-        );
+      // 验证能力名称
+      expect(find.text('极寒风暴禁咒'), findsWidgets);
 
-        // 验证修习角色标题与宗师
-        expect(find.textContaining('创造宗师与修习掌握者'), findsOneWidget);
-        expect(find.text('吉安娜'), findsOneWidget);
-        expect(find.text('大成创造宗师'), findsOneWidget);
+      // 验证能力资料
+      for (final (label, value) in [
+        ('能力分类', '禁断冰霜体系'),
+        ('威能阶位', '天灾禁咒'),
+        ('生效方式', '数平方公里内引发绝对零度暴风雪'),
+        ('前置条件', '掌握高阶冰霜亲和'),
+        ('反噬代价', '永久冻损施法者神经脉络'),
+      ]) {
+        expect(find.text(label), findsOneWidget);
+        expect(find.text(value), findsOneWidget);
+      }
 
-        await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(milliseconds: 100));
-      },
-    );
+      // 验证修习角色标题与宗师
+      expect(find.text('掌握的人'), findsOneWidget);
+      expect(find.text('吉安娜'), findsOneWidget);
+      expect(find.text('大成创造宗师'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 100));
+    });
 
     testWidgets(
       'UI Widget Test: CharacterDetailPage renders World Lore affiliations card',

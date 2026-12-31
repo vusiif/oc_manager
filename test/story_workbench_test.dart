@@ -10,7 +10,6 @@ import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/features/story/story_workbench_page.dart';
 import 'package:oc_manager/features/story/story_work_dialog.dart';
 import 'package:oc_manager/features/story/story_chapter_dialog.dart';
-import 'package:oc_manager/features/story/story_scene_dialog.dart';
 
 void main() {
   late AppDatabase db;
@@ -633,84 +632,138 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     });
 
-    testWidgets('StorySceneDialog creates a new scene with POV and cast', (
+    testWidgets('story page creates a new scene with place, mood and cast', (
       tester,
     ) async {
       final workId = await db.storyDao.createWork(
         StoryWorksCompanion.insert(worldId: 1, title: '巨龙纪元'),
       );
-      final chId = await db.storyDao.createChapter(
+      await db.storyDao.createChapter(
         StoryChaptersCompanion.insert(workId: workId, title: '红玉圣殿失守'),
       );
-
-      int? createdSceneId;
-
-      // Tall enough for the whole form, whose lower part is built lazily.
+      final placeId = await db.loreDao.createEntity(
+        LoreEntitiesCompanion.insert(
+          worldId: 1,
+          entityType: 'location',
+          name: '红玉圣殿',
+        ),
+      );
       tester.view.physicalSize = const Size(1280, 1800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [databaseProvider.overrideWithValue(db)],
-          child: MaterialApp(
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => ElevatedButton(
-                  onPressed: () async {
-                    createdSceneId = await StorySceneDialog.show(
-                      context,
-                      worldId: 1,
-                      chapterId: chId,
-                    );
-                  },
-                  child: const Text('打开场景弹窗'),
-                ),
-              ),
-            ),
-          ),
+          child: const MaterialApp(home: StoryWorkbenchPage(worldId: 1)),
         ),
       );
-
-      await tester.tap(find.text('打开场景弹窗'));
       await tester.pumpAndSettle();
 
-      expect(find.text('添加场景分镜'), findsOneWidget);
-
-      await tester.enterText(
-        find.widgetWithText(TextFormField, '场景标题 *'),
-        '圣殿结界破裂',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, '发生地点名称'),
-        '红玉圣殿核心枢纽',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, '发生时间'),
-        '黄昏日落前',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, '氛围基调 / 情感色彩'),
-        '紧迫绝望',
-      );
-
-      // Select cast character: '阿尔萨斯'
-      await tester.tap(find.widgetWithText(FilterChip, '阿尔萨斯'));
+      await tester.tap(find.byTooltip('红玉圣殿失守的更多操作'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('添加场景'));
       await tester.pumpAndSettle();
 
-      // Submit
-      await tester.tap(find.text('确定'));
+      Finder input(String label) => find.descendant(
+        of: find.byWidgetPredicate((w) => w is UiTextField && w.label == label),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(input('场景标题'), '圣殿结界破裂');
+      await tester.enterText(input('什么时候'), '黄昏日落前');
+      await tester.enterText(input('气氛'), '紧迫绝望');
+      await tester.tap(find.text('从百科里选'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('红玉圣殿'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(UiFilterChip, '阿尔萨斯'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
 
-      expect(createdSceneId, isNotNull);
-      final scene = await db.storyDao.getSceneById(createdSceneId!);
-      expect(scene?.title, '圣殿结界破裂');
-      expect(scene?.locationName, '红玉圣殿核心枢纽');
-      expect(scene?.mood, '紧迫绝望');
-      expect(scene?.timelineTime, '黄昏日落前');
-      expect(jsonDecode(scene!.characterIds), contains(101));
+      final scene = (await db.select(db.storyScenes).get()).single;
+      expect(scene.title, '圣殿结界破裂');
+      expect(scene.locationName, '红玉圣殿');
+      expect(scene.locationId, placeId);
+      expect(scene.mood, '紧迫绝望');
+      expect(scene.timelineTime, '黄昏日落前');
+      expect(jsonDecode(scene.characterIds), [101]);
 
       await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('editing a scene keeps its place link and its cast', (
+      tester,
+    ) async {
+      final workId = await db.storyDao.createWork(
+        StoryWorksCompanion.insert(worldId: 1, title: '巨龙纪元'),
+      );
+      final chapterId = await db.storyDao.createChapter(
+        StoryChaptersCompanion.insert(workId: workId, title: '第一章'),
+      );
+      final placeId = await db.loreDao.createEntity(
+        LoreEntitiesCompanion.insert(
+          worldId: 1,
+          entityType: 'location',
+          name: '王都',
+        ),
+      );
+      // A place of its own inside the linked entry, only the link, and cast
+      // ids that an older file stored as text.
+      final ids = <int>[];
+      for (final (title, name) in [('接头', '王都东郊酒馆'), ('加冕', '')]) {
+        ids.add(
+          await db.storyDao.createScene(
+            StoryScenesCompanion.insert(
+              chapterId: chapterId,
+              title: title,
+              locationId: drift.Value(placeId),
+              locationName: drift.Value(name),
+              characterIds: const drift.Value('["101", 102]'),
+            ),
+          ),
+        );
+      }
+      tester.view.physicalSize = const Size(1280, 1800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: const MaterialApp(home: StoryWorkbenchPage(worldId: 1)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder input(String label) => find.descendant(
+        of: find.byWidgetPredicate((w) => w is UiTextField && w.label == label),
+        matching: find.byType(EditableText),
+      );
+      for (final (i, title) in ['接头', '加冕'].indexed) {
+        await tester.tap(find.text(title).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('编辑'));
+        await tester.pumpAndSettle();
+        await tester.enterText(input('气氛'), '紧张');
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+        final saved = (await db.storyDao.getSceneById(ids[i]))!;
+        expect(saved.mood, '紧张');
+        expect(saved.locationId, placeId);
+        expect(saved.locationName, i == 0 ? '王都东郊酒馆' : '王都');
+        expect(jsonDecode(saved.characterIds), unorderedEquals([101, 102]));
+      }
+
+      // Another place is no longer that entry.
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      await tester.enterText(input('在哪里'), '荒野');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect((await db.storyDao.getSceneById(ids[1]))!.locationId, isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
     });
   });
 }

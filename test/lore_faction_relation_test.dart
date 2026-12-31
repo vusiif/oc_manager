@@ -5,8 +5,8 @@ import 'package:drift/native.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/providers/database_provider.dart';
-import 'package:oc_manager/features/world/lore_entity_detail_dialog.dart';
 import 'package:oc_manager/features/character/character_detail_page.dart';
+import 'package:oc_manager/features/world/lore_entry_page.dart';
 
 void main() {
   group('LORE-003 Faction Management & Diplomatic Relations Tests', () {
@@ -195,7 +195,7 @@ void main() {
     });
 
     testWidgets(
-      'LoreEntityDetailDialog renders faction creed, status, diplomacy and members',
+      'LoreEntryPage shows faction creed, status, diplomacy and members',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 1024);
         tester.view.devicePixelRatio = 1.0;
@@ -244,16 +244,12 @@ void main() {
           note: '技术与考古互助合作',
         );
 
-        final loadedFaction = (await db.loreDao.getEntityById(faction))!;
-
         // 2. 构建测试组件
         await tester.pumpWidget(
           ProviderScope(
             overrides: [databaseProvider.overrideWithValue(db)],
             child: MaterialApp(
-              home: Scaffold(
-                body: LoreEntityDetailDialog(entity: loadedFaction),
-              ),
+              home: LoreEntryPage(worldId: 1, loreId: faction),
             ),
           ),
         );
@@ -263,12 +259,12 @@ void main() {
 
         // 3. 验证渲染
         expect(find.text('铁炉堡探险者协会'), findsWidgets);
-        expect(find.text('繁盛兴旺'), findsWidgets); // 势力现状徽章与专有属性
-        expect(
-          find.textContaining('核心宗旨：发掘泰坦遗迹，解开造物奥秘'),
-          findsOneWidget,
-        ); // 宗旨卡片
-        expect(find.textContaining('势力外交与地缘关系'), findsOneWidget);
+        expect(find.text('势力现状'), findsOneWidget);
+        expect(find.text('繁盛兴旺'), findsOneWidget);
+        expect(find.text('核心宗旨'), findsOneWidget);
+        expect(find.text('发掘泰坦遗迹，解开造物奥秘'), findsOneWidget);
+        expect(find.text('相关词条'), findsOneWidget);
+        expect(find.text('成员'), findsOneWidget);
         expect(find.text('侏儒工程学同盟'), findsOneWidget); // 外交同盟组织
         expect(find.text('同盟'), findsOneWidget); // 同盟类型
         expect(find.text('布莱恩·铜须'), findsOneWidget); // 成员

@@ -1,18 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oc_manager/core/design/components/empty_state.dart';
 import 'package:oc_manager/core/design/components/oc_avatar.dart';
-import 'package:oc_manager/core/design/components/oc_card.dart';
-import 'package:oc_manager/core/design/components/world_card.dart';
 import 'package:oc_manager/data/database/app_database.dart';
+import 'package:oc_manager/core/design/ui/ui.dart';
+import 'package:oc_manager/features/shell/workspace_hub_view.dart';
+import 'package:oc_manager/features/world/world_people_state.dart';
+import 'package:oc_manager/providers/character_provider.dart';
+import 'package:oc_manager/providers/world_provider.dart';
 
 void main() {
   group('UX-007: Accessibility, Semantics, Focus & Text-Scale Tests', () {
     final now = DateTime(2026, 12, 6);
 
     testWidgets(
-      'OcCard exposes rich Semantics label and supports keyboard Tab + Enter activation',
+      'Character card exposes its name, role and favorite mark and supports keyboard Tab + Enter activation',
       (tester) async {
         final handle = tester.ensureSemantics();
         var tapped = false;
@@ -32,22 +35,25 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: OcCard(
-                character: char,
-                onTap: () => tapped = true,
-                onFavoriteToggle: () {},
-                onPinToggle: () {},
+              body: Center(
+                child: SizedBox(
+                  width: 200,
+                  child: WorldPortraitCard(
+                    character: char,
+                    role: '旅人',
+                    onTap: () => tapped = true,
+                    onMore: (_) {},
+                  ),
+                ),
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.bySemanticsLabel(RegExp(r'角色卡片：爱丽丝.*已收藏.*已置顶')),
-          findsOneWidget,
-        );
-        expect(find.bySemanticsLabel(RegExp(r'爱丽丝 头像')), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp('^爱丽丝，旅人，草稿')), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp('已收藏')), findsOneWidget);
+        expect(find.bySemanticsLabel('爱丽丝的更多操作'), findsOneWidget);
 
         // Keyboard Tab focus and Enter activation
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -61,7 +67,7 @@ void main() {
     );
 
     testWidgets(
-      'WorldCard exposes lock state Semantics and renders cleanly at 1.8x text scale without overflow',
+      'Home world card says it is locked and renders cleanly at 1.8x text scale without overflow',
       (tester) async {
         final handle = tester.ensureSemantics();
         final world = World(
@@ -73,23 +79,28 @@ void main() {
           updatedAt: now,
         );
 
+        tester.view.physicalSize = const Size(400, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
         await tester.pumpWidget(
-          MaterialApp(
-            home: MediaQuery(
-              data: const MediaQueryData(
-                size: Size(400, 800),
-                textScaler: TextScaler.linear(1.8),
+          ProviderScope(
+            overrides: [
+              worldsProvider.overrideWith((ref) => Stream.value([world])),
+              charactersByWorldProvider(
+                1,
+              ).overrideWith((ref) => Stream.value([])),
+            ],
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.8)),
+                child: child!,
               ),
-              child: Scaffold(
-                body: SizedBox(
-                  width: 360,
-                  height: 180,
-                  child: WorldCard(
-                    world: world,
-                    onTap: () {},
-                    onEdit: () {},
-                    onDelete: () {},
-                  ),
+              home: Scaffold(
+                body: WorkspaceHubView(
+                  onSelectWorld: (_) {},
+                  onOpenRecentItem: (_) {},
                 ),
               ),
             ),
@@ -98,7 +109,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.bySemanticsLabel(RegExp(r'世界观卡片：星界联邦共和国超长测试名称，已只读锁定')),
+          find.bySemanticsLabel(RegExp('星界联邦共和国超长测试名称(.|\n)*已锁定')),
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
@@ -108,7 +119,7 @@ void main() {
     );
 
     testWidgets(
-      'EmptyStateView and OcAvatar withstand 2.0x text scaling without overflow',
+      'Empty state and OcAvatar withstand 2.0x text scaling without overflow',
       (tester) async {
         final handle = tester.ensureSemantics();
 
@@ -129,14 +140,16 @@ void main() {
                       size: 40,
                     ),
                     Expanded(
-                      child: EmptyStateView(
-                        icon: Icons.auto_stories_outlined,
-                        title: '还没有世界观设定',
-                        description: '点击下方按钮创建你的第一个原创世界观，或体验官方示例世界观。',
-                        primaryActionLabel: '新建世界观',
-                        onPrimaryAction: () {},
-                        secondaryActionLabel: '导入示例',
-                        onSecondaryAction: () {},
+                      child: SingleChildScrollView(
+                        child: UiEmptyState(
+                          title: '还没有世界观',
+                          description: '世界观就像一个文件夹，人物、关系和故事都放在里面。',
+                          actions: [
+                            UiButton.primary(label: '新建世界观', onPressed: () {}),
+                            UiButton.quiet(label: '先看看示例', onPressed: () {}),
+                            UiButton.quiet(label: '从备份恢复', onPressed: () {}),
+                          ],
+                        ),
                       ),
                     ),
                   ],

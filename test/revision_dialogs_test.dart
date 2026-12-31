@@ -211,6 +211,47 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('an event record lists every kind of change', (tester) async {
+    await prepare();
+    final people = await db.characterDao.getCharactersByWorld(worldId);
+    final gone = people.firstWhere((c) => c.id != event.characterId);
+    await (db.update(
+      db.timelineEvents,
+    )..where((t) => t.id.equals(event.id))).write(
+      TimelineEventsCompanion(
+        title: Value(event.title),
+        importance: Value(event.importance == 3 ? 1 : 3),
+        category: Value(event.category == 'battle' ? 'origin' : 'battle'),
+        characterId: Value(gone.id),
+      ),
+    );
+    await openRecords(tester, 'event');
+    for (final label in ['谁的经历', '类型', '有多重要']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.textContaining(gone.name), findsWidgets);
+    for (final label in ['时间', '标题', '经过']) {
+      expect(find.text(label), findsNothing);
+    }
+    expect(find.text('这一版和现在的内容相同。'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('an old plain-text event record only compares the text', (
+    tester,
+  ) async {
+    await prepare();
+    await (db.update(db.entityRevisions)
+          ..where((t) => t.entityType.equals('event')))
+        .write(const EntityRevisionsCompanion(content: Value('很久以前的经过')));
+    await openRecords(tester, 'event');
+    expect(find.text('经过'), findsOneWidget);
+    for (final label in ['时间', '标题', '类型', '有多重要', '谁的经历']) {
+      expect(find.text(label), findsNothing);
+    }
+    await finish(tester);
+  });
+
   testWidgets('restoring an event asks and saves the present one first', (
     tester,
   ) async {

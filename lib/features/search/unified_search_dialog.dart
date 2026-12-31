@@ -59,6 +59,7 @@ Future<void> showUnifiedSearchDialog(
 
 enum _SearchFilterKind {
   all('全部'),
+  world('世界观'),
   character('人物'),
   lore('百科'),
   timeline('时间线'),
@@ -67,6 +68,13 @@ enum _SearchFilterKind {
 
   final String label;
   const _SearchFilterKind(this.label);
+
+  /// Offered as a filter. Worlds only appear among all results, because the
+  /// home page already lists them.
+  static final filters = [
+    for (final kind in values)
+      if (kind != world) kind,
+  ];
 }
 
 class _SearchHitEntry {
@@ -301,6 +309,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
             );
           }
         case _SearchFilterKind.all:
+        case _SearchFilterKind.world:
         case _SearchFilterKind.action:
           break;
       }
@@ -310,6 +319,24 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
     // Non-empty query: search across all entities + actions.
     final out = <_SearchHitEntry>[];
     final lowerQ = query.toLowerCase();
+
+    if (kind == _SearchFilterKind.all && !_onlyThisWorld) {
+      for (final world in await db.worldDao.getAllWorlds()) {
+        if (!world.name.toLowerCase().contains(lowerQ)) continue;
+        out.add(
+          _SearchHitEntry(
+            kind: _SearchFilterKind.world,
+            title: world.name,
+            subtitle: '',
+            onExecute: (ctx, container) => openShellTarget(
+              ctx,
+              container,
+              ShellTarget.tab(world.id, WorldTab.people),
+            ),
+          ),
+        );
+      }
+    }
 
     if (kind != _SearchFilterKind.action) {
       final rawHits = await GlobalSearchService(
@@ -356,7 +383,27 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
       }
     }
 
-    return out.take(30).toList();
+    return _rankHits(out, lowerQ);
+  }
+
+  /// Puts what is called exactly [lowerQuery] first and keeps the usual order
+  /// otherwise. When there are too many, entries that only mention the query
+  /// in their text are left out before entries that have it in their name.
+  List<_SearchHitEntry> _rankHits(
+    List<_SearchHitEntry> hits,
+    String lowerQuery,
+  ) {
+    const limit = 30;
+    bool isExact(_SearchHitEntry e) => e.title.toLowerCase() == lowerQuery;
+    bool isNamed(_SearchHitEntry e) =>
+        e.title.toLowerCase().contains(lowerQuery);
+    final ordered = [...hits.where(isExact), ...hits.where((e) => !isExact(e))];
+    if (ordered.length <= limit) return ordered;
+    var room = limit - ordered.where(isNamed).length;
+    return [
+      for (final e in ordered)
+        if (isNamed(e) || room-- > 0) e,
+    ].take(limit).toList();
   }
 
   String _cleanHitTitle(GlobalSearchHit hit) {
@@ -750,16 +797,16 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
                   children: [
                     for (
                       var i = 0;
-                      i < _SearchFilterKind.values.length;
+                      i < _SearchFilterKind.filters.length;
                       i++
                     ) ...[
                       if (i > 0) const SizedBox(width: AppUiSpace.s8),
                       UiFilterChip(
-                        label: _SearchFilterKind.values[i].label,
-                        selected: _selectedKind == _SearchFilterKind.values[i],
+                        label: _SearchFilterKind.filters[i].label,
+                        selected: _selectedKind == _SearchFilterKind.filters[i],
                         onPressed: () {
                           setState(() {
-                            _selectedKind = _SearchFilterKind.values[i];
+                            _selectedKind = _SearchFilterKind.filters[i];
                           });
                           _runSearch(immediate: true);
                           _inputFocus.requestFocus();

@@ -12,7 +12,7 @@
 - **核心架构**：`lib/core/`（数据分析 `analytics/`、备份与恢复 `backup/`、一致性规则引擎 `consistency/`、常量与版本号 `constants/`、设计系统 `design/`、出版设定集与 `.ocpkg` v2.0 导出 `export/`、版本快照与 Diff `history/`、业务服务 `services/`、图片沙盒 `storage/`、主题 `theme/`、检查更新 `update/`、通用工具 `util/`）
 - **数据层**：`lib/data/database/`（`app_database.dart`、`tables/`、`daos/`）
 - **状态层**：`lib/providers/`（Riverpod Providers 与事务动作，含 `trash/` 级联回收站处理器）
-- **业务页面**：`lib/features/`（`main_shell.dart`、`shell/`、`sidebar/`、`world/`、`character/`、`relation_editor/`、`story/`、`search/`、`command_palette/`、`template/`、`tag/`、`trash/`、`settings/`、`update/`）
+- **业务页面**：`lib/features/`（`main_shell.dart`、`shell/`、`sidebar/`、`world/`、`character/`、`relation_editor/`、`story/`、`search/`、`template/`、`tag/`、`trash/`、`settings/`、`update/`）
 
 ## 关键工程约定
 1. **单文件瘦身**：保持高内聚低耦合，避免重新堆砌巨型单体 Widget/Service。

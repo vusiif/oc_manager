@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,11 +11,72 @@ import 'package:oc_manager/providers/lore_provider.dart';
 import 'package:oc_manager/providers/relation_provider.dart';
 import 'package:oc_manager/providers/timeline_provider.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_layout_engine.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_painter.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_provider.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_page.dart';
 
 import 'provider_test_utils.dart';
+import 'package:oc_manager/core/design/ui/ui.dart';
+import 'package:oc_manager/core/theme/app_theme.dart';
+import 'package:oc_manager/features/main_shell.dart';
+import 'package:oc_manager/features/shell/app_shell_chrome.dart';
+import 'package:oc_manager/features/world/widgets/graph_viewport.dart';
+
+/// Three places in an area of 600×400 (times [zoomOut]), so that larger areas
+/// are shown smaller.
+Widget _graph({
+  double zoomOut = 1,
+  Map<String, Offset> positions = const {
+    'n_1': Offset(100, 100),
+    'n_2': Offset(400, 100),
+    'n_3': Offset(400, 300),
+  },
+  List<GraphViewEdge> edges = const [
+    GraphViewEdge(fromId: 'n_1', toId: 'n_2', label: '下辖'),
+    GraphViewEdge(fromId: 'n_2', toId: 'n_3', label: '驻守', dashed: true),
+  ],
+}) => MaterialApp(
+  theme: AppTheme.lightTheme(),
+  home: Center(
+    child: SizedBox(
+      width: 600,
+      height: 400,
+      child: GraphViewport(
+        nodes: [
+          for (final (id, name) in [
+            ('n_1', '王城'),
+            ('n_2', '议事厅'),
+            ('n_3', '骑士'),
+          ])
+            GraphViewNode(
+              id: id,
+              name: name,
+              picture: (_) => const SizedBox(),
+              onTap: () {},
+            ),
+        ],
+        edges: edges,
+        layoutKey: [zoomOut, positions],
+        computeLayout: (_) => GraphViewLayout(
+          positions: {
+            for (final MapEntry(:key, :value) in positions.entries)
+              key: value * zoomOut,
+          },
+          size: const Size(600, 400) * zoomOut,
+          diameter: 60,
+          followsViewport: false,
+        ),
+      ),
+    ),
+  ),
+);
+
+/// Where the lines between the nodes are painted.
+final _lines = find.descendant(
+  of: find.byType(GraphViewport),
+  matching: find.byWidgetPredicate(
+    (w) =>
+        w is CustomPaint && w.painter.runtimeType.toString() == '_EdgesPainter',
+  ),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -494,218 +554,85 @@ void main() {
     );
   });
 
-  group('Knowledge Network Painter Tests (LORE-007)', () {
-    test('CustomPainter paints correctly with LOD and culling', () {
-      final nodes = {
-        'c_1': NetworkNode(
-          id: 'c_1',
-          rawId: 1,
-          type: NetworkNodeType.character,
-          label: '角色1',
-        ),
-        'c_2': NetworkNode(
-          id: 'c_2',
-          rawId: 2,
-          type: NetworkNodeType.character,
-          label: '角色2',
-        ),
-      };
-      final edges = [
-        const NetworkEdge(
-          id: 'ed_1',
-          fromId: 'c_1',
-          toId: 'c_2',
-          label: '好友',
-          type: NetworkEdgeType.social,
-        ),
-      ];
-      final positions = {
-        'c_1': const Offset(100, 100),
-        'c_2': const Offset(200, 200),
-      };
+  group('Network graph drawing tests (LORE-007)', () {
+    testWidgets('names and line labels show only where they can be read', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_graph());
+      expect(find.text('王城'), findsOneWidget);
+      expect(find.text('下辖'), findsOneWidget);
 
-      final painter = KnowledgeNetworkPainter(
-        edges: edges,
-        positions: positions,
-        nodes: nodes,
-        scale: 1.0,
-      );
+      await tester.pumpWidget(_graph(zoomOut: 1.6));
+      await tester.pumpAndSettle();
+      expect(find.text('王城'), findsOneWidget);
+      expect(find.text('下辖'), findsNothing);
 
-      final recorder = PictureRecorder();
-      final canvas = Canvas(recorder);
-      painter.paint(canvas, const Size(1000, 1000));
-      final picture = recorder.endRecording();
-      expect(picture, isNotNull);
-
-      // 验证聚焦态与视口裁剪
-      final culledPainter = KnowledgeNetworkPainter(
-        edges: edges,
-        positions: positions,
-        nodes: nodes,
-        scale: 0.3, // LOD: scale < 0.45
-        focusedNodeId: 'c_1',
-        neighborNodeIds: {'c_1', 'c_2'},
-        visibleRect: const Rect.fromLTWH(0, 0, 500, 500),
-      );
-      final recorder2 = PictureRecorder();
-      final canvas2 = Canvas(recorder2);
-      culledPainter.paint(canvas2, const Size(1000, 1000));
-      final picture2 = recorder2.endRecording();
-      expect(picture2, isNotNull);
-      picture.dispose();
-      picture2.dispose();
+      await tester.pumpWidget(_graph(zoomOut: 4));
+      await tester.pumpAndSettle();
+      expect(find.text('王城'), findsNothing);
+      expect(find.bySemanticsLabel('王城'), findsOneWidget);
+      expect(find.text('下辖'), findsNothing);
+      expect(_lines, paints..line());
+      expect(tester.takeException(), isNull);
     });
 
-    test(
-      'KnowledgeNetworkTextCache enforces O(1) LRU eviction and disposal',
-      () {
-        final cache = KnowledgeNetworkTextCache(maxEntries: 2);
-        expect(cache.length, 0);
-        expect(cache.isDisposed, isFalse);
+    testWidgets('texts are released while too small and when leaving', (
+      tester,
+    ) async {
+      Finder texts() => find.descendant(
+        of: find.byType(GraphViewport),
+        matching: find.byType(Text),
+      );
+      await tester.pumpWidget(_graph(zoomOut: 4));
+      expect(texts(), findsNothing);
 
-        final tpA1 = cache.obtainEdgeLabelPainter(
-          text: '同盟',
-          isDark: false,
-          isHighlighted: false,
-        );
-        final tpB1 = cache.obtainEdgeLabelPainter(
-          text: '宿敌',
-          isDark: false,
-          isHighlighted: false,
-        );
-        expect(cache.length, 2);
-
-        // Hit on '同盟' returns identical TextPainter and promotes it to MRU
-        final tpA2 = cache.obtainEdgeLabelPainter(
-          text: '同盟',
-          isDark: false,
-          isHighlighted: false,
-        );
-        expect(identical(tpA1, tpA2), isTrue);
-        expect(cache.length, 2);
-
-        // Inserting a third entry evicts LRU ('宿敌') while keeping '同盟'
-        final tpC1 = cache.obtainEdgeLabelPainter(
-          text: '师徒',
-          isDark: true,
-          isHighlighted: true,
-        );
-        expect(cache.length, 2);
-        expect(tpC1.width, greaterThan(0));
-
-        final tpA3 = cache.obtainEdgeLabelPainter(
-          text: '同盟',
-          isDark: false,
-          isHighlighted: false,
-        );
-        expect(identical(tpA1, tpA3), isTrue);
-
-        // Re-requesting evicted entry creates a fresh TextPainter instance
-        final tpB2 = cache.obtainEdgeLabelPainter(
-          text: '宿敌',
-          isDark: false,
-          isHighlighted: false,
-        );
-        expect(identical(tpB1, tpB2), isFalse);
-        expect(cache.length, 2);
-
-        // Deterministic, idempotent disposal
-        cache.dispose();
-        expect(cache.isDisposed, isTrue);
-        expect(cache.length, 0);
-        expect(() => cache.dispose(), returnsNormally);
-        expect(
-          () => cache.obtainEdgeLabelPainter(
-            text: '同盟',
-            isDark: false,
-            isHighlighted: false,
-          ),
-          throwsStateError,
-        );
-      },
-    );
-
-    test(
-      'KnowledgeNetworkPainter uses injected textCache and handles overview/hierarchy/arrows',
-      () {
-        final nodes = {
-          'n_1': NetworkNode(
-            id: 'n_1',
-            rawId: 1,
-            type: NetworkNodeType.location,
-            label: '王城',
-          ),
-          'n_2': NetworkNode(
-            id: 'n_2',
-            rawId: 2,
-            type: NetworkNodeType.location,
-            label: '议事厅',
-          ),
-          'n_3': NetworkNode(
-            id: 'n_3',
-            rawId: 3,
-            type: NetworkNodeType.character,
-            label: '骑士',
-          ),
-        };
-        final edges = const [
-          NetworkEdge(
-            id: 'e_hier',
-            fromId: 'n_1',
-            toId: 'n_2',
-            label: '下辖',
-            type: NetworkEdgeType.hierarchy,
-            isBidirectional: false,
-          ),
-          NetworkEdge(
-            id: 'e_mem',
-            fromId: 'n_3',
-            toId: 'n_1',
-            label: '驻守',
-            type: NetworkEdgeType.residence,
-            isBidirectional: false,
-          ),
-        ];
-        final positions = const {
-          'n_1': Offset(100, 100),
-          'n_2': Offset(420, 260),
-          'n_3': Offset(260, 420),
-        };
-
-        final textCache = KnowledgeNetworkTextCache(maxEntries: 16);
-        try {
-          // Overview scale (< 0.45): omits labels, draws hierarchy as solid line, skips non-highlighted arrows
-          final overviewPainter = KnowledgeNetworkPainter(
-            edges: edges,
-            positions: positions,
-            nodes: nodes,
-            scale: 0.25,
-            focusedNodeId: 'n_1',
-            textCache: textCache,
-          );
-          final recOverview = PictureRecorder();
-          overviewPainter.paint(Canvas(recOverview), const Size(800, 600));
-          recOverview.endRecording().dispose();
-          expect(textCache.length, 0);
-
-          // Normal scale (>= 0.45): populates injected textCache and batches dashed path
-          final normalPainter = KnowledgeNetworkPainter(
-            edges: edges,
-            positions: positions,
-            nodes: nodes,
-            scale: 1.0,
-            visibleRect: const Rect.fromLTWH(0, 0, 600, 600),
-            textCache: textCache,
-          );
-          final recNormal = PictureRecorder();
-          normalPainter.paint(Canvas(recNormal), const Size(800, 600));
-          recNormal.endRecording().dispose();
-          expect(textCache.length, 2);
-        } finally {
-          textCache.dispose();
+      // Zooming in and out again leaves nothing behind.
+      for (var round = 0; round < 3; round++) {
+        for (var i = 0; i < 5; i++) {
+          await tester.tap(find.bySemanticsLabel('放大'));
+          await tester.pumpAndSettle();
         }
-      },
-    );
+        expect(texts(), findsNWidgets(5));
+        await tester.tap(find.bySemanticsLabel('看全部'));
+        await tester.pumpAndSettle();
+        expect(texts(), findsNothing);
+      }
+
+      // Leaving in the middle of a movement is safe, too.
+      await tester.tap(find.bySemanticsLabel('放大'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('each line joins its two nodes, solid or dashed', (
+      tester,
+    ) async {
+      const edges = [
+        GraphViewEdge(fromId: 'n_1', toId: 'n_2', label: '下辖'),
+        // A line to something that is not shown is left out.
+        GraphViewEdge(fromId: 'n_1', toId: 'gone', label: '失踪'),
+      ];
+      await tester.pumpWidget(_graph(edges: edges));
+      expect(_lines, paintsExactlyCountTimes(#drawLine, 1));
+      expect(
+        _lines,
+        paints..line(p1: const Offset(100, 100), p2: const Offset(400, 100)),
+      );
+      expect(find.text('失踪'), findsNothing);
+
+      await tester.pumpWidget(_graph());
+      // 200 long: a dash of 6 every 11.
+      expect(_lines, paintsExactlyCountTimes(#drawLine, 1 + 19));
+      expect(
+        _lines,
+        paints
+          ..line()
+          ..line(p1: const Offset(400, 100), p2: const Offset(400, 106))
+          ..line(p1: const Offset(400, 111), p2: const Offset(400, 117)),
+      );
+    });
   });
 
   group('Knowledge Network Full Graph Provider Tests (LORE-007)', () {
@@ -771,85 +698,80 @@ void main() {
 
   group('Knowledge Network Widget Page Tests (LORE-007)', () {
     testWidgets(
-      'Renders KnowledgeNetworkPage with top bar, nodes and inspector card',
+      'The network in the encyclopedia shows nodes, details, focus and filters',
       (WidgetTester tester) async {
-        await tester.binding.setSurfaceSize(const Size(1280, 800));
-        tester.view.viewPadding = FakeViewPadding(
-          top: 40 * tester.view.devicePixelRatio,
-        );
-        addTearDown(tester.view.resetViewPadding);
-
-        await listenAndAwait(container, charactersByWorldProvider(1).future);
-        await listenAndAwait(container, relationsByWorldProvider(1).future);
-        await listenAndAwait(container, loreEntitiesByWorldProvider(1).future);
-        await listenAndAwait(container, worldLoreRelationsProvider(1).future);
-        await listenAndAwait(
-          container,
-          worldLoreEntityRelationsProvider(1).future,
-        );
-        await listenAndAwait(container, worldTimelineEventsProvider(1).future);
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1;
+        tester.view.viewPadding = const FakeViewPadding(top: 40);
+        tester.view.padding = const FakeViewPadding(top: 40);
+        addTearDown(tester.view.reset);
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
-            child: const MaterialApp(home: KnowledgeNetworkPage(worldId: 1)),
+            child: MaterialApp(
+              theme: AppTheme.lightTheme(),
+              home: const MainShell(
+                initialWorldId: 1,
+                initialTab: WorldTab.lore,
+              ),
+            ),
           ),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('看网络图'));
+        await tester.pumpAndSettle();
 
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-
-        // 1. 验证顶部控制工具栏与标题
-        // 顶栏须避开状态栏
+        // 1. 顶栏须避开状态栏
         expect(
-          tester.getRect(find.byTooltip('返回')).top,
+          tester.getRect(find.text('艾泽拉斯').first).top,
           greaterThanOrEqualTo(40),
         );
-        expect(find.text('知识网络 · 全景图谱'), findsOneWidget);
-        expect(find.text('艾泽拉斯'), findsOneWidget);
-        expect(find.byType(TextField), findsOneWidget);
+        expect(find.text('看列表'), findsOneWidget);
 
         // 2. 验证渲染了节点名称
-        expect(find.text('阿尔萨斯'), findsOneWidget);
-        expect(find.text('吉安娜'), findsOneWidget);
-        expect(find.text('白银之手骑士团'), findsOneWidget);
+        Finder node(String name) => find.descendant(
+          of: find.byType(GraphViewport),
+          matching: find.text(name),
+        );
+        for (final name in ['阿尔萨斯', '吉安娜', '白银之手骑士团']) {
+          expect(node(name), findsOneWidget);
+        }
 
-        // 3. 点击节点弹出详情卡片 (Inspector Card)
-        final arthasNodeFinder = find.text('阿尔萨斯');
-        await tester.tap(arthasNodeFinder);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 400));
+        // 3. 点击节点：和它相连的内容与操作按钮
+        await tester.tap(node('阿尔萨斯'));
+        await tester.pumpAndSettle();
+        final dialog = find.byType(UiDialog);
+        for (final name in ['吉安娜', '白银之手骑士团', '霜之哀伤']) {
+          expect(
+            find.descendant(of: dialog, matching: find.text(name)),
+            findsOneWidget,
+          );
+        }
+        expect(find.text('打开'), findsOneWidget);
 
-        // 验证卡片内展示度数与操作按钮
-        expect(find.text('聚焦网络'), findsOneWidget);
-        expect(find.text('详情卡片'), findsOneWidget);
-        expect(find.textContaining('关联脉络'), findsOneWidget);
+        // 4. 只看它周围，再回到全部
+        await tester.tap(find.text('只看它周围'));
+        await tester.pumpAndSettle();
+        expect(find.text('只看“阿尔萨斯”周围'), findsOneWidget);
+        expect(node('吉安娜'), findsOneWidget);
+        expect(node('王宫大厅'), findsNothing);
+        await tester.tap(find.text('显示全部'));
+        await tester.pumpAndSettle();
+        expect(node('王宫大厅'), findsOneWidget);
 
-        // 4. 点击“聚焦网络”触发聚焦模式
-        await tester.tap(find.text('聚焦网络'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(find.text('取消聚焦'), findsOneWidget);
-
-        // 5. 点击过滤器按钮弹出弹窗
-        final filterButton = find.byTooltip('图谱维度过滤');
-        await tester.tap(filterButton);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
-
-        expect(find.text('网络维度过滤'), findsOneWidget);
-        expect(find.text('实体类型 (Nodes)'), findsOneWidget);
-        expect(find.text('关联类型 (Edges)'), findsOneWidget);
-
-        // 关闭弹窗
+        // 5. 选择显示哪些
+        await tester.tap(find.text('显示哪些'));
+        await tester.pumpAndSettle();
+        expect(find.text('网络图里显示哪些'), findsOneWidget);
+        expect(find.text('内容'), findsOneWidget);
+        expect(find.text('连线'), findsOneWidget);
         await tester.tap(find.text('完成'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+        expect(find.text('网络图里显示哪些'), findsNothing);
 
-        // 善后清理 pending timers
         await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.binding.setSurfaceSize(null);
+        await tester.pump(const Duration(seconds: 6));
       },
     );
   });

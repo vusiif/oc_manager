@@ -6,26 +6,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oc_manager/core/constants/app_version.dart';
-import 'package:oc_manager/core/analytics/world_analytics_engine.dart';
 import 'package:oc_manager/core/consistency/consistency_checker_engine.dart';
 import 'package:oc_manager/core/theme/app_theme.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/character/widgets/character_field_rows.dart';
 import 'package:oc_manager/features/main_shell.dart';
 import 'package:oc_manager/features/settings/settings_page.dart';
 import 'package:oc_manager/features/shell/app_shell_chrome.dart';
 import 'package:oc_manager/features/story/story_workbench_page.dart';
 import 'package:oc_manager/features/world/chronicle_page.dart';
 import 'package:oc_manager/features/world/consistency_checker_dialog.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_layout_engine.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_models.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_toolbar.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_node_inspector.dart';
 import 'package:oc_manager/features/world/lore_encyclopedia_page.dart';
-import 'package:oc_manager/features/world/lore_entity_detail_dialog.dart';
 import 'package:oc_manager/features/world/revision_history_dialog.dart';
 import 'package:oc_manager/features/world/views/world_table_view.dart';
-import 'package:oc_manager/features/world/widgets/analytics_metrics_row.dart';
 import 'package:oc_manager/features/world/world_analytics_dialog.dart';
 import 'package:oc_manager/features/world/world_detail_page.dart';
 import 'package:oc_manager/features/world/world_people_state.dart';
@@ -41,17 +33,29 @@ import 'package:oc_manager/providers/settings_provider.dart';
 import 'package:oc_manager/providers/story_provider.dart';
 import 'package:oc_manager/providers/timeline_provider.dart';
 import 'package:oc_manager/providers/world_provider.dart';
+import 'package:oc_manager/features/character/character_detail_page.dart';
+import 'package:oc_manager/features/world/lore_entry_page.dart';
+import 'package:oc_manager/core/design/ui/ui.dart';
+import 'package:oc_manager/features/world/widgets/graph_viewport.dart';
 
 class _FailingCharacterActions extends CharacterActions {
   _FailingCharacterActions(super.ref);
 
   @override
-  Future<void> updateField(
-    int characterId,
-    String fieldName,
-    String fieldType,
-    String? value,
-  ) async {
+  Future<int> saveCharacterProfile({
+    required int worldId,
+    Character? existing,
+    required String name,
+    required String role,
+    required String gender,
+    required int status,
+    String? avatarPath,
+    required String description,
+    required List<int> groupIds,
+    required List<int> tagIds,
+    required List<({String fieldName, String fieldType, String value})> fields,
+    required List<({String label, double value, double maxValue})> stats,
+  }) async {
     throw Exception('simulated async db failure');
   }
 }
@@ -245,41 +249,51 @@ void main() {
     );
 
     testWidgets(
-      'CharacterFieldRow awaits async updateField failure and shows error SnackBar, and syncs on didUpdateWidget',
+      'Character edit page keeps the text when saving fails, and shows the right values after switching character',
       (tester) async {
-        const fieldA = CharacterField(
-          id: 1,
-          characterId: 10,
-          fieldName: '种族',
-          fieldType: 'text',
-          value: '精灵',
-        );
-        const fieldB = CharacterField(
-          id: 2,
-          characterId: 11,
-          fieldName: '种族',
-          fieldType: 'text',
-          value: '龙族',
-        );
+        tester.view.physicalSize = const Size(1200, 2600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-        final currentField = ValueNotifier<CharacterField>(fieldA);
-        addTearDown(currentField.dispose);
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        final worldId = await db.worldDao.createWorld(
+          const WorldsCompanion(name: Value('种族测试')),
+        );
+        final ids = <int>[];
+        for (final (name, race) in [('艾琳', '精灵'), ('巴尔', '龙族')]) {
+          final id = await db.characterDao.createCharacter(
+            CharactersCompanion.insert(worldId: worldId, name: name),
+          );
+          await db
+              .into(db.characterFields)
+              .insert(
+                CharacterFieldsCompanion.insert(
+                  characterId: id,
+                  fieldName: '种族',
+                  fieldType: 'text',
+                  value: Value(race),
+                ),
+              );
+          ids.add(id);
+        }
+        final current = ValueNotifier<int>(ids.first);
+        addTearDown(current.dispose);
 
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              databaseProvider.overrideWithValue(db),
               characterActionsProvider.overrideWith(
                 (ref) => _FailingCharacterActions(ref),
               ),
             ],
             child: MaterialApp(
-              home: Scaffold(
-                body: ValueListenableBuilder<CharacterField>(
-                  valueListenable: currentField,
-                  builder: (context, field, _) => CharacterFieldRow(
-                    field: field,
-                    characterId: field.characterId,
-                  ),
+              home: ValueListenableBuilder<int>(
+                valueListenable: current,
+                builder: (context, id, _) => CharacterDetailPage(
+                  worldId: worldId,
+                  characterId: id,
+                  initialEditing: true,
                 ),
               ),
             ),
@@ -287,17 +301,21 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('精灵'), findsOneWidget);
-
-        // Tap check button to trigger async failure -> SnackBar must appear
-        await tester.tap(find.byIcon(Icons.check));
+        await tester.enterText(find.text('精灵'), '半精灵');
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('保存字段失败'), findsOneWidget);
+        expect(find.textContaining('保存失败，已写的内容还在'), findsOneWidget);
+        expect(find.text('半精灵'), findsOneWidget);
+        expect(find.text('保存'), findsOneWidget);
 
-        // Switch character / field externally -> controller must sync to new value
-        currentField.value = fieldB;
+        current.value = ids.last;
         await tester.pumpAndSettle();
         expect(find.text('龙族'), findsOneWidget);
+        expect(find.text('半精灵'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 6));
+        await db.close();
       },
     );
 
@@ -440,110 +458,87 @@ void main() {
       },
     );
 
-    testWidgets(
-      'AnalyticsMetricsRow and WorldAnalyticsDialog render at 360px with zero overflow',
-      (tester) async {
-        tester.view.physicalSize = const Size(360, 800);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
+    testWidgets('WorldAnalyticsDialog renders at 360px with zero overflow', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
-        final db = AppDatabase.forTesting(NativeDatabase.memory());
-        addTearDown(() async => db.close());
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(() async => db.close());
 
-        final chars = [
-          Character(
-            id: 1,
-            worldId: 1,
-            name: '角色甲',
-            avatarPath: null,
-            gender: '男',
-            description: '描述',
-            status: 2,
-            isFavorite: true,
-            isPinned: true,
-            createdAt: now,
-            updatedAt: now,
-          ),
-          Character(
-            id: 2,
-            worldId: 1,
-            name: '角色乙',
-            avatarPath: null,
-            gender: '女',
-            description: '描述',
-            status: 0,
-            isFavorite: false,
-            isPinned: false,
-            createdAt: now,
-            updatedAt: now,
-          ),
-        ];
-        final relations = [
-          const Relation(
-            id: 1,
-            fromCharacterId: 1,
-            toCharacterId: 2,
-            relationType: '挚友',
-            isBidirectional: true,
-          ),
-        ];
-        final groups = [
-          Group(id: 1, worldId: 1, name: '第一小队', sortOrder: 0, createdAt: now),
-        ];
+      final chars = [
+        Character(
+          id: 1,
+          worldId: 1,
+          name: '角色甲',
+          avatarPath: null,
+          gender: '男',
+          description: '描述',
+          status: 2,
+          isFavorite: true,
+          isPinned: true,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        Character(
+          id: 2,
+          worldId: 1,
+          name: '角色乙',
+          avatarPath: null,
+          gender: '女',
+          description: '描述',
+          status: 0,
+          isFavorite: false,
+          isPinned: false,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ];
+      final relations = [
+        const Relation(
+          id: 1,
+          fromCharacterId: 1,
+          toCharacterId: 2,
+          relationType: '挚友',
+          isBidirectional: true,
+        ),
+      ];
+      final groups = [
+        Group(id: 1, worldId: 1, name: '第一小队', sortOrder: 0, createdAt: now),
+      ];
 
-        final analyticsData = WorldAnalyticsEngine.analyze(
-          characters: chars,
-          relations: relations,
-          groups: groups,
-          characterGroupMap: const {
-            1: [1],
-          },
-        );
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              databaseProvider.overrideWithValue(db),
-              charactersByWorldProvider(
-                1,
-              ).overrideWith((ref) => Stream.value(chars)),
-              relationsByWorldProvider(
-                1,
-              ).overrideWith((ref) async => relations),
-              groupsByWorldProvider(
-                1,
-              ).overrideWith((ref) => Stream.value(groups)),
-            ],
-            child: MaterialApp(
-              home: Scaffold(
-                body: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      AnalyticsMetricsRow(data: analyticsData),
-                      const SizedBox(
-                        height: 620,
-                        child: WorldAnalyticsDialog(
-                          worldId: 1,
-                          worldName: '窄屏分析世界',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            charactersByWorldProvider(
+              1,
+            ).overrideWith((ref) => Stream.value(chars)),
+            relationsByWorldProvider(1).overrideWith((ref) async => relations),
+            groupsByWorldProvider(
+              1,
+            ).overrideWith((ref) => Stream.value(groups)),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: WorldAnalyticsDialog(worldId: 1, worldName: '窄屏分析世界'),
             ),
           ),
-        );
-        await tester.pumpAndSettle();
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        expect(find.text('人物总数'), findsWidgets);
-        expect(find.text('统计'), findsOneWidget);
-        expect(find.text('写到哪一步了'), findsOneWidget);
+      expect(find.text('个人物'), findsOneWidget);
+      expect(find.text('件大事'), findsOneWidget);
+      expect(find.text('关系最多的人'), findsOneWidget);
+      expect(find.text('统计'), findsOneWidget);
+      expect(find.text('写到哪一步了'), findsOneWidget);
 
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(Duration.zero);
-      },
-    );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    });
 
     testWidgets(
       'RevisionHistoryDialog renders at 360px with zero overflow and switches between list and workspace',
@@ -629,73 +624,79 @@ void main() {
       },
     );
 
-    testWidgets(
-      'KnowledgeNetworkToolbar and KnowledgeNodeInspectorCard render at 360px and 320px with zero overflow',
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 760);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
-
-        final controller = TextEditingController();
-        addTearDown(controller.dispose);
-
-        final node = NetworkNode(
-          id: 'char_1',
-          rawId: 1,
-          label: '超长实体名称测试节点',
-          subtitle: '一段较长的实体副标题说明',
-          type: NetworkNodeType.character,
-          degree: 3,
-        );
-        final graphData = KnowledgeNetworkGraphData(
-          nodes: {'char_1': node},
-          edges: const [],
-        );
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Column(
-                children: [
-                  KnowledgeNetworkToolbar(
-                    isDark: false,
-                    worldName: '长名称测试世界观',
-                    currentScale: 1.0,
-                    currentLayout: NetworkLayoutMode.force,
-                    filterState: const KnowledgeNetworkFilterState(),
-                    searchController: controller,
-                    onSearchChanged: (_) {},
-                    onLayoutChanged: (_) {},
-                    onResetViewport: () {},
-                    onOpenFilter: () {},
-                    onClearFilter: () {},
-                  ),
-                  Flexible(
-                    child: KnowledgeNodeInspectorCard(
-                      node: node,
-                      graphData: graphData,
-                      isDark: false,
-                      isFocused: false,
-                      onToggleFocus: () {},
-                      onClose: () {},
-                      onOpenDetail: () {},
-                      onSelectTargetNode: (_) {},
-                    ),
-                  ),
-                ],
+    for (final width in [320.0, 360.0]) {
+      testWidgets(
+        'Network graph, its bar and node details fit at ${width.toInt()}px',
+        (tester) async {
+          tester.view.physicalSize = Size(width, 760);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
+          final db = AppDatabase.forTesting(NativeDatabase.memory());
+          await db
+              .into(db.worlds)
+              .insert(WorldsCompanion.insert(name: '长名称测试世界观长名称测试世界观'));
+          for (final name in ['超长实体名称测试节点超长实体名称测试节点', '乙']) {
+            await db
+                .into(db.characters)
+                .insert(CharactersCompanion.insert(worldId: 1, name: name));
+          }
+          await db
+              .into(db.relations)
+              .insert(
+                RelationsCompanion.insert(
+                  fromCharacterId: 1,
+                  toCharacterId: 2,
+                  relationType: '一段较长的关系名称说明文字',
+                ),
+              );
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [databaseProvider.overrideWithValue(db)],
+              child: const MaterialApp(
+                home: LoreEncyclopediaPage(
+                  worldId: 1,
+                  initialNetworkView: true,
+                ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          for (final label in ['找一个', '显示哪些', '自动散开']) {
+            expect(
+              tester.getRect(find.text(label)).right,
+              lessThanOrEqualTo(width),
+            );
+          }
 
-        expect(find.text('知识网络 · 全景图谱'), findsOneWidget);
-        expect(find.text('超长实体名称测试节点'), findsOneWidget);
-      },
-    );
+          await tester.tap(
+            find.descendant(
+              of: find.byType(GraphViewport),
+              matching: find.text('乙'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: find.byType(UiDialog),
+              matching: find.text('超长实体名称测试节点超长实体名称测试节点'),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(find.text('只看它周围'));
+          await tester.pumpAndSettle();
+          expect(find.text('只看“乙”周围'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 6));
+          await db.close();
+        },
+      );
+    }
 
     testWidgets(
-      'StoryWorkbenchPage, LoreEncyclopediaPage, ChroniclePage, ConsistencyCheckerDialog, and LoreEntityDetailDialog render at 360px with zero overflow',
+      'StoryWorkbenchPage, LoreEncyclopediaPage, ChroniclePage, ConsistencyCheckerDialog, and LoreEntryPage render at 360px with zero overflow',
       (tester) async {
         tester.view.physicalSize = const Size(360, 800);
         tester.view.devicePixelRatio = 1.0;
@@ -808,17 +809,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('检查设定矛盾'), findsOneWidget);
 
-        // 5. LoreEntityDetailDialog
+        // 5. LoreEntryPage
         await tester.pumpWidget(
           ProviderScope(
             overrides: overrides,
-            child: MaterialApp(
-              home: Scaffold(body: LoreEntityDetailDialog(entity: lore)),
+            child: const MaterialApp(
+              home: LoreEntryPage(worldId: 1, loreId: 1),
             ),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('白银圣城'), findsOneWidget);
+        expect(find.text('白银圣城'), findsWidgets);
+        expect(find.text('详细历史记录'), findsOneWidget);
       },
     );
   });

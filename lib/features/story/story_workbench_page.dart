@@ -63,6 +63,7 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
   final GlobalKey _workMenuKey = GlobalKey();
   final GlobalKey _workMoreKey = GlobalKey();
   final GlobalKey _standaloneMoreKey = GlobalKey();
+  final GlobalKey _wherePickKey = GlobalKey();
 
   int? _selectedWorkId;
   int? _selectedSceneId;
@@ -83,6 +84,9 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
   final TextEditingController _whereCtrl = TextEditingController();
   final TextEditingController _moodCtrl = TextEditingController();
   final TextEditingController _summaryCtrl = TextEditingController();
+
+  /// "在哪里" when editing started, to tell whether the user changed it.
+  String _initialWhere = '';
   int? _povCharacterId;
   Set<int> _castIds = {};
   String? _titleError;
@@ -170,6 +174,26 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
     return _captureDraftSignature() != _initialSnapshot;
   }
 
+  List<LoreEntity> get _lores =>
+      ref.read(loreEntitiesByWorldProvider(widget.worldId)).value ??
+      const <LoreEntity>[];
+
+  /// The encyclopedia place to save with the scene. The place name may differ
+  /// from the entry's name ("王都东郊的酒馆" inside "王都"), so an untouched
+  /// name keeps its link instead of being matched again.
+  int? _locationIdToSave(String where) {
+    final oldId = _editingOriginalScene?.locationId;
+    if (oldId != null && where == _initialWhere) {
+      final lores = ref.read(loreEntitiesByWorldProvider(widget.worldId)).value;
+      if (lores == null || lores.any((l) => l.id == oldId)) return oldId;
+    }
+    if (where.isEmpty) return null;
+    return _lores
+        .where((l) => l.entityType == 'location' && l.name == where)
+        .firstOrNull
+        ?.id;
+  }
+
   void _beginEditScene({
     required StoryChapter chapter,
     StoryScene? scene,
@@ -182,7 +206,12 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
     _titleCtrl.text = scene?.title ?? '';
     _contentCtrl.text = scene?.content ?? '';
     _timeCtrl.text = scene?.timelineTime ?? '';
-    _whereCtrl.text = scene?.locationName ?? '';
+    final where = scene?.locationName.trim() ?? '';
+    _whereCtrl.text = where.isNotEmpty
+        ? where
+        : (_lores.where((l) => l.id == scene?.locationId).firstOrNull?.name ??
+              '');
+    _initialWhere = _whereCtrl.text.trim();
     _moodCtrl.text = scene?.mood ?? '';
     _summaryCtrl.text = scene?.summary ?? '';
     _povCharacterId = scene?.povCharacterId;
@@ -224,10 +253,7 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is List) {
-        return {
-          for (final v in decoded)
-            if (v is int) v,
-        };
+        return {for (final v in decoded) ?int.tryParse(v.toString())};
       }
     } catch (_) {}
     return {};
@@ -310,15 +336,8 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
         : null;
     final safeCast = _castIds.where(validCharIds.contains).toList();
 
-    final lores =
-        ref.read(loreEntitiesByWorldProvider(widget.worldId)).value ??
-        const <LoreEntity>[];
     final locText = _whereCtrl.text.trim();
-    final matchedLoc = locText.isNotEmpty
-        ? lores
-              .where((l) => l.entityType == 'location' && l.name == locText)
-              .firstOrNull
-        : null;
+    final locationId = _locationIdToSave(locText);
 
     try {
       final actions = ref.read(storyActionsProvider);
@@ -338,7 +357,7 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
           summary: _summaryCtrl.text.trim(),
           content: _contentCtrl.text,
           povCharacterId: safePov,
-          locationId: matchedLoc?.id,
+          locationId: locationId,
           locationName: locText,
           timelineTime: _timeCtrl.text.trim(),
           mood: _moodCtrl.text.trim(),
@@ -364,7 +383,7 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
           summary: _summaryCtrl.text.trim(),
           content: _contentCtrl.text,
           povCharacterId: safePov,
-          locationId: matchedLoc?.id,
+          locationId: locationId,
           locationName: locText,
           timelineTime: _timeCtrl.text.trim(),
           mood: _moodCtrl.text.trim(),
@@ -1374,10 +1393,36 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
     final count = _countNonWhitespace(_contentCtrl.text);
 
     final whenField = UiTextField(label: '什么时候', controller: _timeCtrl);
-    final whereField = UiTextField(
-      label: '在哪里',
-      controller: _whereCtrl,
-      placeholder: '可以选百科里的地点，也可以自己写',
+    final places = [
+      for (final lore
+          in ref.watch(loreEntitiesByWorldProvider(widget.worldId)).value ??
+              const <LoreEntity>[])
+        if (lore.entityType == 'location') lore.name,
+    ];
+    final whereField = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        UiTextField(label: '在哪里', controller: _whereCtrl),
+        if (places.isNotEmpty)
+          KeyedSubtree(
+            key: _wherePickKey,
+            child: UiButton.link(
+              label: '从百科里选',
+              onPressed: () => showUiMenu(
+                context: context,
+                anchorContext: _wherePickKey.currentContext ?? context,
+                items: [
+                  for (final name in places)
+                    UiMenuItem(
+                      label: name,
+                      isSelected: name == _whereCtrl.text.trim(),
+                      onTap: () => _whereCtrl.text = name,
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
     final povField = UiSelect<int?>(
       label: '谁的视角',

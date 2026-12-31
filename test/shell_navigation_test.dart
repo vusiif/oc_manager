@@ -151,6 +151,36 @@ void main() {
     await finish(tester, db);
   });
 
+  testWidgets('search opens another world, from inside a world or outside', (
+    tester,
+  ) async {
+    final (db, seed) = await createPrototypeSampleDatabase();
+    final container = await pumpApp(tester, db);
+    final other = (await db.worldDao.getAllWorlds()).firstWhere(
+      (w) => w.id != seed.starWorldId,
+    );
+
+    // From the home page.
+    await searchAndOpen(tester, '星海', '星海纪元');
+    expect(container.read(activeWorldIdProvider), seed.starWorldId);
+    expect(find.text('所有世界观'), findsOneWidget);
+    expect(find.text('林零'), findsOneWidget);
+
+    // From an open character of that world.
+    await searchAndOpen(tester, '林零', '林零');
+    await searchAndOpen(tester, other.name, other.name);
+    expect(container.read(activeWorldIdProvider), other.id);
+    expect(find.byType(CharacterDetailPage), findsNothing);
+    expect(find.text('林零'), findsNothing);
+
+    // From a page that is not part of a world.
+    push('/settings');
+    await tester.pumpAndSettle();
+    await searchAndOpen(tester, '星海', '星海纪元');
+    expect(find.text('林零'), findsOneWidget);
+    await finish(tester, db);
+  });
+
   testWidgets('Ctrl+N opens the 3.0 form inside the shell', (tester) async {
     final (db, seed) = await createPrototypeSampleDatabase();
     await pumpApp(tester, db, worldId: seed.starWorldId);

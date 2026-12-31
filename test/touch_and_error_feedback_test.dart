@@ -7,9 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:oc_manager/core/design/components/oc_draggable.dart';
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/character/character_dialog.dart';
 import 'package:oc_manager/features/world/chronicle_page.dart';
 import 'package:oc_manager/providers/database_provider.dart';
+import 'package:oc_manager/features/character/character_detail_page.dart';
 
 void main() {
   group('UI-H4: OcDraggable', () {
@@ -161,16 +161,23 @@ void main() {
               status: const Value(2),
             ),
           );
-      final character = await db.characterDao.getCharacterById(id);
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await pump(
         tester,
-        Scaffold(
-          body: CharacterDialog(worldId: worldId, character: character),
+        CharacterDetailPage(
+          worldId: worldId,
+          characterId: id,
+          initialEditing: true,
         ),
       );
       expect(find.text('定稿'), findsOneWidget);
       await tester.tap(find.text('定稿'));
       await tester.pumpAndSettle();
+      for (final status in ['草稿', '设定中', '归档']) {
+        expect(find.text(status), findsOneWidget);
+      }
       await tester.tap(find.text('归档').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));

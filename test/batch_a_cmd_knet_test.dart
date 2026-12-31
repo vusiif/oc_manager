@@ -5,184 +5,31 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:oc_manager/data/database/app_database.dart';
-import 'package:oc_manager/features/command_palette/command_palette_dialog.dart';
-import 'package:oc_manager/features/command_palette/command_palette_service.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_filter_dialog.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_layout_engine.dart';
 import 'package:oc_manager/features/world/knowledge_network/knowledge_network_models.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_page.dart';
-import 'package:oc_manager/features/world/knowledge_network/knowledge_network_painter.dart';
-import 'package:oc_manager/features/world/world_dialog.dart';
 import 'package:oc_manager/providers/character_provider.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/providers/lore_provider.dart';
 import 'package:oc_manager/providers/relation_provider.dart';
-import 'package:oc_manager/providers/settings_provider.dart';
 import 'package:oc_manager/providers/timeline_provider.dart';
-import 'package:oc_manager/providers/world_provider.dart';
 
 import 'provider_test_utils.dart';
+import 'package:oc_manager/core/design/ui/ui.dart';
+import 'package:oc_manager/core/theme/app_theme.dart';
+import 'package:oc_manager/features/world/lore_encyclopedia_page.dart';
+import 'package:oc_manager/features/world/widgets/graph_viewport.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('Command Palette P0-3 & SQL LIKE Escaping Tests', () {
-    late AppDatabase db;
-
-    setUp(() async {
-      db = AppDatabase.forTesting(NativeDatabase.memory());
-
-      await db
-          .into(db.worlds)
-          .insert(
-            WorldsCompanion.insert(
-              id: const drift.Value(1),
-              name: '测试宇宙',
-              description: const drift.Value('用于测试命令面板'),
-            ),
-          );
-
-      await db
-          .into(db.loreEntities)
-          .insert(
-            LoreEntitiesCompanion.insert(
-              id: const drift.Value(10),
-              worldId: 1,
-              entityType: 'item',
-              name: '100%纯金圣杯',
-              summary: const drift.Value('含百分号字面量的圣物'),
-              content: const drift.Value(''),
-            ),
-          );
-
-      await db
-          .into(db.loreEntities)
-          .insert(
-            LoreEntitiesCompanion.insert(
-              id: const drift.Value(11),
-              worldId: 1,
-              entityType: 'location',
-              name: '翡翠圣殿',
-              summary: const drift.Value('普通的森林神庙'),
-              content: const drift.Value(''),
-            ),
-          );
-    });
-
-    tearDown(() async {
-      await db.close();
-    });
-
-    testWidgets(
-      'showCommandPalette executes selected item onExecute with mounted caller context after dialog closes',
-      (tester) async {
-        final container = ProviderContainer(
-          overrides: [
-            databaseProvider.overrideWithValue(db),
-            activeWorldIdProvider.overrideWithBuild((_, _) => 1),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        await container.read(themeModeProvider.future);
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              home: Scaffold(
-                body: Consumer(
-                  builder: (context, ref, _) {
-                    return Center(
-                      child: ElevatedButton(
-                        onPressed: () => showCommandPalette(context),
-                        child: const Text('Open Palette'),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        );
-
-        await tester.tap(find.text('Open Palette'));
-        await tester.pumpAndSettle();
-        expect(find.byType(CommandPaletteDialog), findsOneWidget);
-
-        // Select '新建世界观' -> dialog pops and opens WorldDialog on caller's mounted context
-        await tester.tap(find.text('新建世界观'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(CommandPaletteDialog), findsNothing);
-        expect(find.byType(WorldDialog), findsOneWidget);
-        expect(find.text('新建世界观'), findsOneWidget);
-
-        // Close WorldDialog and verify 1-arg showCommandPalette(context) also executes onExecute with live ref & context
-        await tester.tap(find.text('取消'));
-        await tester.pumpAndSettle();
-        expect(find.byType(WorldDialog), findsNothing);
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              home: Scaffold(
-                body: Builder(
-                  builder: (ctx) => Center(
-                    child: ElevatedButton(
-                      onPressed: () => showCommandPalette(ctx),
-                      child: const Text('Open Palette 1-Arg'),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-
-        await tester.tap(find.text('Open Palette 1-Arg'));
-        await tester.pumpAndSettle();
-        expect(find.byType(CommandPaletteDialog), findsOneWidget);
-
-        await tester.enterText(find.byType(TextField), '深色');
-        await tester.pump(const Duration(milliseconds: 200));
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.text('切换深色 / 浅色模式'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(CommandPaletteDialog), findsNothing);
-        expect(container.read(themeModeProvider).value, equals(ThemeMode.dark));
-        expect(find.textContaining('深色暗黑'), findsOneWidget);
-
-        await tester.pumpWidget(const SizedBox());
-        await tester.pump();
-      },
-    );
-
-    test(
-      'CommandPaletteService escapes SQL LIKE wildcards in lore entity search',
-      () async {
-        final container = ProviderContainer(
-          overrides: [databaseProvider.overrideWithValue(db)],
-        );
-        addTearDown(container.dispose);
-        final results = await CommandPaletteService.searchItems(container, '%');
-        final loreTitles = results
-            .where((item) => item.id.startsWith('lore_'))
-            .map((item) => item.title)
-            .toList();
-
-        expect(loreTitles, contains('100%纯金圣杯'));
-        expect(loreTitles, isNot(contains('翡翠圣殿')));
-      },
-    );
-  });
+  Finder chip(String label) => find.descendant(
+    of: find.byType(UiDialog),
+    matching: find.widgetWithText(UiFilterChip, label),
+  );
 
   group('Knowledge Network Critical Fixes Tests', () {
     testWidgets(
-      'KnowledgeNetworkPage settles cleanly when search/filter yields 0 visible nodes',
+      'The network says so when nothing is left to show and comes back',
       (tester) async {
         final db = AppDatabase.forTesting(NativeDatabase.memory());
         final container = ProviderContainer(
@@ -236,166 +83,182 @@ void main() {
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
-            child: const MaterialApp(home: KnowledgeNetworkPage(worldId: 1)),
+            child: MaterialApp(
+              theme: AppTheme.lightTheme(),
+              home: const LoreEncyclopediaPage(
+                worldId: 1,
+                initialNetworkView: true,
+              ),
+            ),
           ),
         );
-
         await tester.pumpAndSettle();
         expect(find.text('星陨骑士'), findsOneWidget);
 
-        // Enter a search query yielding 0 visible nodes -> must settle cleanly
-        await tester.enterText(find.byType(TextField), 'no_matching_node_xyz');
+        // A category without entries.
+        await tester.tap(find.text('能力'));
         await tester.pumpAndSettle();
         expect(find.text('星陨骑士'), findsNothing);
-
-        // Trigger layout switch while 0 visible nodes are shown -> _positions becomes empty, still must settle cleanly
-        await tester.tap(find.byTooltip('排布模式'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('环形排布'));
-        await tester.pumpAndSettle();
-
-        // Clear search -> nodes are re-assigned positions and settle cleanly
-        await tester.enterText(find.byType(TextField), '');
+        expect(find.text('没有可显示的节点'), findsOneWidget);
+        await tester.tap(find.text('全部显示'));
         await tester.pumpAndSettle();
         expect(find.text('星陨骑士'), findsOneWidget);
+        expect(find.text('苍穹圣城'), findsOneWidget);
+
+        // Hiding every kind that is there, with another layout chosen.
+        await tester.tap(find.text('自动散开'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('围成一圈'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('显示哪些'));
+        await tester.pumpAndSettle();
+        for (final kind in ['人物', '地点']) {
+          await tester.tap(chip(kind));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('没有可显示的节点'), findsOneWidget);
+        await tester.tap(find.text('完成'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('全部显示'));
+        await tester.pumpAndSettle();
+        expect(find.text('星陨骑士'), findsOneWidget);
+        expect(find.text('围成一圈'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 100));
       },
     );
 
-    test(
-      'KnowledgeNetworkPainter.shouldRepaint returns true when positionsVersion increments with same Map reference',
-      () {
-        final nodes = {
-          'c_1': NetworkNode(
-            id: 'c_1',
-            rawId: 1,
-            type: NetworkNodeType.character,
-            label: '角色A',
-          ),
-          'c_2': NetworkNode(
-            id: 'c_2',
-            rawId: 2,
-            type: NetworkNodeType.character,
-            label: '角色B',
-          ),
-        };
-        const edges = [
-          NetworkEdge(
-            id: 'e_1',
-            fromId: 'c_1',
-            toId: 'c_2',
-            label: '同盟',
-            type: NetworkEdgeType.social,
-          ),
-        ];
-        final sharedPositions = <String, Offset>{
-          'c_1': const Offset(100, 100),
-          'c_2': const Offset(300, 300),
-        };
-
-        final painterV1 = KnowledgeNetworkPainter(
-          edges: edges,
-          positions: sharedPositions,
-          positionsVersion: 1,
-          nodes: nodes,
-        );
-
-        // In-place mutation keeping the exact same Map reference
-        sharedPositions['c_1'] = const Offset(180, 220);
-
-        final painterSameVersion = KnowledgeNetworkPainter(
-          edges: edges,
-          positions: sharedPositions,
-          positionsVersion: 1,
-          nodes: nodes,
-        );
-        expect(painterSameVersion.shouldRepaint(painterV1), isFalse);
-
-        final painterV2 = KnowledgeNetworkPainter(
-          edges: edges,
-          positions: sharedPositions,
-          positionsVersion: 2,
-          nodes: nodes,
-        );
-        expect(painterV2.shouldRepaint(painterV1), isTrue);
-
-        // Also verifies center, nodes, and neighborNodeIds trigger repaint
-        final painterNewCenter = KnowledgeNetworkPainter(
-          edges: edges,
-          positions: sharedPositions,
-          positionsVersion: 1,
-          nodes: nodes,
-          center: const Offset(2000, 1400),
-        );
-        expect(painterNewCenter.shouldRepaint(painterV1), isTrue);
-
-        final painterNewNeighbors = KnowledgeNetworkPainter(
-          edges: edges,
-          positions: sharedPositions,
-          positionsVersion: 1,
-          nodes: nodes,
-          neighborNodeIds: const {'c_1'},
-        );
-        expect(painterNewNeighbors.shouldRepaint(painterV1), isTrue);
-      },
-    );
-
-    testWidgets(
-      'KnowledgeNetworkFilterDialog "重置全部" invokes onFilterChanged with default filter',
-      (tester) async {
-        KnowledgeNetworkFilterState? receivedFilter;
-        const customFilter = KnowledgeNetworkFilterState(
-          enabledNodeTypes: {NetworkNodeType.character},
-          enabledEdgeTypes: {NetworkEdgeType.social},
-          searchQuery: 'hero',
-          focusedNodeId: 'c_1',
-        );
-
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: Builder(
-                builder: (ctx) => ElevatedButton(
-                  onPressed: () {
-                    KnowledgeNetworkFilterDialog.show(
-                      context: ctx,
-                      isDark: false,
-                      filterState: customFilter,
-                      onFilterChanged: (updated) {
-                        receivedFilter = updated;
-                      },
-                    );
-                  },
-                  child: const Text('Open Filter'),
+    testWidgets('lines move along when the nodes are arranged anew', (
+      tester,
+    ) async {
+      // The same map changed in place must not leave the lines behind.
+      final positions = <String, Offset>{
+        'c_1': const Offset(100, 100),
+        'c_2': const Offset(300, 300),
+      };
+      Future<void> pumpGraph(int version) => tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: GraphViewport(
+            nodes: [
+              for (final id in positions.keys)
+                GraphViewNode(
+                  id: id,
+                  name: id,
+                  picture: (_) => const SizedBox(),
+                  onTap: () {},
                 ),
-              ),
+            ],
+            edges: const [
+              GraphViewEdge(fromId: 'c_1', toId: 'c_2', label: '同盟'),
+            ],
+            layoutKey: [version],
+            computeLayout: (_) => GraphViewLayout(
+              positions: positions,
+              size: const Size(400, 400),
+              diameter: 60,
+              followsViewport: false,
             ),
           ),
-        );
+        ),
+      );
+      final lines = find.byWidgetPredicate(
+        (w) =>
+            w is CustomPaint &&
+            w.painter.runtimeType.toString() == '_EdgesPainter',
+      );
 
-        await tester.tap(find.text('Open Filter'));
-        await tester.pumpAndSettle();
-        expect(find.text('网络维度过滤'), findsOneWidget);
+      await pumpGraph(1);
+      expect(
+        lines,
+        paints..line(p1: const Offset(100, 100), p2: const Offset(300, 300)),
+      );
+      positions['c_1'] = const Offset(180, 220);
+      await pumpGraph(2);
+      expect(
+        lines,
+        paints..line(p1: const Offset(180, 220), p2: const Offset(300, 300)),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('graph_node_c_2'))) -
+            tester.getTopLeft(find.byKey(const ValueKey('graph_node_c_1'))),
+        const Offset(120, 80),
+      );
+    });
 
-        await tester.tap(find.text('重置全部'));
-        await tester.pumpAndSettle();
+    testWidgets('"全部显示" turns every kind and line back on', (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      await db
+          .into(db.worlds)
+          .insert(WorldsCompanion.insert(id: const drift.Value(1), name: '筛选'));
+      for (final name in ['甲', '乙']) {
+        await db
+            .into(db.characters)
+            .insert(CharactersCompanion.insert(worldId: 1, name: name));
+      }
+      await db
+          .into(db.relations)
+          .insert(
+            RelationsCompanion.insert(
+              fromCharacterId: 1,
+              toCharacterId: 2,
+              relationType: '同盟',
+            ),
+          );
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme(),
+            home: const LoreEncyclopediaPage(
+              worldId: 1,
+              initialNetworkView: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder line() => find.descendant(
+        of: find.byType(GraphViewport),
+        matching: find.text('同盟'),
+      );
+      expect(line(), findsOneWidget);
 
-        expect(find.text('网络维度过滤'), findsNothing);
-        expect(receivedFilter, isNotNull);
-        expect(
-          receivedFilter!.enabledNodeTypes,
-          equals(NetworkNodeType.values.toSet()),
-        );
-        expect(
-          receivedFilter!.enabledEdgeTypes,
-          equals(NetworkEdgeType.values.toSet()),
-        );
-        expect(receivedFilter!.searchQuery, isEmpty);
-        expect(receivedFilter!.focusedNodeId, isNull);
-      },
-    );
+      await tester.tap(find.text('显示哪些'));
+      await tester.pumpAndSettle();
+      Iterable<bool> chosen() => tester
+          .widgetList<UiFilterChip>(
+            find.descendant(
+              of: find.byType(UiDialog),
+              matching: find.byType(UiFilterChip),
+            ),
+          )
+          .map((c) => c.selected);
+      expect(
+        chosen(),
+        hasLength(
+          NetworkNodeType.values.length + NetworkEdgeType.values.length,
+        ),
+      );
+      await tester.tap(chip('人物关系'));
+      await tester.tap(chip('物品'));
+      await tester.pumpAndSettle();
+      expect(line(), findsNothing);
+      expect(chosen().where((on) => !on), hasLength(2));
+
+      await tester.tap(find.text('全部显示'));
+      await tester.pumpAndSettle();
+      expect(chosen(), everyElement(isTrue));
+      expect(line(), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+      await db.close();
+    });
 
     test(
       'KnowledgeNetworkLayoutEngine handles NaN/Infinity initial positions safely',

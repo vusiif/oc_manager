@@ -5,7 +5,7 @@ import 'package:drift/native.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/providers/database_provider.dart';
-import 'package:oc_manager/features/world/lore_entity_detail_dialog.dart';
+import 'package:oc_manager/features/world/lore_entry_page.dart';
 
 void main() {
   group('LORE-001 & LORE-002 World Lore Hierarchy & Character Link Tests', () {
@@ -247,7 +247,7 @@ void main() {
     );
 
     testWidgets(
-      'LoreEntityDetailDialog renders breadcrumbs, child entities, and linked characters',
+      'LoreEntryPage shows its parent, child entries, and linked characters',
       (tester) async {
         // 1. Seed Parent Location
         final parentId = await db.loreDao.createEntity(
@@ -299,14 +299,10 @@ void main() {
           role: '国王',
         );
 
-        final cityEntity = (await db.loreDao.getEntityById(cityId))!;
-
         await tester.pumpWidget(
           ProviderScope(
             overrides: [databaseProvider.overrideWithValue(db)],
-            child: MaterialApp(
-              home: Scaffold(body: LoreEntityDetailDialog(entity: cityEntity)),
-            ),
+            child: MaterialApp(home: LoreEntryPage(worldId: 1, loreId: cityId)),
           ),
         );
 
@@ -317,7 +313,8 @@ void main() {
         expect(find.text('洛丹伦王国'), findsOneWidget);
         expect(find.text('洛丹伦王城'), findsWidgets);
 
-        // Verify child entity chip
+        // Verify child entry
+        expect(find.text('里面的地点'), findsOneWidget);
         expect(find.text('王宫大殿'), findsOneWidget);
 
         // Verify linked character & role badge

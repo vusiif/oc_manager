@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/native.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/core/analytics/world_analytics_engine.dart';
-import 'package:oc_manager/core/design/components/donut_chart.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/providers/character_provider.dart';
 import 'package:oc_manager/providers/relation_provider.dart';
@@ -195,39 +194,45 @@ void main() {
       expect(data.centralityRanking, isEmpty);
     });
 
-    testWidgets('DonutChart and DonutLegend render slices correctly', (
+    testWidgets('WorldAnalyticsDialog shows the right count for each group', (
       tester,
     ) async {
-      const slices = [
-        CategorySlice(label: '已定稿', count: 6, ratio: 0.6, color: Colors.green),
-        CategorySlice(label: '构思中', count: 4, ratio: 0.4, color: Colors.blue),
-      ];
-
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: Row(
-              children: [
-                DonutChart(
-                  slices: slices,
-                  centerValue: '10',
-                  centerTitle: '总计',
-                ),
-                DonutLegend(slices: slices),
-              ],
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            charactersByWorldProvider(
+              10,
+            ).overrideWith((ref) => Stream.value([charA, charB, charC, charD])),
+            relationsByWorldProvider(
+              10,
+            ).overrideWith((ref) => Future.value(const <Relation>[])),
+            groupsByWorldProvider(10).overrideWith((ref) => Stream.value([])),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: WorldAnalyticsDialog(worldId: 10, worldName: '亚瑟王传奇'),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // 验证中心数值与标题
-      expect(find.text('10'), findsOneWidget);
-      expect(find.text('总计'), findsOneWidget);
-
-      // 验证图例文本与百分比
-      expect(find.textContaining('已定稿'), findsOneWidget);
-      expect(find.textContaining('构思中'), findsOneWidget);
+      Finder count(String label, String value) => find.descendant(
+        of: find
+            .ancestor(of: find.text(label), matching: find.byType(Row))
+            .first,
+        matching: find.text(value),
+      );
+      expect(count('定稿', '2'), findsOneWidget);
+      expect(count('草稿', '1'), findsOneWidget);
+      expect(count('设定中', '1'), findsOneWidget);
+      expect(count('归档', '0'), findsOneWidget);
+      expect(count('男', '3'), findsOneWidget);
+      expect(count('女', '1'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));

@@ -6,8 +6,22 @@ import 'package:drift/drift.dart' as drift;
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/providers/database_provider.dart';
 import 'package:oc_manager/providers/lore_provider.dart';
-import 'package:oc_manager/core/util/wiki_link_parser.dart';
 import 'package:oc_manager/features/world/lore_encyclopedia_page.dart';
+import 'package:oc_manager/features/character/character_profile_widgets.dart';
+import 'package:flutter/gestures.dart';
+
+/// Taps [text] inside the rich text; false when it is not a link.
+bool _tapSpan(WidgetTester tester, String text) {
+  var tapped = false;
+  tester.widget<RichText>(find.byType(RichText).first).text.visitChildren((s) {
+    if (s is TextSpan && s.text == text && s.recognizer != null) {
+      (s.recognizer! as TapGestureRecognizer).onTap!();
+      tapped = true;
+    }
+    return true;
+  });
+  return tapped;
+}
 
 void main() {
   late AppDatabase db;
@@ -188,65 +202,64 @@ void main() {
       },
     );
 
-    testWidgets('WikiLinkParser recognizes both Characters and LoreEntities', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) {
-                final char = Character(
-                  id: 101,
-                  worldId: 1,
-                  name: '阿尔萨斯',
-                  gender: '男',
-                  description: '',
-                  status: 0,
-                  isFavorite: false,
-                  isPinned: false,
-                  createdAt: DateTime.now(),
-                  updatedAt: DateTime.now(),
-                );
+    testWidgets(
+      'CharacterWikiRichText links both Characters and LoreEntities',
+      (tester) async {
+        final opened = <String>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  final char = Character(
+                    id: 101,
+                    worldId: 1,
+                    name: '阿尔萨斯',
+                    gender: '男',
+                    description: '',
+                    status: 0,
+                    isFavorite: false,
+                    isPinned: false,
+                    createdAt: DateTime.now(),
+                    updatedAt: DateTime.now(),
+                  );
 
-                final lore = LoreEntity(
-                  id: 1,
-                  worldId: 1,
-                  entityType: 'item',
-                  name: '霜之哀伤',
-                  summary: '符文魔剑',
-                  content: '',
-                  tags: '',
-                  customFields: '{}',
-                  createdAt: DateTime.now(),
-                  updatedAt: DateTime.now(),
-                );
+                  final lore = LoreEntity(
+                    id: 1,
+                    worldId: 1,
+                    entityType: 'item',
+                    name: '霜之哀伤',
+                    summary: '符文魔剑',
+                    content: '',
+                    tags: '',
+                    customFields: '{}',
+                    createdAt: DateTime.now(),
+                    updatedAt: DateTime.now(),
+                  );
 
-                final spans = WikiLinkParser.buildWikiSpans(
-                  text: '年轻的王子 [[阿尔萨斯]] 拔出了 [[霜之哀伤]]，步向 [[冰封王座]]。',
-                  nameToCharacterMap: {'阿尔萨斯': char},
-                  nameToLoreEntityMap: {'霜之哀伤': lore},
-                  onCharacterTap: (_) {},
-                  onLoreEntityTap: (_) {},
-                  context: context,
-                );
-
-                return Text.rich(TextSpan(children: spans));
-              },
+                  return CharacterWikiRichText(
+                    text: '年轻的王子 [[阿尔萨斯]] 拔出了 [[霜之哀伤|魔剑]]，步向 [[冰封王座]]。',
+                    worldCharacters: [char],
+                    worldLores: [lore],
+                    onOpenCharacter: (id) => opened.add('character $id'),
+                    onOpenLore: (id) => opened.add('lore $id'),
+                  );
+                },
+              ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      // '阿尔萨斯' should be rendered as Character link badge
-      expect(find.text('阿尔萨斯'), findsOneWidget);
-      // '霜之哀伤' should be rendered as Lore item link badge
-      expect(find.text('霜之哀伤'), findsOneWidget);
-      // '冰封王座' is missing from world, should be rendered as unresolved badge
-      expect(find.text('冰封王座'), findsOneWidget);
-    });
+        expect(find.text('年轻的王子 阿尔萨斯 拔出了 魔剑，步向 冰封王座。'), findsOneWidget);
+        expect(_tapSpan(tester, '阿尔萨斯'), isTrue);
+        expect(_tapSpan(tester, '魔剑'), isTrue);
+        expect(opened, ['character 101', 'lore 1']);
+        // '冰封王座' is missing from world, so there is nothing to open
+        expect(_tapSpan(tester, '冰封王座'), isFalse);
+      },
+    );
 
     testWidgets(
       'LoreEncyclopediaPage renders 3.0 filter chips and empty state',

@@ -5,8 +5,8 @@ import 'package:drift/native.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/providers/database_provider.dart';
-import 'package:oc_manager/features/character/character_story_appearance_section.dart';
 import 'package:oc_manager/features/story/story_cast_dialog.dart';
+import 'package:oc_manager/features/character/character_detail_page.dart';
 
 void main() {
   late AppDatabase db;
@@ -290,87 +290,91 @@ void main() {
   });
 
   group('Story Character Appearances Widget Tests (STORY-003)', () {
-    testWidgets(
-      'CharacterStoryAppearanceSection renders empty state when no appearances',
-      (tester) async {
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [databaseProvider.overrideWithValue(db)],
-            child: const MaterialApp(
-              home: Scaffold(
-                body: CharacterStoryAppearanceSection(
-                  worldId: 1,
-                  characterId: 103, // Muradin has 0 appearances
-                ),
-              ),
+    testWidgets('character page hides the story section with no appearances', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: const MaterialApp(
+            home: CharacterDetailPage(worldId: 1, characterId: 103),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('穆拉丁'), findsOneWidget);
+      expect(find.text('在故事里'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('character page lists every scene and opens it', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 2600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final storyDao = db.storyDao;
+      final workId = await storyDao.createWork(
+        StoryWorksCompanion.insert(worldId: 1, title: '巫妖王之怒'),
+      );
+      final chId = await storyDao.createChapter(
+        StoryChaptersCompanion.insert(workId: workId, title: '拔剑之章'),
+      );
+      final sceneId = await storyDao.createScene(
+        StoryScenesCompanion.insert(
+          chapterId: chId,
+          title: '祭坛冰裂',
+          povCharacterId: const drift.Value(101),
+          characterIds: const drift.Value('[101]'),
+        ),
+      );
+      await storyDao.createScene(
+        StoryScenesCompanion.insert(
+          chapterId: chId,
+          title: '战舰起航',
+          povCharacterId: const drift.Value(102),
+          characterIds: const drift.Value('[101, 102]'),
+          sortOrder: const drift.Value(1),
+        ),
+      );
+
+      int? opened;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: CharacterDetailPage(
+              worldId: 1,
+              characterId: 101,
+              onOpenStoryScene: (id) => opened = id,
             ),
           ),
-        );
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        await tester.pumpAndSettle();
+      expect(find.text('在故事里'), findsOneWidget);
+      expect(find.text('《巫妖王之怒》拔剑之章，由 TA 的视角讲述'), findsOneWidget);
+      expect(find.text('《巫妖王之怒》拔剑之章'), findsOneWidget);
+      // In story order.
+      expect(
+        tester.getTopLeft(find.text('祭坛冰裂')).dy,
+        lessThan(tester.getTopLeft(find.text('战舰起航')).dy),
+      );
+      await tester.tap(find.text('祭坛冰裂'));
+      expect(opened, sceneId);
 
-        expect(find.text('故事线出场记录'), findsOneWidget);
-        expect(find.text('该角色暂无故事作品出场记录'), findsOneWidget);
-        expect(find.text('故事工作台'), findsOneWidget);
-
-        await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(milliseconds: 100));
-      },
-    );
-
-    testWidgets(
-      'CharacterStoryAppearanceSection renders metrics, first/last cards and scenes',
-      (tester) async {
-        final storyDao = db.storyDao;
-
-        final workId = await storyDao.createWork(
-          StoryWorksCompanion.insert(worldId: 1, title: '巫妖王之怒'),
-        );
-        final chId = await storyDao.createChapter(
-          StoryChaptersCompanion.insert(workId: workId, title: '拔剑之章'),
-        );
-        await storyDao.createScene(
-          StoryScenesCompanion.insert(
-            chapterId: chId,
-            title: '祭坛冰裂',
-            povCharacterId: const drift.Value(101),
-            characterIds: const drift.Value('[101]'),
-            timelineTime: const drift.Value('天灾历三年 深冬'),
-          ),
-        );
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [databaseProvider.overrideWithValue(db)],
-            child: const MaterialApp(
-              home: Scaffold(
-                body: CharacterStoryAppearanceSection(
-                  worldId: 1,
-                  characterId: 101,
-                ),
-              ),
-            ),
-          ),
-        );
-
-        await tester.pumpAndSettle();
-
-        // Verify Header & Metrics
-        expect(find.text('故事线出场记录'), findsOneWidget);
-        expect(find.text('1 场次'), findsOneWidget);
-        expect(find.text('出场 1 场景'), findsOneWidget);
-        expect(find.text('覆盖 1 章节'), findsOneWidget);
-        expect(find.text('POV 视点 1 场'), findsOneWidget);
-
-        // Verify First / Latest Appearance Highlights
-        expect(find.text('首次登场'), findsOneWidget);
-        expect(find.text('最近登场'), findsOneWidget);
-        expect(find.text('《巫妖王之怒》'), findsWidgets);
-
-        await tester.pumpWidget(const SizedBox());
-        await tester.pump(const Duration(milliseconds: 100));
-      },
-    );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    });
 
     testWidgets('StoryCastDialog renders cast rankings and filters by query', (
       tester,
