@@ -1493,26 +1493,44 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
   Widget _buildSceneEditBody(BuildContext context, {required bool isWide}) {
     final c = context.uiColors;
     final pad = context.uiPagePad;
-    final chars =
-        ref.watch(charactersByWorldProvider(widget.worldId)).value ??
-        const <Character>[];
+    final charsAsync = ref.watch(charactersByWorldProvider(widget.worldId));
+    final chars = charsAsync.value ?? const <Character>[];
     final safePov =
         _povCharacterId != null && chars.any((ch) => ch.id == _povCharacterId)
         ? _povCharacterId
         : null;
+    final hasMissingPov =
+        charsAsync.hasValue && _povCharacterId != null && safePov == null;
     final count = _countNonWhitespace(_contentCtrl.text);
 
     final whenField = UiTextField(label: '什么时候', controller: _timeCtrl);
+    final loresAsync = ref.watch(loreEntitiesByWorldProvider(widget.worldId));
+    final lores = loresAsync.value ?? const <LoreEntity>[];
+    final origLocationId = _editingOriginalScene?.locationId;
+    final hasMissingPlace =
+        loresAsync.hasValue &&
+        origLocationId != null &&
+        _whereCtrl.text.trim().isEmpty &&
+        !lores.any((l) => l.id == origLocationId);
     final places = [
-      for (final lore
-          in ref.watch(loreEntitiesByWorldProvider(widget.worldId)).value ??
-              const <LoreEntity>[])
+      for (final lore in lores)
         if (lore.entityType == 'location') lore.name,
     ];
     final whereField = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        UiTextField(label: '在哪里', controller: _whereCtrl),
+        UiTextField(
+          label: '在哪里',
+          controller: _whereCtrl,
+          onChanged: (_) => setState(() {}),
+        ),
+        if (hasMissingPlace) ...[
+          const SizedBox(height: AppUiSpace.s4),
+          Text(
+            '原来的百科地点已经不在了，保存后会清空。',
+            style: AppUiType.caption(c, color: c.bad),
+          ),
+        ],
         if (places.isNotEmpty)
           KeyedSubtree(
             key: _wherePickKey,
@@ -1526,7 +1544,7 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
                     UiMenuItem(
                       label: name,
                       isSelected: name == _whereCtrl.text.trim(),
-                      onTap: () => _whereCtrl.text = name,
+                      onTap: () => setState(() => _whereCtrl.text = name),
                     ),
                 ],
               ),
@@ -1534,15 +1552,30 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
           ),
       ],
     );
-    final povField = UiSelect<int?>(
-      label: '谁的视角',
-      value: safePov,
-      options: [
-        const UiSelectOption<int?>(value: null, label: '不指定'),
-        for (final ch in chars)
-          UiSelectOption<int?>(value: ch.id, label: ch.name),
+    final povField = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        UiSelect<int?>(
+          label: '谁的视角',
+          value: safePov,
+          options: [
+            const UiSelectOption<int?>(value: null, label: '不指定'),
+            for (final ch in chars)
+              UiSelectOption<int?>(value: ch.id, label: ch.name),
+          ],
+          onChanged: (v) => setState(() {
+            _povCharacterId = v;
+            if (v != null) _castIds.add(v);
+          }),
+        ),
+        if (hasMissingPov) ...[
+          const SizedBox(height: AppUiSpace.s4),
+          Text(
+            '原来的视角人物已经不在了，保存后会清空。',
+            style: AppUiType.caption(c, color: c.bad),
+          ),
+        ],
       ],
-      onChanged: (v) => setState(() => _povCharacterId = v),
     );
     final moodField = UiTextField(label: '气氛', controller: _moodCtrl);
 

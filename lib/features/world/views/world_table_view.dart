@@ -438,6 +438,8 @@ class _TableCharacterRow extends ConsumerStatefulWidget {
 class _TableCharacterRowState extends ConsumerState<_TableCharacterRow> {
   final GlobalKey _statusKey = GlobalKey();
   final GlobalKey _moreKey = GlobalKey();
+  bool _nameFocused = false;
+  bool _statusFocused = false;
 
   Future<void> _openStatusMenu() async {
     if (widget.isLocked) return;
@@ -499,27 +501,47 @@ class _TableCharacterRowState extends ConsumerState<_TableCharacterRow> {
             // 名字 (clickable link, >= 44px height)
             Expanded(
               flex: 2,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onSelect,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: AppUiSize.minTap,
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppUiSpace.s8,
-                      ),
-                      child: Text(
-                        ch.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppUiType.body(
-                          c,
-                          color: c.link,
-                          weight: FontWeight.w600,
+              child: Semantics(
+                button: true,
+                label: ch.name,
+                child: FocusableActionDetector(
+                  mouseCursor: SystemMouseCursors.click,
+                  onShowFocusHighlight: (v) => setState(() => _nameFocused = v),
+                  actions: {
+                    ActivateIntent: CallbackAction<ActivateIntent>(
+                      onInvoke: (_) {
+                        widget.onSelect();
+                        return null;
+                      },
+                    ),
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onSelect,
+                    child: UiFocusRing(
+                      show: _nameFocused,
+                      borderRadius: AppUiRadius.input,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: AppUiSize.minTap,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppUiSpace.s8,
+                            ),
+                            child: Text(
+                              ch.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppUiType.body(
+                                c,
+                                color: c.link,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -556,27 +578,52 @@ class _TableCharacterRowState extends ConsumerState<_TableCharacterRow> {
             // 状态 (clickable in-place change)
             SizedBox(
               width: widget.isWide ? 88 : 68,
-              child: Tooltip(
-                message: '切换创作状态',
-                child: GestureDetector(
-                  key: _statusKey,
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.isLocked ? null : _openStatusMenu,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: AppUiSize.minTap,
+              child: Semantics(
+                button: true,
+                enabled: !widget.isLocked,
+                label: '切换创作状态：$statusLabel',
+                child: FocusableActionDetector(
+                  enabled: !widget.isLocked,
+                  mouseCursor: widget.isLocked
+                      ? SystemMouseCursors.basic
+                      : SystemMouseCursors.click,
+                  onShowFocusHighlight: (v) =>
+                      setState(() => _statusFocused = v),
+                  actions: {
+                    ActivateIntent: CallbackAction<ActivateIntent>(
+                      onInvoke: (_) {
+                        if (!widget.isLocked) _openStatusMenu();
+                        return null;
+                      },
                     ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppUiSpace.s8,
-                        ),
-                        child: Text(
-                          statusLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppUiType.body(c),
+                  },
+                  child: Tooltip(
+                    message: '切换创作状态',
+                    child: GestureDetector(
+                      key: _statusKey,
+                      behavior: HitTestBehavior.opaque,
+                      onTap: widget.isLocked ? null : _openStatusMenu,
+                      child: UiFocusRing(
+                        show: !widget.isLocked && _statusFocused,
+                        borderRadius: AppUiRadius.input,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: AppUiSize.minTap,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppUiSpace.s8,
+                              ),
+                              child: Text(
+                                statusLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppUiType.body(c),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

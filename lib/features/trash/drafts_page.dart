@@ -203,7 +203,7 @@ class _DraftsPageState extends ConsumerState<DraftsPage> {
   }
 }
 
-class _DraftRow extends ConsumerWidget {
+class _DraftRow extends ConsumerStatefulWidget {
   final Character draft;
   final VoidCallback onOpen;
   final VoidCallback onPublish;
@@ -217,51 +217,79 @@ class _DraftRow extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_DraftRow> createState() => _DraftRowState();
+}
+
+class _DraftRowState extends ConsumerState<_DraftRow> {
+  final GlobalKey _moreKey = GlobalKey();
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
     final c = context.uiColors;
+    final draft = widget.draft;
     final worldName =
         ref.watch(worldByIdProvider(draft.worldId)).value?.name ?? '';
-    final moreKey = GlobalKey();
 
-    final personTile = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onOpen,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(22),
-              child: UiAvatar(
-                isDraft: true,
-                avatarPath: draft.avatarPath,
-                name: draft.name,
-                size: 44,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+    final personTile = Semantics(
+      button: true,
+      label: worldName.isNotEmpty ? '${draft.name}，$worldName' : draft.name,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onOpen();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onOpen,
+          child: UiFocusRing(
+            show: _focused,
+            borderRadius: AppUiRadius.input,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Row(
                 children: [
-                  Text(
-                    draft.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppUiType.body(c, weight: FontWeight.w600),
-                  ),
-                  if (worldName.isNotEmpty)
-                    Text(
-                      worldName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppUiType.caption(c),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: UiAvatar(
+                      isDraft: true,
+                      avatarPath: draft.avatarPath,
+                      name: draft.name,
+                      size: 44,
                     ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          draft.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppUiType.body(c, weight: FontWeight.w600),
+                        ),
+                        if (worldName.isNotEmpty)
+                          Text(
+                            worldName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppUiType.caption(c),
+                          ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -269,19 +297,23 @@ class _DraftRow extends ConsumerWidget {
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        UiButton.quiet(label: '不再是草稿', onPressed: onPublish),
+        UiButton.quiet(label: '不再是草稿', onPressed: widget.onPublish),
         const SizedBox(width: AppUiSpace.s4),
         UiIconButton(
-          key: moreKey,
+          key: _moreKey,
           icon: UiIconName.more,
           color: c.mute,
           semanticLabel: '${draft.name}的更多操作',
           onPressed: () {
             showUiMenu(
               context: context,
-              anchorContext: moreKey.currentContext ?? context,
+              anchorContext: _moreKey.currentContext ?? context,
               items: [
-                UiMenuItem(label: '删除人物', isDanger: true, onTap: onDelete),
+                UiMenuItem(
+                  label: '删除人物',
+                  isDanger: true,
+                  onTap: widget.onDelete,
+                ),
               ],
             );
           },

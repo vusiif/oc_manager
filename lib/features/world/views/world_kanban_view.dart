@@ -363,6 +363,7 @@ class _KanbanItemCard extends ConsumerStatefulWidget {
 
 class _KanbanItemCardState extends ConsumerState<_KanbanItemCard> {
   final GlobalKey _moreKey = GlobalKey();
+  bool _focused = false;
 
   List<UiMenuItem> _buildGroupMoveItems(BuildContext context) {
     if (!widget.showGroupActions) return const [];
@@ -477,6 +478,71 @@ class _KanbanItemCardState extends ConsumerState<_KanbanItemCard> {
       onPressed: () => _openMore(context),
     );
 
+    final tapBody = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onSecondaryTapDown: (d) => _openMore(context, pos: d.globalPosition),
+      child: Padding(
+        padding: const EdgeInsets.all(AppUiSpace.s8),
+        child: Row(
+          children: [
+            if (CharacterCreationStatus.isDraft(ch.status))
+              UiDraftFrame(
+                radius: 9,
+                gap: 3,
+                color: c.mute,
+                child: CharacterPortraitImage(
+                  avatarPath: ch.avatarPath,
+                  width: 38,
+                  height: 38,
+                  borderRadius: 7,
+                ),
+              )
+            else
+              CharacterPortraitImage(
+                avatarPath: ch.avatarPath,
+                width: 44,
+                height: 44,
+                borderRadius: 9,
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                ch.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppUiType.body(c, weight: FontWeight.w500),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final interactiveBody = attachAnchorKey
+        ? Semantics(
+            button: true,
+            label: ch.name,
+            child: FocusableActionDetector(
+              mouseCursor: SystemMouseCursors.click,
+              onShowFocusHighlight: (v) => setState(() => _focused = v),
+              actions: {
+                ActivateIntent: CallbackAction<ActivateIntent>(
+                  onInvoke: (_) {
+                    widget.onTap();
+                    return null;
+                  },
+                ),
+              },
+              child: UiFocusRing(
+                show: _focused,
+                borderRadius: AppUiRadius.input,
+                child: tapBody,
+              ),
+            ),
+          )
+        : tapBody;
+
     return DecoratedBox(
       decoration: BoxDecoration(
         color: c.card,
@@ -484,49 +550,7 @@ class _KanbanItemCardState extends ConsumerState<_KanbanItemCard> {
       ),
       child: Row(
         children: [
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              onSecondaryTapDown: (d) =>
-                  _openMore(context, pos: d.globalPosition),
-              child: Padding(
-                padding: const EdgeInsets.all(AppUiSpace.s8),
-                child: Row(
-                  children: [
-                    if (CharacterCreationStatus.isDraft(ch.status))
-                      UiDraftFrame(
-                        radius: 9,
-                        gap: 3,
-                        color: c.mute,
-                        child: CharacterPortraitImage(
-                          avatarPath: ch.avatarPath,
-                          width: 38,
-                          height: 38,
-                          borderRadius: 7,
-                        ),
-                      )
-                    else
-                      CharacterPortraitImage(
-                        avatarPath: ch.avatarPath,
-                        width: 44,
-                        height: 44,
-                        borderRadius: 9,
-                      ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        ch.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppUiType.body(c, weight: FontWeight.w500),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          Expanded(child: interactiveBody),
           if (attachAnchorKey)
             KeyedSubtree(key: _moreKey, child: moreBtn)
           else

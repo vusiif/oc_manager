@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/global_search_service.dart';
 import '../../core/services/recent_items_service.dart';
+import '../../core/util/pinyin_search.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/world_provider.dart';
@@ -81,6 +82,8 @@ class _SearchHitEntry {
   final _SearchFilterKind kind;
   final String title;
   final String subtitle;
+  final List<String> keywords;
+  final PinyinMatch? pinyinMatch;
   final FutureOr<void> Function(
     BuildContext context,
     ProviderContainer container,
@@ -91,8 +94,19 @@ class _SearchHitEntry {
     required this.kind,
     required this.title,
     required this.subtitle,
+    this.keywords = const [],
+    this.pinyinMatch,
     required this.onExecute,
   });
+
+  _SearchHitEntry withPinyinMatch(PinyinMatch match) => _SearchHitEntry(
+    kind: kind,
+    title: title,
+    subtitle: subtitle,
+    keywords: keywords,
+    pinyinMatch: match,
+    onExecute: onExecute,
+  );
 }
 
 /// Unified 3.0 Search & Command modal (`#dlg.top` on wide, full-screen on
@@ -317,24 +331,44 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
     }
 
     // Non-empty query: search across all entities + actions.
-    final out = <_SearchHitEntry>[];
+    final literalHits = <_SearchHitEntry>[];
+    final pinyinHits = <_SearchHitEntry>[];
     final lowerQ = query.toLowerCase();
+    final pinyinQ = normalizePinyinQuery(query);
 
     if (kind == _SearchFilterKind.all && !_onlyThisWorld) {
       for (final world in await db.worldDao.getAllWorlds()) {
-        if (!world.name.toLowerCase().contains(lowerQ)) continue;
-        out.add(
-          _SearchHitEntry(
-            kind: _SearchFilterKind.world,
-            title: world.name,
-            subtitle: '',
-            onExecute: (ctx, container) => openShellTarget(
-              ctx,
-              container,
-              ShellTarget.tab(world.id, WorldTab.people),
+        if (world.name.toLowerCase().contains(lowerQ)) {
+          literalHits.add(
+            _SearchHitEntry(
+              kind: _SearchFilterKind.world,
+              title: world.name,
+              subtitle: '',
+              onExecute: (ctx, container) => openShellTarget(
+                ctx,
+                container,
+                ShellTarget.tab(world.id, WorldTab.people),
+              ),
             ),
-          ),
-        );
+          );
+        } else if (pinyinQ != null) {
+          final m = matchPinyinName(world.name, pinyinQ);
+          if (m != null) {
+            pinyinHits.add(
+              _SearchHitEntry(
+                kind: _SearchFilterKind.world,
+                title: world.name,
+                subtitle: '',
+                pinyinMatch: m,
+                onExecute: (ctx, container) => openShellTarget(
+                  ctx,
+                  container,
+                  ShellTarget.tab(world.id, WorldTab.people),
+                ),
+              ),
+            );
+          }
+        }
       }
     }
 
@@ -353,6 +387,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           GlobalSearchEntityKind.character => _SearchFilterKind.character,
           GlobalSearchEntityKind.lore => _SearchFilterKind.lore,
           GlobalSearchEntityKind.timeline => _SearchFilterKind.timeline,
+          GlobalSearchEntityKind.storyWork => _SearchFilterKind.story,
           GlobalSearchEntityKind.storyScene => _SearchFilterKind.story,
         };
         if (kind != _SearchFilterKind.all && kind != mappedKind) continue;
@@ -360,50 +395,112 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         final cleanTitle = _cleanHitTitle(hit);
         final subtitle = [
           ?worldNames[hit.worldId],
-          _formatSnippet(hit, query, cleanTitle),
+          if (!hit.isPinyinMatch) _formatSnippet(hit, query, cleanTitle),
         ].where((part) => part.isNotEmpty).join(' · ');
 
-        out.add(
-          _SearchHitEntry(
-            kind: mappedKind,
-            title: cleanTitle,
-            subtitle: subtitle,
-            onExecute: (ctx, container) =>
-                _executeGlobalHit(ctx, container, hit),
-          ),
+        final entry = _SearchHitEntry(
+          kind: mappedKind,
+          title: cleanTitle,
+          subtitle: subtitle,
+          pinyinMatch: hit.pinyinMatch,
+          onExecute: (ctx, container) => _executeGlobalHit(ctx, container, hit),
         );
+        if (hit.isPinyinMatch) {
+          pinyinHits.add(entry);
+        } else {
+          literalHits.add(entry);
+        }
       }
     }
 
     if (kind == _SearchFilterKind.all || kind == _SearchFilterKind.action) {
       for (final act in actions) {
         if (act.title.toLowerCase().contains(lowerQ)) {
-          out.add(act);
+          literalHits.add(act);
+          continue;
+        }
+        final m = _matchActionByKeywordOrPinyin(act, lowerQ, pinyinQ);
+        if (m != null) {
+          pinyinHits.add(act.withPinyinMatch(m));
         }
       }
     }
 
-    return _rankHits(out, lowerQ);
+    return _rankHits(literalHits, pinyinHits, lowerQ);
   }
 
-  /// Puts what is called exactly [lowerQuery] first and keeps the usual order
-  /// otherwise. When there are too many, entries that only mention the query
-  /// in their text are left out before entries that have it in their name.
+  /// Matches an action via its English/pinyin [keywords] or pinyin of [title].
+  PinyinMatch? _matchActionByKeywordOrPinyin(
+    _SearchHitEntry act,
+    String lowerQ,
+    String? pinyinQ,
+  ) {
+    PinyinMatch? best;
+    void consider(PinyinMatch candidate) {
+      if (best == null || candidate.compareTo(best!) < 0) {
+        best = candidate;
+      }
+    }
+
+    if (pinyinQ != null) {
+      final titleMatch = matchPinyinName(act.title, pinyinQ);
+      if (titleMatch != null) consider(titleMatch);
+    }
+
+    final kwQuery = pinyinQ ?? (lowerQ.length >= 2 ? lowerQ : null);
+    if (kwQuery != null) {
+      for (final kw in act.keywords) {
+        // Only from the start: "ate" is not meant to find "create".
+        if (!kw.startsWith(kwQuery)) continue;
+        consider(
+          PinyinMatch(
+            wholeName: kw == kwQuery,
+            fromStart: true,
+            syllableTier: 0,
+            startIndex: 0,
+          ),
+        );
+      }
+    }
+
+    return best;
+  }
+
+  /// Puts literal hits before all pinyin/keyword hits. Within literal hits,
+  /// exact title matches come first and named entries are kept over body-only
+  /// matches when over the limit. Within pinyin hits, whole-name matches come
+  /// first, then from-start matches, then full syllables before initials.
   List<_SearchHitEntry> _rankHits(
-    List<_SearchHitEntry> hits,
+    List<_SearchHitEntry> literalHits,
+    List<_SearchHitEntry> pinyinHits,
     String lowerQuery,
   ) {
     const limit = 30;
     bool isExact(_SearchHitEntry e) => e.title.toLowerCase() == lowerQuery;
     bool isNamed(_SearchHitEntry e) =>
         e.title.toLowerCase().contains(lowerQuery);
-    final ordered = [...hits.where(isExact), ...hits.where((e) => !isExact(e))];
-    if (ordered.length <= limit) return ordered;
-    var room = limit - ordered.where(isNamed).length;
-    return [
-      for (final e in ordered)
-        if (isNamed(e) || room-- > 0) e,
-    ].take(limit).toList();
+    final orderedLiteral = [
+      ...literalHits.where(isExact),
+      ...literalHits.where((e) => !isExact(e)),
+    ];
+
+    final keptLiteral = orderedLiteral.length <= limit
+        ? orderedLiteral
+        : (() {
+            var room = limit - orderedLiteral.where(isNamed).length;
+            return [
+              for (final e in orderedLiteral)
+                if (isNamed(e) || room-- > 0) e,
+            ].take(limit).toList();
+          })();
+
+    if (keptLiteral.length >= limit || pinyinHits.isEmpty) {
+      return keptLiteral;
+    }
+
+    final sortedPinyin = List<_SearchHitEntry>.from(pinyinHits)
+      ..sort((a, b) => a.pinyinMatch!.compareTo(b.pinyinMatch!));
+    return [...keptLiteral, ...sortedPinyin.take(limit - keptLiteral.length)];
   }
 
   String _cleanHitTitle(GlobalSearchHit hit) {
@@ -432,6 +529,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         hit.matchedField.endsWith('小传') ? '小传' : hit.matchedField,
       GlobalSearchEntityKind.lore => '正文',
       GlobalSearchEntityKind.timeline => '内容',
+      GlobalSearchEntityKind.storyWork => '简介',
       GlobalSearchEntityKind.storyScene => '正文',
     };
     return '$label：$cut';
@@ -450,6 +548,18 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
             kind: _SearchFilterKind.action,
             title: '新建人物',
             subtitle: '',
+            keywords: const [
+              'character',
+              'oc',
+              'person',
+              'people',
+              'renwu',
+              'juese',
+              'new',
+              'add',
+              'create',
+              'xinjian',
+            ],
             onExecute: (ctx, container) => openShellTarget(
               ctx,
               container,
@@ -460,6 +570,20 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
             kind: _SearchFilterKind.action,
             title: '新建词条',
             subtitle: '',
+            keywords: const [
+              'lore',
+              'wiki',
+              'encyclopedia',
+              'entry',
+              'baike',
+              'citiao',
+              'didian',
+              'zuzhi',
+              'new',
+              'add',
+              'create',
+              'xinjian',
+            ],
             onExecute: (ctx, container) =>
                 openShellTarget(ctx, container, ShellTarget.newLore(worldId)),
           ),
@@ -467,6 +591,17 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
             kind: _SearchFilterKind.action,
             title: '记一件事',
             subtitle: '',
+            keywords: const [
+              'chronicle',
+              'timeline',
+              'event',
+              'biannianshi',
+              'shijian',
+              'shijianxian',
+              'jiyijianshi',
+              'new',
+              'add',
+            ],
             onExecute: (ctx, container) async {
               final chars = await container
                   .read(databaseProvider)
@@ -489,6 +624,14 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           kind: _SearchFilterKind.action,
           title: '打开关系图',
           subtitle: '',
+          keywords: const [
+            'relation',
+            'graph',
+            'canvas',
+            'guanxi',
+            'guanxitu',
+            'tupu',
+          ],
           onExecute: (ctx, container) => openShellTarget(
             ctx,
             container,
@@ -499,6 +642,14 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           kind: _SearchFilterKind.action,
           title: '打开家谱',
           subtitle: '',
+          keywords: const [
+            'family',
+            'pedigree',
+            'tree',
+            'jiapu',
+            'puxi',
+            'qinzi',
+          ],
           onExecute: (ctx, container) => openShellTarget(
             ctx,
             container,
@@ -509,6 +660,15 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           kind: _SearchFilterKind.action,
           title: '统计',
           subtitle: '',
+          keywords: const [
+            'analytics',
+            'stats',
+            'statistics',
+            'tongji',
+            'dapan',
+            'shuju',
+            'fenxi',
+          ],
           onExecute: (ctx, container) async {
             final world = await container
                 .read(databaseProvider)
@@ -526,6 +686,15 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           kind: _SearchFilterKind.action,
           title: '检查设定矛盾',
           subtitle: '',
+          keywords: const [
+            'consistency',
+            'check',
+            'conflict',
+            'yizhixing',
+            'jiancha',
+            'chongtu',
+            'maodun',
+          ],
           onExecute: (ctx, container) async {
             final world = await container
                 .read(databaseProvider)
@@ -543,6 +712,14 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           kind: _SearchFilterKind.action,
           title: '导出设定集',
           subtitle: '',
+          keywords: const [
+            'booklet',
+            'export',
+            'html',
+            'markdown',
+            'daochu',
+            'shedingji',
+          ],
           onExecute: (ctx, container) async {
             final world = await container
                 .read(databaseProvider)
@@ -556,6 +733,15 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           kind: _SearchFilterKind.action,
           title: '分享这个世界观',
           subtitle: '',
+          keywords: const [
+            'ocpkg',
+            'package',
+            'share',
+            'export',
+            'fenxiang',
+            'daochu',
+            'dabao',
+          ],
           onExecute: (ctx, container) async {
             final world = await container
                 .read(databaseProvider)
@@ -573,6 +759,16 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         kind: _SearchFilterKind.action,
         title: '新建世界观',
         subtitle: '',
+        keywords: const [
+          'world',
+          'create',
+          'new',
+          'add',
+          'chuangjian',
+          'chuanjian',
+          'shijieguan',
+          'xinjian',
+        ],
         onExecute: (ctx, container) async {
           final createdId = await showUiDialog<Object?>(
             context: ctx,
@@ -592,6 +788,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           kind: _SearchFilterKind.action,
           title: '导入分享包',
           subtitle: '',
+          keywords: const ['import', 'daoru', 'ocpkg', 'package', 'load'],
           onExecute: (ctx, _) =>
               OcPackageImportDialog.show(ctx, targetWorldId: worldId),
         ),
@@ -599,12 +796,23 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         kind: _SearchFilterKind.action,
         title: '备份与恢复',
         subtitle: '',
+        keywords: const ['backup', 'restore', 'beifen', 'huifu'],
         onExecute: (ctx, _) => BackupRestoreDialog.show(ctx),
       ),
       _SearchHitEntry(
         kind: _SearchFilterKind.action,
         title: '切换深色 / 浅色',
         subtitle: '',
+        keywords: const [
+          'theme',
+          'dark',
+          'light',
+          'mode',
+          'zhuti',
+          'qiehuan',
+          'shense',
+          'qianse',
+        ],
         onExecute: (ctx, container) async {
           final current =
               container.read(themeModeProvider).value ?? ThemeMode.system;
@@ -621,24 +829,28 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         kind: _SearchFilterKind.action,
         title: '标签',
         subtitle: '',
+        keywords: const ['tag', 'tags', 'biaoqian', 'manage'],
         onExecute: (ctx, _) => ctx.push('/tags'),
       ),
       _SearchHitEntry(
         kind: _SearchFilterKind.action,
         title: '人物模板',
         subtitle: '',
+        keywords: const ['template', 'templates', 'moban', 'fields'],
         onExecute: (ctx, _) => ctx.push('/templates'),
       ),
       _SearchHitEntry(
         kind: _SearchFilterKind.action,
         title: '草稿箱',
         subtitle: '',
+        keywords: const ['draft', 'drafts', 'caogao', 'caogaoxiang', 'sketch'],
         onExecute: (ctx, _) => ctx.push('/drafts'),
       ),
       _SearchHitEntry(
         kind: _SearchFilterKind.action,
         title: '回收站',
         subtitle: '',
+        keywords: const ['trash', 'bin', 'huishouzhan', 'delete', 'restore'],
         onExecute: (ctx, _) => ctx.push('/trash'),
       ),
       if (isWide)
@@ -646,12 +858,28 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           kind: _SearchFilterKind.action,
           title: '快捷键',
           subtitle: '',
+          keywords: const [
+            'shortcut',
+            'shortcuts',
+            'hotkey',
+            'keys',
+            'help',
+            'kuaijiejian',
+          ],
           onExecute: (ctx, _) => showShortcutsHelpDialog(ctx),
         ),
       _SearchHitEntry(
         kind: _SearchFilterKind.action,
         title: '设置',
         subtitle: '',
+        keywords: const [
+          'settings',
+          'shezhi',
+          'backup',
+          'beifen',
+          'config',
+          'preferences',
+        ],
         onExecute: (ctx, _) => ctx.push('/settings'),
       ),
     ]);
@@ -699,6 +927,12 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
           context,
           container,
           ShellTarget.event(hit.worldId, hit.entityId),
+        );
+      case GlobalSearchEntityKind.storyWork:
+        openShellTarget(
+          context,
+          container,
+          ShellTarget.story(hit.worldId, workId: hit.entityId),
         );
       case GlobalSearchEntityKind.storyScene:
         openShellTarget(

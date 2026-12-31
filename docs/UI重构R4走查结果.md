@@ -43,11 +43,11 @@
 | 能力 | 新界面现状 | 说明 |
 | --- | --- | --- |
 | 旧场景弹窗的气氛快捷选项 | **没有** | 旧弹窗 `story_scene_dialog.dart` 有“紧张压抑/史诗壮烈/轻松日常”等快捷选项；新场景编辑（`story_workbench_page.dart:1437`）只有纯文本输入框。 |
-| 旧百科弹窗里各分类的预设资料 | **没有** | 旧弹窗 `lore_custom_fields_section.dart` 有“填入组织/装备/种族/能力预设”按钮；新词条页（`lore_entry_page.dart`）仅支持手动添加资料项。 |
+| 旧百科弹窗里各分类的预设资料 | 走查时记为没有，实际已有每类 2～4 项，**已补全**（见第 6 节） | 旧弹窗 `lore_custom_fields_section.dart` 有“填入组织/装备/种族/能力预设”按钮；新词条页（`lore_entry_page.dart`）仅支持手动添加资料项。 |
 | 旧网络图按“连线类型”逐项筛选 | **已有** | `lore_encyclopedia_page.dart:214` 的“显示哪些”弹窗里已有“连线”分组逐项开关。 |
 | 旧命令面板按名字搜世界观并打开 | **已有** | `unified_search_dialog.dart:324` 在“全部”里搜出世界观并排在最前，勾选“只搜这个世界观”时隐藏，已由 `test/shell_navigation_test.dart` 验证。 |
-| 旧命令面板认拼音和英文关键词 | **没有** | 旧 `command_palette_service.dart` 为操作附带英文与拼音关键词；新统一搜索（`unified_search_dialog.dart:371`）仅按中文名称匹配。 |
-| 旧场景弹窗选视角自动算作出场，且视角人物已删除时给提示 | **没有** | 新场景编辑（`story_workbench_page.dart:1389-1435`）选“谁的视角”不会自动勾选出场人物；原视角人物已删除时静默显示“不指定”，没有提示。 |
+| 旧命令面板认拼音和英文关键词 | 走查时没有，**已补**（见第 6 节） | 旧 `command_palette_service.dart` 为操作附带英文与拼音关键词；新统一搜索（`unified_search_dialog.dart:371`）仅按中文名称匹配。 |
+| 旧场景弹窗选视角自动算作出场，且视角人物已删除时给提示 | 走查时没有，**已补**（见第 6 节） | 新场景编辑（`story_workbench_page.dart:1389-1435`）选“谁的视角”不会自动勾选出场人物；原视角人物已删除时静默显示“不指定”，没有提示。 |
 | 旧网络图的连线有箭头 | **没有** | 旧 `knowledge_network_painter.dart` 为单向边绘制箭头；新网络图复用 `GraphViewport`（`lore_encyclopedia_page.dart:765`），只画直线/虚线，不画箭头。 |
 
 以上 5 项缺失未擅自增删，列入第 6 节交维护者决定。
@@ -99,16 +99,20 @@
 | 300 条事件（时间线） | 1061 ms | 283 ms | 300 条全部构建 | 56 ms | 99 ms | 9 条 |
 | 100 个场景（故事大纲） | 477 ms | 121 ms | 102 个（含正文区 2 处） | 105 ms | 84 ms | 12 个 |
 
-## 6. 需要维护者决定的事项
+## 6. 维护者决定与落实情况
 
-1. **R4-2 的 5 项旧能力取舍**：
-   - 场景编辑页是否补回“气氛”快捷选项；
-   - 百科词条编辑页是否补回按分类一键填入预设资料；
-   - 统一搜索里的操作项是否补回拼音和英文关键词；
-   - 场景编辑页选“谁的视角”是否自动算作出场，且原视角人物被删后是否给出明确提示而非静默显示“不指定”；
-   - 网络图的单向连线是否需要加回箭头。
-2. **表格与看板里的非主流程键盘焦点**：`world_table_view.dart` 的人物名/状态列、`world_kanban_view.dart` 的卡片与 `drafts_page.dart` 的人物行目前使用 `GestureDetector` 而未包 `FocusableActionDetector`，鼠标与触控正常，但纯键盘无法按 Tab 选中这些条目（默认卡片视图和“更多”按钮均支持键盘）。是否放到 R5 后一并补齐。
-3. **无效小传链接的悬停提示**：原型 `ui-3.0.html:489` 对断链加了 `title="还没有这个人物或词条"`；Flutter `TextSpan` 为避免破坏富文本整体选择与纯文本检索，仅实现了与原型一致的正文色虚线下划线，未加鼠标悬停提示，是否可接受。
+已由维护者拍板并落实：
+
+1. **场景编辑页（视角自动勾选出场与失效提示）**：已实现（`lib/features/story/story_workbench_page.dart`）。选“谁的视角”自动勾选“谁出场了”，后续允许取消勾选，打开已有场景与切换视角不改动其余勾选；原视角人物已删或原百科地点已删且未写地名时，数据加载完毕后在对应栏下方提示，改选或填写后消失。测试：`test/r4_decisions_ui_test.dart`。
+2. **百科词条分类预设资料**：已实现（`lib/features/world/lore_entry_page.dart`）。组织、物品、种族、能力四类提供“填入常用资料”（沿用旧 `LoreFieldTemplates`，地点按原型给出气候、归属，“其他”不显示）；不覆盖不重复不改顺序，留空不污染阅读页，计入未保存修改。测试：`test/r4_decisions_ui_test.dart`。
+3. **统一搜索拼音与英文检索**：已实现（`tool/generate_pinyin_table.py`、`lib/core/util/pinyin_table.dart`、`lib/core/util/pinyin_search.dart`、`lib/core/services/global_search_service.dart`、`lib/features/search/unified_search_dialog.dart`）。全部操作补齐英文与拼音关键词；世界观、人物、词条、事件、作品与场景标题支持离线拼音搜索（U+4E00–U+9FA5、多音字、繁体、`ü` 兼容 `v`/`u`、全拼/首字母/混拼/任意字起），排在字面命中之后。测试：`test/pinyin_search_test.dart`。
+4. **表格、看板与草稿箱的键盘焦点**：已实现（`lib/features/world/views/world_table_view.dart`、`lib/features/world/views/world_kanban_view.dart`、`lib/features/trash/drafts_page.dart`）。支持 `Tab` 聚焦、统一 `UiFocusRing` 及 `Enter`/`Space` 打开或弹出状态菜单，保留原有鼠标/触控/拖拽/长按。测试：`test/r4_decisions_ui_test.dart`。
+
+维护者决定**不加**：
+
+- 场景编辑页的“气氛”快捷选项；
+- 网络图连线箭头；
+- 无效小传链接的鼠标悬停提示。
 
 ## 7. 未检查项
 

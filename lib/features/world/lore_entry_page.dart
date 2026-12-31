@@ -39,12 +39,41 @@ kLoreTypeLabels = {
   'other': (parentLabel: '上级词条', childrenLabel: '下级词条', peopleLabel: '相关的人'),
 };
 
-const Map<String, List<String>> kLoreCommonFields = {
-  'location': ['气候', '归属'],
-  'faction': ['组织类别', '核心宗旨', '势力现状', '组织规模'],
-  'race': ['种族分类', '平均寿命', '生理特征', '社会文化'],
-  'item': ['物品类别', '品阶稀有度', '来源出处', '使用代价'],
-  'ability': ['能力分类', '威能阶位', '生效方式', '限制条件'],
+/// Predefined attribute templates for lore types that have standard fields
+/// (legacy `LoreFieldTemplates`, and places from the prototype). The values
+/// are only shown as hints.
+const Map<String, Map<String, String>> kLoreCommonFields = {
+  'location': {'气候': '温暖多雨', '归属': '哪个国家或组织'},
+  'faction': {
+    '组织类别': '军事军团/法师行会',
+    '核心宗旨': '坚守信条，维护秩序与正义',
+    '势力现状': '活跃兴盛',
+    '组织规模': '跨区域大型组织',
+  },
+  'item': {
+    '物品类别': '神兵利刃/防具圣物',
+    '品阶稀有度': '传说',
+    '持有状态': '现世活跃',
+    '来源出处': '远古巨匠铸造/遗迹出土',
+    '特殊效果': '注入元素威能',
+    '使用代价': '需契约者灵魂同调',
+  },
+  'race': {
+    '种族分类': '类人种族/妖精幻兽/异界生灵',
+    '平均寿命': '约 350 岁',
+    '生理特征': '尖耳长眸，感知敏锐',
+    '生活习性': '聚居于林海圣所',
+    '社会文化': '长老议会制，通用古语与符文',
+    '信仰崇拜': '自然神祇',
+  },
+  'ability': {
+    '能力分类': '元素魔法/超能觉醒/秘术法则',
+    '威能阶位': '高阶',
+    '生效方式': '瞬发吟唱/法阵引导',
+    '前置条件': '需掌握高阶元素亲和',
+    '限制条件': '施法时不可移动，需媒介引导',
+    '反噬代价': '过量使用会损伤心神',
+  },
 };
 
 const Map<String, List<String>> kLoreRelationTypesByCategory = {
@@ -573,13 +602,17 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
   }
 
   void _fillCommonAttrs() {
-    final keys = kLoreCommonFields[_entityType] ?? const <String>[];
-    final existing = _attrs.map((a) => a.name).toSet();
+    final preset = kLoreCommonFields[_entityType];
+    if (preset == null || preset.isEmpty) return;
+    final existing = _attrs.map((a) => a.name.trim()).toSet();
+    final toAdd = <String>[
+      for (final k in preset.keys)
+        if (existing.add(k)) k,
+    ];
+    if (toAdd.isEmpty) return;
     setState(() {
-      for (final k in keys) {
-        if (existing.add(k)) {
-          _attrs.add(_LoreAttrDraft(keyId: _nextAttrKey++, name: k, value: ''));
-        }
+      for (final k in toAdd) {
+        _attrs.add(_LoreAttrDraft(keyId: _nextAttrKey++, name: k, value: ''));
       }
     });
   }
@@ -1049,7 +1082,7 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
     final isWide = context.isUiWide;
     final pad = context.uiPagePad;
     final labels = kLoreTypeLabels[_entityType] ?? kLoreTypeLabels['other']!;
-    final typeConfig = LoreEntityType.fromKey(_entityType);
+    final presetHints = kLoreCommonFields[_entityType];
 
     final excludedIds = widget.loreId != null
         ? {widget.loreId!, ..._descendantIds(widget.loreId!, allLores)}
@@ -1220,6 +1253,7 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
                           Expanded(
                             child: UiTextField(
                               controller: _attrs[i].controller,
+                              placeholder: presetHints?[_attrs[i].name.trim()],
                             ),
                           ),
                           const SizedBox(width: AppUiSpace.s4),
@@ -1241,9 +1275,9 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
                       runSpacing: AppUiSpace.s8,
                       children: [
                         UiButton.quiet(label: '添加一项', onPressed: _addAttrField),
-                        if (_entityType != 'other')
+                        if (presetHints != null)
                           UiButton.quiet(
-                            label: '填入“${typeConfig.label}”常用项',
+                            label: '填入常用资料',
                             onPressed: _fillCommonAttrs,
                           ),
                       ],

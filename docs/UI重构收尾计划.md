@@ -6,7 +6,7 @@
 
 已完成：外壳与导航、首页、人物列表、人物页、关系、百科、时间线、故事、世界观工具、全局页面，以及验收修复（资料丢失、恢复备份、搜索跳转、旧地址）、草稿虚线框与隐藏、回收站天数。
 
-基线（R4 完成后）：`flutter analyze` 0 问题；`flutter test` 736 通过、116 跳过（跳过的是截图测试）；`flutter test --update-goldens test/ui_shots test/revision_dialogs_test.dart` 192 通过。
+基线（R4 完成后）：`flutter analyze` 0 问题；`flutter test` 747 通过、116 跳过（跳过的是截图测试）；`flutter test --update-goldens test/ui_shots test/revision_dialogs_test.dart` 192 通过。
 
 已知偶发失败：`backup_restore_ui_test.dart` 只等恢复 10 秒真实时间，机器很忙时可能超时（2026-12-31 全套与单独运行各见过一次；其余多次运行都通过）。
 
