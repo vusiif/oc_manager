@@ -158,7 +158,7 @@ class LoreRevisionDiffEngine {
     }
 
     compareField('name', '词条名称', base.name, current.name);
-    compareField('entityType', '实体分类', base.entityType, current.entityType);
+    compareField('entityType', '词条分类', base.entityType, current.entityType);
     compareField(
       'coverImagePath',
       '封面图鉴',

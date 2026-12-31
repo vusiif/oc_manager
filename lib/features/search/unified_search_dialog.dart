@@ -573,10 +573,19 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
         kind: _SearchFilterKind.action,
         title: '新建世界观',
         subtitle: '',
-        onExecute: (ctx, _) => showUiDialog<void>(
-          context: ctx,
-          builder: (_) => const WorldDialog(),
-        ),
+        onExecute: (ctx, container) async {
+          final createdId = await showUiDialog<Object?>(
+            context: ctx,
+            builder: (_) => const WorldDialog(),
+          );
+          if (createdId is int && ctx.mounted) {
+            await openShellTarget(
+              ctx,
+              container,
+              ShellTarget.tab(createdId, WorldTab.people),
+            );
+          }
+        },
       ),
       if (!isLocked)
         _SearchHitEntry(

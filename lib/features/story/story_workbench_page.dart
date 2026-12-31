@@ -955,92 +955,202 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
         : chapters.map((ch) => ch.sortOrder).reduce((a, b) => a > b ? a : b) +
               1;
 
-    return SingleChildScrollView(
+    // Flatten outline entries so long works with 100+ scenes virtualize cleanly.
+    final items = <_OutlineItem>[const _OutlineWorkHeader()];
+    for (var ai = 0; ai < arcs.length; ai++) {
+      final arc = arcs[ai];
+      if (arc.isNotEmpty) {
+        items.add(_OutlineArcHeader(arcName: arc, addTopGap: ai > 0));
+      }
+      for (final ch in byArc[arc]!) {
+        final scs = scenesByChapter[ch.id] ?? const <StoryScene>[];
+        items.add(_OutlineChapterHeader(chapter: ch, sceneCount: scs.length));
+        for (var si = 0; si < scs.length; si++) {
+          items.add(
+            _OutlineSceneRow(
+              chapter: ch,
+              scene: scs[si],
+              isLastInChapter: si == scs.length - 1,
+            ),
+          );
+        }
+      }
+    }
+    if (!isLocked) items.add(const _OutlineAddChapter());
+
+    return ListView.builder(
       padding: EdgeInsets.fromLTRB(
-        isWide ? pad : pad,
+        pad,
         AppUiSpace.s8,
         isWide ? AppUiSpace.s16 : pad,
         48,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: KeyedSubtree(
-                  key: _workMenuKey,
-                  child: UiButton.quiet(
-                    label: '《${currentWork.title}》',
-                    trailingIcon: UiIconName.down,
-                    expand: true,
-                    alignStart: true,
-                    onPressed: () =>
-                        _openWorkMenu(works, currentWork, isLocked),
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        return switch (items[index]) {
+          _OutlineWorkHeader() => Padding(
+            padding: const EdgeInsets.only(bottom: AppUiSpace.s16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: KeyedSubtree(
+                    key: _workMenuKey,
+                    child: UiButton.quiet(
+                      label: '《${currentWork.title}》',
+                      trailingIcon: UiIconName.down,
+                      expand: true,
+                      alignStart: true,
+                      onPressed: () =>
+                          _openWorkMenu(works, currentWork, isLocked),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: AppUiSpace.s4),
-              KeyedSubtree(
-                key: _workMoreKey,
-                child: UiIconButton(
-                  icon: UiIconName.more,
-                  semanticLabel: '作品的更多操作',
-                  onPressed: () => _openWorkMoreMenu(
-                    currentWork,
-                    isLocked,
-                    chapters.length,
-                    totalScenes,
+                const SizedBox(width: AppUiSpace.s4),
+                KeyedSubtree(
+                  key: _workMoreKey,
+                  child: UiIconButton(
+                    icon: UiIconName.more,
+                    semanticLabel: '作品的更多操作',
+                    onPressed: () => _openWorkMoreMenu(
+                      currentWork,
+                      isLocked,
+                      chapters.length,
+                      totalScenes,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: AppUiSpace.s16),
-          for (var ai = 0; ai < arcs.length; ai++) ...[
-            if (ai > 0) const SizedBox(height: AppUiSpace.s14),
-            if (arcs[ai].isNotEmpty) ...[
-              Text(arcs[ai], style: AppUiType.caption(c)),
-              const SizedBox(height: AppUiSpace.s8),
-            ],
-            for (final ch in byArc[arcs[ai]]!) ...[
-              _ChapterCard(
-                chapter: ch,
-                scenes: scenesByChapter[ch.id] ?? const <StoryScene>[],
-                selectedSceneId: isWide ? selectedSceneId : null,
-                isLocked: isLocked,
-                onSelectScene: (sc) {
-                  setState(() {
-                    _selectedSceneId = sc.id;
-                    _narrowInScene = true;
-                  });
-                  _notifyShell();
-                },
-                onMore: (anchorCtx) => _openChapterMenu(
-                  anchorCtx,
-                  currentWork,
-                  ch,
-                  (scenesByChapter[ch.id] ?? const <StoryScene>[]).length,
-                ),
+          _OutlineArcHeader(:final arcName, :final addTopGap) => Padding(
+            padding: EdgeInsets.only(
+              top: addTopGap ? AppUiSpace.s14 : 0,
+              bottom: AppUiSpace.s8,
+            ),
+            child: Text(arcName, style: AppUiType.caption(c)),
+          ),
+          _OutlineChapterHeader(:final chapter, :final sceneCount) => Padding(
+            padding: EdgeInsets.only(
+              bottom: sceneCount == 0 ? AppUiSpace.s14 : 0,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.fill,
+                borderRadius: sceneCount == 0
+                    ? AppUiRadius.brCard
+                    : const BorderRadius.vertical(
+                        top: Radius.circular(AppUiRadius.card),
+                      ),
               ),
-              const SizedBox(height: AppUiSpace.s14),
-            ],
-          ],
-          if (!isLocked)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: UiButton.quiet(
-                label: '添加章节',
-                onPressed: () => StoryChapterDialog.show(
-                  context,
-                  workId: currentWork.id,
-                  defaultArcName: defaultNextArc,
-                  nextSortOrder: nextSortOrder,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  10,
+                  10,
+                  10,
+                  sceneCount == 0 ? 10 : 0,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            chapter.title,
+                            style: AppUiType.body(c, weight: FontWeight.w700),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: AppUiSpace.s8),
+                        Text(chapter.status, style: AppUiType.caption(c)),
+                        if (!isLocked)
+                          Builder(
+                            builder: (btnCtx) => UiIconButton(
+                              icon: UiIconName.more,
+                              semanticLabel: '${chapter.title}的更多操作',
+                              onPressed: () => _openChapterMenu(
+                                btnCtx,
+                                currentWork,
+                                chapter,
+                                sceneCount,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (sceneCount == 0)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 10,
+                        ),
+                        child: Text(
+                          '还没有场景',
+                          style: AppUiType.body(c, color: c.mute),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+          _OutlineSceneRow(:final scene, :final isLastInChapter) => Padding(
+            padding: EdgeInsets.only(
+              bottom: isLastInChapter ? AppUiSpace.s14 : 0,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: c.fill,
+                // Overlaps the row above, or a thin line shows between them
+                // at display scales such as 125%.
+                boxShadow: [
+                  BoxShadow(color: c.fill, offset: const Offset(0, -1)),
+                ],
+                borderRadius: isLastInChapter
+                    ? const BorderRadius.vertical(
+                        bottom: Radius.circular(AppUiRadius.card),
+                      )
+                    : BorderRadius.zero,
+              ),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  10,
+                  4,
+                  10,
+                  isLastInChapter ? 10 : 0,
+                ),
+                child: _SceneListTile(
+                  title: scene.title.trim().isEmpty
+                      ? '未命名场景'
+                      : scene.title.trim(),
+                  selected: isWide && scene.id == selectedSceneId,
+                  onTap: () {
+                    setState(() {
+                      _selectedSceneId = scene.id;
+                      _narrowInScene = true;
+                    });
+                    _notifyShell();
+                  },
+                ),
+              ),
+            ),
+          ),
+          _OutlineAddChapter() => Align(
+            alignment: Alignment.centerLeft,
+            child: UiButton.quiet(
+              label: '添加章节',
+              onPressed: () => StoryChapterDialog.show(
+                context,
+                workId: currentWork.id,
+                defaultArcName: defaultNextArc,
+                nextSortOrder: nextSortOrder,
+              ),
+            ),
+          ),
+        };
+      },
     );
   }
 
@@ -1534,82 +1644,42 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
   }
 }
 
-class _ChapterCard extends StatelessWidget {
+sealed class _OutlineItem {
+  const _OutlineItem();
+}
+
+class _OutlineWorkHeader extends _OutlineItem {
+  const _OutlineWorkHeader();
+}
+
+class _OutlineArcHeader extends _OutlineItem {
+  final String arcName;
+  final bool addTopGap;
+  const _OutlineArcHeader({required this.arcName, required this.addTopGap});
+}
+
+class _OutlineChapterHeader extends _OutlineItem {
   final StoryChapter chapter;
-  final List<StoryScene> scenes;
-  final int? selectedSceneId;
-  final bool isLocked;
-  final ValueChanged<StoryScene> onSelectScene;
-  final ValueChanged<BuildContext> onMore;
-
-  const _ChapterCard({
+  final int sceneCount;
+  const _OutlineChapterHeader({
     required this.chapter,
-    required this.scenes,
-    required this.selectedSceneId,
-    required this.isLocked,
-    required this.onSelectScene,
-    required this.onMore,
+    required this.sceneCount,
   });
+}
 
-  @override
-  Widget build(BuildContext context) {
-    final c = context.uiColors;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: c.fill,
-        borderRadius: AppUiRadius.brCard,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    chapter.title,
-                    style: AppUiType.body(c, weight: FontWeight.w700),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: AppUiSpace.s8),
-                Text(chapter.status, style: AppUiType.caption(c)),
-                if (!isLocked)
-                  Builder(
-                    builder: (btnCtx) => UiIconButton(
-                      icon: UiIconName.more,
-                      semanticLabel: '${chapter.title}的更多操作',
-                      onPressed: () => onMore(btnCtx),
-                    ),
-                  ),
-              ],
-            ),
-            if (scenes.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 10,
-                ),
-                child: Text('还没有场景', style: AppUiType.body(c, color: c.mute)),
-              )
-            else
-              for (final sc in scenes)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: _SceneListTile(
-                    title: sc.title.trim().isEmpty ? '未命名场景' : sc.title.trim(),
-                    selected: sc.id == selectedSceneId,
-                    onTap: () => onSelectScene(sc),
-                  ),
-                ),
-          ],
-        ),
-      ),
-    );
-  }
+class _OutlineSceneRow extends _OutlineItem {
+  final StoryChapter chapter;
+  final StoryScene scene;
+  final bool isLastInChapter;
+  const _OutlineSceneRow({
+    required this.chapter,
+    required this.scene,
+    required this.isLastInChapter,
+  });
+}
+
+class _OutlineAddChapter extends _OutlineItem {
+  const _OutlineAddChapter();
 }
 
 class _SceneListTile extends StatelessWidget {

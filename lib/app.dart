@@ -274,10 +274,19 @@ class _AppState extends ConsumerState<App> {
               ? shell.shownWorldId
               : ref.read(activeWorldIdProvider);
           if (worldId == null) {
-            showUiDialog<void>(
+            final container = ProviderScope.containerOf(context, listen: false);
+            showUiDialog<Object?>(
               context: ctx,
               builder: (_) => const WorldDialog(),
-            );
+            ).then((createdId) {
+              if (createdId is int && ctx.mounted) {
+                openShellTarget(
+                  ctx,
+                  container,
+                  ShellTarget.tab(createdId, WorldTab.people),
+                );
+              }
+            });
             return;
           }
           if (ref.read(worldByIdProvider(worldId)).value?.isLocked ?? false) {

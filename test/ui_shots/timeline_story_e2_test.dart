@@ -524,7 +524,17 @@ void main() {
         );
 
         // e2-02: View event (林零登舰)
-        await tester.ensureVisible(find.text('林零登舰'));
+        final verticalScroll = find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        await tester.scrollUntilVisible(
+          find.text('林零登舰'),
+          200,
+          scrollable: verticalScroll,
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text('林零登舰'));
         await tester.pumpAndSettle();
@@ -537,7 +547,15 @@ void main() {
         // Close detail -> e2-03: Create event dialog
         await tester.tap(find.bySemanticsLabel('关闭'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('记一件事'));
+        if (find.text('记一件事').evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            find.text('记一件事'),
+            -200,
+            scrollable: verticalScroll,
+          );
+        } else {
+          await tester.ensureVisible(find.text('记一件事'));
+        }
         await tester.pumpAndSettle();
         await tester.tap(find.text('记一件事'));
         await tester.pumpAndSettle();

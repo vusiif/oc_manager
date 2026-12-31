@@ -99,148 +99,231 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
         ? charMap[effectiveCharId]
         : null;
 
-    final body = SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(pad, AppUiSpace.s8, pad, isWide ? 48 : 96),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      UiFilterChip(
-                        label: '全部',
-                        selected: _kind == _TimelineKindFilter.all,
-                        onPressed: () =>
-                            setState(() => _kind = _TimelineKindFilter.all),
-                      ),
-                      const SizedBox(width: AppUiSpace.s8),
-                      UiFilterChip(
-                        label: '世界大事',
-                        selected: _kind == _TimelineKindFilter.world,
-                        onPressed: () =>
-                            setState(() => _kind = _TimelineKindFilter.world),
-                      ),
-                      const SizedBox(width: AppUiSpace.s8),
-                      UiFilterChip(
-                        label: '人物经历',
-                        selected: _kind == _TimelineKindFilter.character,
-                        onPressed: () => setState(
-                          () => _kind = _TimelineKindFilter.character,
-                        ),
-                      ),
-                      const SizedBox(width: AppUiSpace.s8),
-                      UiFilterChip(
-                        label: '重要的',
-                        selected: _kind == _TimelineKindFilter.important,
-                        onPressed: () => setState(
-                          () => _kind = _TimelineKindFilter.important,
-                        ),
-                      ),
-                      const SizedBox(width: AppUiSpace.s8),
-                      KeyedSubtree(
-                        key: _whoChipKey,
-                        child: UiFilterChip(
-                          label: effectiveChar != null
-                              ? '和${effectiveChar.name}有关'
-                              : '按人物看',
-                          selected: effectiveChar != null,
-                          onPressed: () =>
-                              _openWhoMenu(characters, effectiveCharId),
-                        ),
-                      ),
-                    ],
-                  ),
+    final filterBar = Row(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                UiFilterChip(
+                  label: '全部',
+                  selected: _kind == _TimelineKindFilter.all,
+                  onPressed: () =>
+                      setState(() => _kind = _TimelineKindFilter.all),
                 ),
-              ),
-              if (isWide && !isLocked) ...[
                 const SizedBox(width: AppUiSpace.s8),
-                UiButton.primary(
-                  label: '记一件事',
-                  onPressed: () => _openCreateEvent(characters),
+                UiFilterChip(
+                  label: '世界大事',
+                  selected: _kind == _TimelineKindFilter.world,
+                  onPressed: () =>
+                      setState(() => _kind = _TimelineKindFilter.world),
+                ),
+                const SizedBox(width: AppUiSpace.s8),
+                UiFilterChip(
+                  label: '人物经历',
+                  selected: _kind == _TimelineKindFilter.character,
+                  onPressed: () =>
+                      setState(() => _kind = _TimelineKindFilter.character),
+                ),
+                const SizedBox(width: AppUiSpace.s8),
+                UiFilterChip(
+                  label: '重要的',
+                  selected: _kind == _TimelineKindFilter.important,
+                  onPressed: () =>
+                      setState(() => _kind = _TimelineKindFilter.important),
+                ),
+                const SizedBox(width: AppUiSpace.s8),
+                KeyedSubtree(
+                  key: _whoChipKey,
+                  child: UiFilterChip(
+                    label: effectiveChar != null
+                        ? '和${effectiveChar.name}有关'
+                        : '按人物看',
+                    selected: effectiveChar != null,
+                    onPressed: () => _openWhoMenu(characters, effectiveCharId),
+                  ),
                 ),
               ],
-            ],
-          ),
-          const SizedBox(height: AppUiSpace.s22),
-          eventsAsync.when(
-            loading: () =>
-                const UiDelayedLoading(placeholder: UiSkeleton(height: 160)),
-            error: (_, _) => UiErrorState(
-              onRetry: () =>
-                  ref.invalidate(worldTimelineEventsProvider(widget.worldId)),
             ),
-            data: (allEvents) {
-              final filtered = allEvents.where((ev) {
-                switch (_kind) {
-                  case _TimelineKindFilter.all:
-                    break;
-                  case _TimelineKindFilter.world:
-                    if (ev.characterId != null) return false;
-                  case _TimelineKindFilter.character:
-                    if (ev.characterId == null) return false;
-                  case _TimelineKindFilter.important:
-                    if (ev.importance <= 1) return false;
-                }
-                if (effectiveCharId != null &&
-                    ev.characterId != effectiveCharId) {
-                  return false;
-                }
-                return true;
-              }).toList();
+          ),
+        ),
+        if (isWide && !isLocked) ...[
+          const SizedBox(width: AppUiSpace.s8),
+          UiButton.primary(
+            label: '记一件事',
+            onPressed: () => _openCreateEvent(characters),
+          ),
+        ],
+      ],
+    );
 
-              if (filtered.isEmpty) {
-                return Align(
-                  alignment: Alignment.topCenter,
-                  child: UiEmptyState(
-                    title: allEvents.isEmpty ? '时间线还是空的' : '没有符合的事件',
-                    description: allEvents.isEmpty
-                        ? '记下第一件发生过的事，会自动按年份排好。'
-                        : '换个筛选试试。',
-                  ),
-                );
-              }
-
-              // Preserve chronological order of distinct years
-              final years = <String>[];
-              final grouped = <String, List<TimelineEvent>>{};
-              for (final ev in filtered) {
-                final y = ev.year.trim().isEmpty ? '未写时间' : ev.year.trim();
-                if (!grouped.containsKey(y)) {
-                  years.add(y);
-                  grouped[y] = [];
-                }
-                grouped[y]!.add(ev);
-              }
-
-              return Align(
-                alignment: Alignment.topLeft,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 736),
-                  child: _TimelineList(
-                    years: years,
-                    grouped: grouped,
-                    charMap: charMap,
-                    onTapEvent: (ev) => showChronicleEventDetailDialog(
-                      context: context,
-                      ref: ref,
-                      worldId: widget.worldId,
-                      event: ev,
-                      characters: characters,
-                      isLocked: isLocked,
-                      onOpenCharacter: widget.onOpenCharacter,
-                      onOpenLore: widget.onOpenLore,
-                    ),
-                  ),
-                ),
-              );
-            },
+    final bottomPad = isWide ? 48.0 : 96.0;
+    final body = eventsAsync.when(
+      loading: () => CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(pad, AppUiSpace.s8, pad, bottomPad),
+            sliver: SliverList.list(
+              children: [
+                filterBar,
+                const SizedBox(height: AppUiSpace.s22),
+                const UiDelayedLoading(placeholder: UiSkeleton(height: 160)),
+              ],
+            ),
           ),
         ],
       ),
+      error: (_, _) => CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(pad, AppUiSpace.s8, pad, bottomPad),
+            sliver: SliverList.list(
+              children: [
+                filterBar,
+                const SizedBox(height: AppUiSpace.s22),
+                UiErrorState(
+                  onRetry: () => ref.invalidate(
+                    worldTimelineEventsProvider(widget.worldId),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      data: (allEvents) {
+        final filtered = allEvents.where((ev) {
+          switch (_kind) {
+            case _TimelineKindFilter.all:
+              break;
+            case _TimelineKindFilter.world:
+              if (ev.characterId != null) return false;
+            case _TimelineKindFilter.character:
+              if (ev.characterId == null) return false;
+            case _TimelineKindFilter.important:
+              if (ev.importance <= 1) return false;
+          }
+          if (effectiveCharId != null && ev.characterId != effectiveCharId) {
+            return false;
+          }
+          return true;
+        }).toList();
+
+        if (filtered.isEmpty) {
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  pad,
+                  AppUiSpace.s8,
+                  pad,
+                  bottomPad,
+                ),
+                sliver: SliverList.list(
+                  children: [
+                    filterBar,
+                    const SizedBox(height: AppUiSpace.s22),
+                    Align(
+                      alignment: Alignment.topCenter,
+                      child: UiEmptyState(
+                        title: allEvents.isEmpty ? '时间线还是空的' : '没有符合的事件',
+                        description: allEvents.isEmpty
+                            ? '记下第一件发生过的事，会自动按年份排好。'
+                            : '换个筛选试试。',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
+
+        // Flatten year headers and events for virtualized SliverList.builder.
+        final rows = <_TimelineRow>[];
+        final seenYears = <String, List<TimelineEvent>>{};
+        final years = <String>[];
+        for (final ev in filtered) {
+          final y = ev.year.trim().isEmpty ? '未写时间' : ev.year.trim();
+          if (!seenYears.containsKey(y)) {
+            years.add(y);
+            seenYears[y] = [];
+          }
+          seenYears[y]!.add(ev);
+        }
+        for (var yi = 0; yi < years.length; yi++) {
+          final y = years[yi];
+          rows.add(_TimelineYearRow(year: y, isFirst: yi == 0));
+          for (final ev in seenYears[y]!) {
+            rows.add(_TimelineEventRow(event: ev));
+          }
+        }
+
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                pad,
+                AppUiSpace.s8,
+                pad,
+                AppUiSpace.s22,
+              ),
+              sliver: SliverToBoxAdapter(child: filterBar),
+            ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(pad, 0, pad, bottomPad),
+              sliver: SliverList.builder(
+                itemCount: rows.length,
+                itemBuilder: (context, index) {
+                  final row = rows[index];
+                  final isLast = index == rows.length - 1;
+                  return Align(
+                    alignment: Alignment.topLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 736),
+                      child: switch (row) {
+                        _TimelineYearRow(:final year, :final isFirst) =>
+                          _TimelineYearTile(
+                            year: year,
+                            isFirst: isFirst,
+                            isLast: isLast,
+                          ),
+                        _TimelineEventRow(:final event) => CustomPaint(
+                          painter: _TimelineRailPainter(
+                            color: c.line,
+                            startY: -1,
+                            endInset: isLast ? 12 : 0,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 26),
+                            child: _TimelineEventItem(
+                              event: event,
+                              character: event.characterId != null
+                                  ? charMap[event.characterId]
+                                  : null,
+                              onTap: () => showChronicleEventDetailDialog(
+                                context: context,
+                                ref: ref,
+                                worldId: widget.worldId,
+                                event: event,
+                                characters: characters,
+                                isLocked: isLocked,
+                                onOpenCharacter: widget.onOpenCharacter,
+                                onOpenLore: widget.onOpenLore,
+                              ),
+                            ),
+                          ),
+                        ),
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
 
     if (widget.embedded) {
@@ -281,71 +364,92 @@ class _ChroniclePageState extends ConsumerState<ChroniclePage> {
   }
 }
 
-class _TimelineList extends StatelessWidget {
-  final List<String> years;
-  final Map<String, List<TimelineEvent>> grouped;
-  final Map<int, Character> charMap;
-  final ValueChanged<TimelineEvent> onTapEvent;
+sealed class _TimelineRow {
+  const _TimelineRow();
+}
 
-  const _TimelineList({
-    required this.years,
-    required this.grouped,
-    required this.charMap,
-    required this.onTapEvent,
+class _TimelineYearRow extends _TimelineRow {
+  final String year;
+  final bool isFirst;
+  const _TimelineYearRow({required this.year, required this.isFirst});
+}
+
+class _TimelineEventRow extends _TimelineRow {
+  final TimelineEvent event;
+  const _TimelineEventRow({required this.event});
+}
+
+class _TimelineYearTile extends StatelessWidget {
+  final String year;
+  final bool isFirst;
+  final bool isLast;
+
+  const _TimelineYearTile({
+    required this.year,
+    required this.isFirst,
+    required this.isLast,
   });
 
   @override
   Widget build(BuildContext context) {
     final c = context.uiColors;
-    return Stack(
-      children: [
-        // Continuous vertical hairline at x = 6
-        Positioned(
-          left: 5.5,
-          top: 12,
-          bottom: 12,
-          child: Container(width: 1.5, color: c.line),
+    return CustomPaint(
+      painter: _TimelineRailPainter(
+        color: c.line,
+        startY: isFirst ? 12 : -1,
+        endInset: isLast ? 12 : 0,
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(
+          top: isFirst ? 0 : AppUiSpace.s22,
+          bottom: AppUiSpace.s8,
         ),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            for (var yi = 0; yi < years.length; yi++) ...[
-              if (yi > 0) const SizedBox(height: AppUiSpace.s22),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 12,
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: c.pri,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(years[yi], style: AppUiType.sectionTitle(c)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppUiSpace.s8),
-              for (final ev in grouped[years[yi]]!)
-                Padding(
-                  padding: const EdgeInsets.only(left: 26),
-                  child: _TimelineEventItem(
-                    event: ev,
-                    character: ev.characterId != null
-                        ? charMap[ev.characterId]
-                        : null,
-                    onTap: () => onTapEvent(ev),
-                  ),
-                ),
-            ],
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(color: c.pri, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 14),
+            Expanded(child: Text(year, style: AppUiType.sectionTitle(c))),
           ],
         ),
-      ],
+      ),
     );
   }
+}
+
+class _TimelineRailPainter extends CustomPainter {
+  final Color color;
+
+  /// Negative to overlap the row above, or thin gaps show at display scales
+  /// such as 125%.
+  final double startY;
+  final double endInset;
+
+  const _TimelineRailPainter({
+    required this.color,
+    required this.startY,
+    required this.endInset,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final endY = size.height - endInset;
+    if (endY <= startY) return;
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.5;
+    canvas.drawLine(Offset(6.25, startY), Offset(6.25, endY), paint);
+  }
+
+  @override
+  bool shouldRepaint(_TimelineRailPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.startY != startY ||
+      oldDelegate.endInset != endInset;
 }
 
 class _TimelineEventItem extends StatelessWidget {

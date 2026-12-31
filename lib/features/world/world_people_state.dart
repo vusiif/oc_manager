@@ -602,10 +602,16 @@ class _WorldPortraitCardState extends State<WorldPortraitCard> {
       if (statusSuffix.isNotEmpty) statusSuffix,
     ];
     final subtitle = subParts.join('，');
+    final semanticParts = <String>[
+      ch.name,
+      if (widget.role.isNotEmpty) widget.role,
+      if (statusSuffix.isNotEmpty) statusSuffix,
+      if (ch.isPinned) '已置顶',
+    ];
 
     return Semantics(
       button: true,
-      label: subtitle.isEmpty ? ch.name : '${ch.name}，$subtitle',
+      label: semanticParts.join('，'),
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowFocusHighlight: (v) => setState(() => _focused = v),

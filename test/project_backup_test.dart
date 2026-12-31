@@ -13,6 +13,21 @@ import 'package:oc_manager/data/database/app_database.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
+/// Windows may keep a folder that was just emptied for a moment ("directory
+/// not empty"), so deleting it is tried again.
+Future<void> emptyDir(Directory dir) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+      dir.createSync(recursive: true);
+      return;
+    } on FileSystemException {
+      if (attempt == 20) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -829,15 +844,13 @@ void main() {
           }
         }
 
-        baseDir.deleteSync(recursive: true);
-        baseDir.createSync(recursive: true);
+        await emptyDir(baseDir);
         await addImages('NEW', 1);
         final newMedia = media();
         final bundle = p.join(tempDir.path, 'in_use.zip');
         await backupService.exportFullProjectBundle(bundle);
 
-        baseDir.deleteSync(recursive: true);
-        baseDir.createSync(recursive: true);
+        await emptyDir(baseDir);
         await addImages('OLD', 11);
         final oldMedia = media();
 
@@ -859,8 +872,7 @@ void main() {
         // restore is already complete and must stay so.
         final db2 = AppDatabase.forTesting(NativeDatabase.memory());
         addTearDown(db2.close);
-        baseDir.deleteSync(recursive: true);
-        baseDir.createSync(recursive: true);
+        await emptyDir(baseDir);
         await addImages('OLD', 11);
         RandomAccessFile? late;
         try {

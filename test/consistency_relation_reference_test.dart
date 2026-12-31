@@ -194,7 +194,7 @@ void main() {
         );
         expect(broken.severity, equals(IssueSeverity.error));
         expect(broken.title, contains('双向链接失效（目标不存在）'));
-        expect(broken.suggestion, contains('检查被链接实体名称拼写'));
+        expect(broken.suggestion, contains('检查被链接人物或词条名称拼写'));
       },
     );
 

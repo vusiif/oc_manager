@@ -467,6 +467,12 @@ class _CharacterWikiRichTextState extends State<CharacterWikiRichText> {
       decoration: TextDecoration.underline,
       decorationColor: c.link,
     );
+    // Matches prototype `.prose` broken link: plain text color + dotted underline.
+    final brokenLinkStyle = baseStyle.copyWith(
+      decoration: TextDecoration.underline,
+      decorationStyle: TextDecorationStyle.dotted,
+      decorationColor: c.ink,
+    );
 
     final spans = <InlineSpan>[];
     var lastEnd = 0;
@@ -481,14 +487,29 @@ class _CharacterWikiRichTextState extends State<CharacterWikiRichText> {
         );
       }
       final parsed = WikiLinkParser.parseLinkContent(match.group(1) ?? '');
-      final targetName = parsed.target;
+      final targetName = parsed.target.trim();
+      final lowerTarget = targetName.toLowerCase();
       final display = parsed.display;
-      final matchedChar = widget.worldCharacters
-          .where((ch) => ch.name == targetName)
+
+      // Exact match wins over case-insensitive match (matching "谁提到 TA").
+      Character? matchedChar = widget.worldCharacters
+          .where((ch) => ch.name.trim() == targetName)
           .firstOrNull;
-      final matchedLore = matchedChar == null
-          ? widget.worldLores.where((l) => l.name == targetName).firstOrNull
+      LoreEntity? matchedLore = matchedChar == null
+          ? widget.worldLores
+                .where((l) => l.name.trim() == targetName)
+                .firstOrNull
           : null;
+      if (matchedChar == null && matchedLore == null) {
+        matchedChar = widget.worldCharacters
+            .where((ch) => ch.name.trim().toLowerCase() == lowerTarget)
+            .firstOrNull;
+        matchedLore = matchedChar == null
+            ? widget.worldLores
+                  .where((l) => l.name.trim().toLowerCase() == lowerTarget)
+                  .firstOrNull
+            : null;
+      }
 
       if (matchedChar != null || matchedLore != null) {
         final recognizer = TapGestureRecognizer()
@@ -504,7 +525,7 @@ class _CharacterWikiRichTextState extends State<CharacterWikiRichText> {
           TextSpan(text: display, style: linkStyle, recognizer: recognizer),
         );
       } else {
-        spans.add(TextSpan(text: display, style: linkStyle));
+        spans.add(TextSpan(text: display, style: brokenLinkStyle));
       }
       lastEnd = match.end;
     }

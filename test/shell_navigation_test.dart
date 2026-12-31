@@ -181,6 +181,21 @@ void main() {
     await finish(tester, db);
   });
 
+  testWidgets('a world created from the search is opened', (tester) async {
+    final (db, _) = await createPrototypeSampleDatabase();
+    final container = await pumpApp(tester, db);
+    await searchAndOpen(tester, '新建世界观', '新建世界观');
+    await tester.enterText(find.byType(EditableText).first, '刚建的世界');
+    await tester.tap(find.text('新建').last);
+    await tester.pumpAndSettle();
+    final created = (await db.worldDao.getAllWorlds()).firstWhere(
+      (w) => w.name == '刚建的世界',
+    );
+    expect(container.read(activeWorldIdProvider), created.id);
+    expect(find.text('所有世界观'), findsOneWidget);
+    await finish(tester, db);
+  });
+
   testWidgets('Ctrl+N opens the 3.0 form inside the shell', (tester) async {
     final (db, seed) = await createPrototypeSampleDatabase();
     await pumpApp(tester, db, worldId: seed.starWorldId);

@@ -407,7 +407,7 @@ class ProjectBackupService {
           ? integrityRows.first.values.first?.toString()
           : null;
       if (status != 'ok') {
-        throw Exception('数据库快照完整性校验失败 (PRAGMA integrity_check failed)');
+        throw Exception('备份里的数据库已损坏，无法读取');
       }
 
       _assertRequiredCoreTables(rawDb);

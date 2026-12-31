@@ -52,6 +52,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.bySemanticsLabel(RegExp('^爱丽丝，旅人，草稿')), findsOneWidget);
+        expect(find.bySemanticsLabel(RegExp('已置顶')), findsOneWidget);
         expect(find.bySemanticsLabel(RegExp('已收藏')), findsOneWidget);
         expect(find.bySemanticsLabel('爱丽丝的更多操作'), findsOneWidget);
 
@@ -61,6 +62,27 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pump();
         expect(tapped, isTrue);
+
+        // Unpinned card does not announce 已置顶.
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 200,
+                  child: WorldPortraitCard(
+                    character: char.copyWith(isPinned: false),
+                    role: '旅人',
+                    onTap: () {},
+                    onMore: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel(RegExp('已置顶')), findsNothing);
 
         handle.dispose();
       },

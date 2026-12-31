@@ -340,5 +340,93 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 6));
     });
+
+    testWidgets(
+      'CharacterWikiRichText matches names case-insensitively with exact match winning, and styles broken links dotted',
+      (tester) async {
+        final now = DateTime(2026, 1, 1);
+        final lowerChar = Character(
+          id: 101,
+          worldId: 10,
+          name: 'alice',
+          gender: '女',
+          description: '',
+          status: 0,
+          isFavorite: false,
+          isPinned: false,
+          createdAt: now,
+          updatedAt: now,
+        );
+        final exactChar = Character(
+          id: 102,
+          worldId: 10,
+          name: 'Alice',
+          gender: '女',
+          description: '',
+          status: 0,
+          isFavorite: false,
+          isPinned: false,
+          createdAt: now,
+          updatedAt: now,
+        );
+        final loreCitadel = LoreEntity(
+          id: 201,
+          worldId: 10,
+          name: 'Citadel',
+          entityType: '地点',
+          summary: '',
+          content: '',
+          tags: '',
+          customFields: '{}',
+          createdAt: now,
+          updatedAt: now,
+        );
+
+        final openedChars = <int>[];
+        final openedLores = <int>[];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: CharacterWikiRichText(
+                text:
+                    '精确 [[Alice]]，忽略大小写 [[ALICE]] 和 [[citadel]]，断链 [[Nobody]]。',
+                worldCharacters: [lowerChar, exactChar],
+                worldLores: [loreCitadel],
+                onOpenCharacter: openedChars.add,
+                onOpenLore: openedLores.add,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Exact match wins over earlier case-insensitive match.
+        expect(_tapSpan(tester, 'Alice'), isTrue);
+        expect(openedChars, [exactChar.id]);
+
+        // Case-insensitive character & lore links both open.
+        expect(_tapSpan(tester, 'ALICE'), isTrue);
+        expect(openedChars, [exactChar.id, lowerChar.id]);
+        expect(_tapSpan(tester, 'citadel'), isTrue);
+        expect(openedLores, [loreCitadel.id]);
+
+        // Broken link is non-clickable, dotted-underlined, and not link-colored.
+        expect(_tapSpan(tester, 'Nobody'), isFalse);
+        TextSpan? liveSpan;
+        TextSpan? brokenSpan;
+        tester.widget<RichText>(find.byType(RichText).first).text.visitChildren(
+          (s) {
+            if (s is TextSpan && s.text == 'Alice') liveSpan = s;
+            if (s is TextSpan && s.text == 'Nobody') brokenSpan = s;
+            return true;
+          },
+        );
+        expect(liveSpan, isNotNull);
+        expect(brokenSpan, isNotNull);
+        expect(brokenSpan!.style?.decorationStyle, TextDecorationStyle.dotted);
+        expect(brokenSpan!.style?.color, isNot(equals(liveSpan!.style?.color)));
+      },
+    );
   });
 }
