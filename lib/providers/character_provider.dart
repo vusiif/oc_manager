@@ -121,6 +121,24 @@ class CharacterActions {
         );
   }
 
+  /// Changes only the picture; null removes it.
+  Future<void> setAvatar(int id, String? avatarPath) async {
+    final dao = _ref.read(characterDaoProvider);
+    final character = await dao.getCharacterById(id);
+    await WorldLockGuard.assertUnlocked(
+      _ref.read(databaseProvider),
+      character.worldId,
+    );
+    await dao.updatePartial(
+      id,
+      CharactersCompanion(
+        avatarPath: Value(avatarPath),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+    _ref.invalidate(characterByIdProvider(id));
+  }
+
   Future<void> togglePin(Character character) async {
     await WorldLockGuard.assertUnlocked(
       _ref.read(databaseProvider),

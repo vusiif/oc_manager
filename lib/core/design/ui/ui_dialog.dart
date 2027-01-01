@@ -16,6 +16,9 @@ class UiDialog extends StatelessWidget {
   final bool large;
   final bool mini;
   final bool locked;
+
+  /// False when [body] scrolls by itself, for example to keep a part in view.
+  final bool scrollable;
   final VoidCallback? onClose;
 
   const UiDialog({
@@ -26,6 +29,7 @@ class UiDialog extends StatelessWidget {
     this.large = false,
     this.mini = false,
     this.locked = false,
+    this.scrollable = true,
     this.onClose,
   });
 
@@ -68,10 +72,15 @@ class UiDialog extends StatelessWidget {
 
     final bodyScroll = Flexible(
       fit: fullScreen ? FlexFit.tight : FlexFit.loose,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 20),
-        child: body,
-      ),
+      child: scrollable
+          ? SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 20),
+              child: body,
+            )
+          : Padding(
+              padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 0),
+              child: body,
+            ),
     );
 
     final footer = (actions != null && actions!.isNotEmpty)
