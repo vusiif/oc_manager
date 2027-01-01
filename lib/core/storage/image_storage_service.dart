@@ -139,6 +139,23 @@ class ImageStorageService {
     return p.join('avatars', fileName).replaceAll(r'\', '/');
   }
 
+  /// Stores a PNG drawn by the app in the avatars directory and returns its
+  /// portable relative path.
+  Future<String> saveAvatarBytes({
+    required List<int> bytes,
+    int? characterId,
+  }) async {
+    final avatarsDir = await getAvatarsDir();
+    final timestamp = DateTime.now().millisecondsSinceEpoch;
+    final seq = ++_fileSeq;
+    final prefix = characterId != null ? 'char_$characterId' : 'avatar';
+    final fileName = '${prefix}_${timestamp}_$seq.png';
+    await File(
+      p.join(avatarsDir.path, fileName),
+    ).writeAsBytes(bytes, flush: true);
+    return 'avatars/$fileName';
+  }
+
   /// Safely deletes an image from the sandbox if it exists.
   Future<bool> deleteImage(String? storedPath) async {
     final file = await resolveImageFile(storedPath);

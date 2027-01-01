@@ -30,6 +30,7 @@ import '../world/insert_link_dialog.dart';
 import '../world/revision_history_dialog.dart';
 import '../../core/util/tag_color.dart';
 import '../world/world_people_state.dart';
+import 'avatar_maker_dialog.dart';
 import 'character_dialogs.dart';
 import 'character_poster_dialog.dart';
 import 'character_profile_widgets.dart';
@@ -581,6 +582,45 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     );
   }
 
+  Future<void> _makeAvatarForEdit() async {
+    final path = await showAvatarMakerDialog(
+      context: context,
+      characterId: widget.characterId,
+      currentPath: _avatarPath,
+    );
+    if (path != null && mounted) setState(() => _avatarPath = path);
+  }
+
+  /// From the reading page: the new avatar is saved at once and can be undone.
+  Future<void> _makeAvatarInstant(Character character) async {
+    final actions = ref.read(characterActionsProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final path = await showAvatarMakerDialog(
+      context: context,
+      characterId: character.id,
+      currentPath: character.avatarPath,
+    );
+    if (path == null) return;
+    Future<void> change(String? avatarPath, String done, {bool undo = false}) =>
+        actions
+            .setAvatar(character.id, avatarPath)
+            .then(
+              (_) => showUiToastOn(
+                messenger,
+                done,
+                actionLabel: undo ? '撤销' : null,
+                onAction: undo
+                    ? () => change(character.avatarPath, '已撤销')
+                    : null,
+              ),
+              onError: (Object e) => showUiToastOn(
+                messenger,
+                e is WorldLockedException ? e.toString() : '头像没有换成：$e',
+              ),
+            );
+    await change(path, '头像已换好', undo: true);
+  }
+
   Future<void> _pickAvatarForEdit() async {
     try {
       final picker = ImagePicker();
@@ -1115,7 +1155,14 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
           ),
         ),
         const SizedBox(height: 12),
-        CharacterPaletteDots(avatarPath: character.avatarPath),
+        if (!isLocked && (character.avatarPath?.trim().isEmpty ?? true))
+          UiButton.quiet(
+            label: '没有图片？捏一个头像',
+            expand: true,
+            onPressed: () => _makeAvatarInstant(character),
+          )
+        else
+          CharacterPaletteDots(avatarPath: character.avatarPath),
       ],
     );
 
@@ -1419,6 +1466,12 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
           label: hasAvatar ? '更换图片' : '选择图片',
           expand: true,
           onPressed: isLocked ? null : _pickAvatarForEdit,
+        ),
+        const SizedBox(height: AppUiSpace.s8),
+        UiButton.quiet(
+          label: '捏一个头像',
+          expand: true,
+          onPressed: isLocked ? null : _makeAvatarForEdit,
         ),
         if (hasAvatar) ...[
           const SizedBox(height: AppUiSpace.s8),
