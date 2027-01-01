@@ -12,6 +12,7 @@ import 'package:oc_manager/core/avatar/avatar_look.dart';
 import 'package:oc_manager/core/avatar/avatar_painter.dart';
 import 'package:oc_manager/core/avatar/avatar_parts.dart';
 import 'package:oc_manager/core/avatar/avatar_png.dart';
+import 'package:oc_manager/core/avatar/avatar_templates.dart';
 import 'package:oc_manager/core/design/ui/ui.dart';
 import 'package:oc_manager/core/storage/image_storage_service.dart';
 import 'package:oc_manager/core/theme/app_theme.dart';
@@ -135,6 +136,13 @@ void main() {
         }
       }
 
+      for (final template in AvatarTemplate.values) {
+        known(AvatarSlot.extras, template.extras);
+        for (final MapEntry(:key, :value) in template.parts.entries) {
+          expect(key.many, isFalse);
+          known(key, value);
+        }
+      }
       for (final style in AvatarStyle.values) {
         known(AvatarSlot.clothes, style.clothes);
         known(AvatarSlot.hat, style.hats);
@@ -159,6 +167,55 @@ void main() {
       expect(avatarHex(_sample.ink(AvatarInk.skinShade)), '#68432E');
       expect(avatarHex(_sample.ink(AvatarInk.coatShade)), '#A16E22');
     });
+  });
+
+  test('characters stay recognisable in every version', () {
+    final first = {for (final t in AvatarTemplate.values) t.look()};
+    expect(first, hasLength(AvatarTemplate.values.length));
+    for (final template in AvatarTemplate.values) {
+      final looks = {
+        for (var seed = 0; seed < 40; seed++) template.look(Random(seed)),
+      };
+      expect(looks.length, greaterThan(15), reason: template.label);
+      for (final look in looks) {
+        // Nothing that makes the character may be hidden.
+        expect(
+          look.isBackHairTucked && !look.part(AvatarSlot.hat).enclosing,
+          isFalse,
+        );
+        for (final slot in const [AvatarSlot.ears, AvatarSlot.horns]) {
+          expect(look.part(slot).onTop && look.isCovered, isFalse);
+        }
+      }
+    }
+  });
+
+  test('finds the characters a profile speaks of', () {
+    List<AvatarTemplate> find(List<String> traits, [String bio = '']) =>
+        AvatarTemplate.matching(traits: traits, story: [bio]);
+    expect(find(['猫娘']), [AvatarTemplate.catGirl]);
+    expect(find(['', '学生'], '其实是吸血鬼与猫又的后代'), [
+      AvatarTemplate.student,
+      AvatarTemplate.vampire,
+      AvatarTemplate.catGirl,
+    ]);
+    expect(find(['吸血鬼猎人']), isEmpty);
+    expect(find(['吸血鬼杀手'], '讨厌吸血鬼，也不是恶魔。'), [AvatarTemplate.assassin]);
+    expect(find(['堕天使']), [AvatarTemplate.demon]);
+    expect(find(['Vampire'], 'She lives by herself.'), [
+      AvatarTemplate.vampire,
+    ]);
+    // Words do not form across two entries.
+    expect(find(['小猫', '娘家']), isEmpty);
+    expect(find(const []), isEmpty);
+
+    final words = [for (final t in AvatarTemplate.values) ...t.words];
+    expect(words.toSet(), hasLength(words.length));
+    for (final template in AvatarTemplate.values) {
+      for (final word in template.words) {
+        expect(find([word]), [template], reason: word);
+      }
+    }
   });
 
   testWidgets('the picture is a valid PNG that keeps the choices', (
@@ -266,6 +323,7 @@ void main() {
     bool dark = false,
     Future<String> Function(AvatarLook)? onSave,
     bool fresh = false,
+    List<AvatarTemplate> suggested = const [],
   }) async {
     setSize(tester, size);
     final saved = <AvatarLook>[];
@@ -279,6 +337,7 @@ void main() {
                 builder: (_) => AvatarMakerDialog(
                   initial: fresh ? null : _sample,
                   random: Random(7),
+                  suggested: suggested,
                   onSave:
                       onSave ??
                       (look) async {
@@ -416,8 +475,40 @@ void main() {
     expect(saved.last, _sample);
   });
 
+  testWidgets('a character can be picked and varied', (tester) async {
+    final saved = await openDialog(
+      tester,
+      size: const Size(390, 844),
+      fresh: true,
+    );
+    await tapLabel(tester, '吸血鬼');
+    await tester.tap(find.text('用这张'));
+    await tester.pumpAndSettle();
+    expect(saved.last, AvatarTemplate.vampire.look());
+
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('换一批'));
+    await tester.pumpAndSettle();
+    await tapLabel(tester, '猫娘');
+    await tester.tap(find.text('改一改'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.text('随机换'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('重新挑'));
+    await tester.pumpAndSettle();
+    expect(find.text('刚才捏的'), findsOneWidget);
+    await tester.tap(find.text('用这张'));
+    await tester.pumpAndSettle();
+    expect(saved.last.partId(AvatarSlot.ears), 'cat');
+    expect(saved.last, isNot(AvatarTemplate.catGirl.look()));
+  });
+
   testWidgets('going back to the offers keeps what was made', (tester) async {
     final saved = await openDialog(tester, fresh: true);
+    await tapLabel(tester, '随机');
     await tapLabel(tester, '第 2 张');
     await tester.tap(find.text('改一改'));
     await tester.pumpAndSettle();
@@ -584,17 +675,34 @@ void main() {
         await openPerson(tester);
         bool shows(String text) => find.text(text).evaluate().isNotEmpty;
 
+        await db
+            .into(db.characterFields)
+            .insert(
+              CharacterFieldsCompanion.insert(
+                characterId: seed.characterIds['lin']!,
+                fieldName: '种族',
+                fieldType: 'text',
+                value: const drift.Value('吸血鬼'),
+              ),
+            );
         await tester.tap(find.text('没有图片？捏一个头像'));
         await settle(tester, () => shows('换一批'));
+        expect(find.textContaining('根据人设，把吸血鬼'), findsOneWidget);
+        // The first one is picked already.
+        expect(
+          tester.getTopLeft(find.text('吸血鬼').last).dx,
+          lessThan(tester.getTopLeft(find.text('猫娘')).dx),
+        );
         await tester.tap(find.text('改一改'));
         await tester.pumpAndSettle();
-        await tapLabel(tester, '嘴，虎牙');
+        await tapLabel(tester, '嘴，大笑');
         await tester.tap(find.text('用这个头像'));
         await settle(tester, () => shows('头像已换好'));
         final first = await stored();
         expect(first, startsWith('avatars/char_'));
         final made = (await lookAt(tester, first))!;
-        expect(made.partId(AvatarSlot.mouth), 'fang');
+        expect(made.partId(AvatarSlot.mouth), 'laugh');
+        expect(made.partId(AvatarSlot.clothes), 'cape');
         expect(find.text('没有图片？捏一个头像'), findsNothing);
 
         await tester.tap(find.text('撤销'));
@@ -657,6 +765,7 @@ void main() {
           textScale: scale,
           dark: dark,
           fresh: true,
+          suggested: const [AvatarTemplate.vampire, AvatarTemplate.student],
         );
         await snap('$name-1');
         await tester.tap(find.text('改一改'));
@@ -690,6 +799,24 @@ void main() {
         ),
       );
       await snap('sheet');
+    });
+
+    testWidgets('templates', skip: !isUpdatingUiShots, (tester) async {
+      setSize(tester, const Size(1760, 1000));
+      await tester.pumpWidget(
+        host(
+          GridView.count(
+            crossAxisCount: 11,
+            childAspectRatio: 4 / 5,
+            children: [
+              for (final random in [null, Random(3)])
+                for (final template in AvatarTemplate.values)
+                  AvatarPicture(look: template.look(random)),
+            ],
+          ),
+        ),
+      );
+      await snap('templates');
     });
 
     testWidgets('parts', skip: !isUpdatingUiShots, (tester) async {

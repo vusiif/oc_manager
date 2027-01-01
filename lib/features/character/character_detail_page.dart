@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/avatar/avatar_templates.dart';
 import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
@@ -582,11 +583,46 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     );
   }
 
+  /// Ready-made avatars that fit what the profile says about the person.
+  static List<AvatarTemplate> _suggestAvatars({
+    required Iterable<(String, String)> fields,
+    required String role,
+    required Iterable<String> tags,
+    required String bio,
+  }) {
+    final species = RegExp('种族|物种|血统|种类');
+    final identity = RegExp('身份|职业|类型|头衔|称号');
+    Iterable<String> valuesOf(bool Function(String name) test) =>
+        fields.where((f) => test(f.$1)).map((f) => f.$2);
+    return AvatarTemplate.matching(
+      traits: [
+        ...valuesOf(species.hasMatch),
+        role,
+        ...valuesOf(identity.hasMatch),
+        ...tags,
+      ],
+      story: [bio],
+    );
+  }
+
   Future<void> _makeAvatarForEdit() async {
+    final tags = await ref.read(databaseProvider).tagDao.getAllTags();
+    if (!mounted) return;
     final path = await showAvatarMakerDialog(
       context: context,
       characterId: widget.characterId,
       currentPath: _avatarPath,
+      suggested: _suggestAvatars(
+        fields: [
+          for (final f in _fieldDrafts) (f.fieldName, f.controller.text),
+        ],
+        role: _roleCtrl.text,
+        tags: [
+          for (final tag in tags)
+            if (_selectedTagIds.contains(tag.id)) tag.name,
+        ],
+        bio: _bioCtrl.text,
+      ),
     );
     if (path != null && mounted) setState(() => _avatarPath = path);
   }
@@ -595,10 +631,20 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
   Future<void> _makeAvatarInstant(Character character) async {
     final actions = ref.read(characterActionsProvider);
     final messenger = ScaffoldMessenger.of(context);
+    final db = ref.read(databaseProvider);
+    final fields = await db.characterDao.getCharacterFields(character.id);
+    final tags = await db.tagDao.getTagsByCharacter(character.id);
+    if (!mounted) return;
     final path = await showAvatarMakerDialog(
       context: context,
       characterId: character.id,
       currentPath: character.avatarPath,
+      suggested: _suggestAvatars(
+        fields: [for (final f in fields) (f.fieldName, f.value ?? '')],
+        role: findCharacterRoleField(fields)?.value ?? '',
+        tags: [for (final tag in tags) tag.name],
+        bio: character.description,
+      ),
     );
     if (path == null) return;
     Future<void> change(String? avatarPath, String done, {bool undo = false}) =>

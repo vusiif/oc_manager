@@ -1563,6 +1563,89 @@ const Map<AvatarSlot, List<AvatarPart>> avatarParts = {
         ),
       ],
     ),
+    AvatarPart(
+      'cape',
+      '高领披风',
+      shapes: [
+        AvatarShape(
+          AvatarLayer.body,
+          'M12 152 C14 118 34 108 52 104 L68 104 C86 108 106 118 108 152 Z',
+          ink: AvatarInk.coat,
+        ),
+        AvatarShape(
+          AvatarLayer.body,
+          'M68 104 C86 108 106 118 108 152 L76 152 Z',
+          ink: AvatarInk.coatShade,
+        ),
+        AvatarShape(
+          AvatarLayer.cloth,
+          'M49 103 L60 150 L71 103 Q60 114 49 103 Z',
+          color: 0xFFFFFFFF,
+        ),
+        AvatarShape(
+          AvatarLayer.cloth,
+          'M54 109 Q60 113 66 109 L63.5 117 L67 131 L60 138 L53 131 L56.5 117 Z',
+          ink: AvatarInk.trim,
+        ),
+        AvatarShape(
+          AvatarLayer.cloth,
+          'M52 108 L27 79 C20 92 19 106 24 116 L45 124 L57 136 Z',
+          ink: AvatarInk.coatShade,
+          mirrored: true,
+        ),
+        AvatarShape(
+          AvatarLayer.cloth,
+          'M52 109 L30 85 C27 95 28 105 33 111 L50 121 Z',
+          ink: AvatarInk.trim,
+          mirrored: true,
+        ),
+      ],
+    ),
+    AvatarPart(
+      'maid',
+      '女仆装',
+      shapes: [
+        AvatarShape(
+          AvatarLayer.body,
+          'M12 152 C14 118 34 108 52 104 L68 104 C86 108 106 118 108 152 Z',
+          ink: AvatarInk.coat,
+        ),
+        AvatarShape(
+          AvatarLayer.body,
+          'M68 104 C86 108 106 118 108 152 L76 152 Z',
+          ink: AvatarInk.coatShade,
+        ),
+        AvatarShape(
+          AvatarLayer.cloth,
+          'M44 120 L76 120 L82 152 L38 152 Z',
+          color: 0xFFFFFFFF,
+        ),
+        AvatarShape(
+          AvatarLayer.cloth,
+          'M47 121 L41 107',
+          color: 0xFFFFFFFF,
+          width: 5,
+          mirrored: true,
+        ),
+        AvatarShape(
+          AvatarLayer.cloth,
+          'M44 104 L60 115 L51 123 L37 110 Z',
+          color: 0xFFFFFFFF,
+          mirrored: true,
+        ),
+        AvatarShape(
+          AvatarLayer.cloth,
+          'M60 117 L47 111 L48 124 Z',
+          ink: AvatarInk.trim,
+          mirrored: true,
+        ),
+        AvatarShape(
+          AvatarLayer.cloth,
+          'M57 117 a3 3 0 1 0 6 0 a3 3 0 1 0 -6 0 Z',
+          ink: AvatarInk.trimShade,
+        ),
+      ],
+    ),
   ],
   AvatarSlot.hat: [
     AvatarPart('none', '没有'),
@@ -1784,6 +1867,39 @@ const Map<AvatarSlot, List<AvatarPart>> avatarParts = {
         ),
       ],
       enclosing: true,
+    ),
+    AvatarPart(
+      'halo',
+      '光环',
+      light: true,
+      bareDrop: 10,
+      shapes: [
+        AvatarShape(
+          AvatarLayer.hat,
+          'M41 13 a19 5 0 1 0 38 0 a19 5 0 1 0 -38 0 Z',
+          color: 0xFFF2C94C,
+          width: 3.4,
+        ),
+      ],
+    ),
+    AvatarPart(
+      'maid',
+      '女仆头饰',
+      light: true,
+      bareDrop: 10,
+      shapes: [
+        AvatarShape(
+          AvatarLayer.hat,
+          'M32.9 39 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 Z M36.4 31.5 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 Z M42.4 26 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 Z M48.9 23 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 Z M55.4 22 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 Z M77.9 39 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 Z M74.4 31.5 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 Z M68.4 26 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 Z M61.9 23 a4.6 4.6 0 1 0 9.2 0 a4.6 4.6 0 1 0 -9.2 0 Z',
+          color: 0xFFFFFFFF,
+        ),
+        AvatarShape(
+          AvatarLayer.hat,
+          'M36.5 43 C38 18 82 18 83.5 43',
+          ink: AvatarInk.hat,
+          width: 3,
+        ),
+      ],
     ),
   ],
   AvatarSlot.glasses: [
