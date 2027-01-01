@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>捏头像原型</title>
+<style>
+:root{--bg:#FFFFFF;--fill:#F0F2F5;--ink:#111318;--mute:#525866;--line:#E4E6EB;--pri:#3B66F5;--on:#FFFFFF;--card:#FFFFFF;--edge:#8E97AA;--desk:#D5D9E1;color-scheme:light}
+:root[data-theme=dark]{--bg:#14161B;--fill:#262B35;--ink:#ECEEF2;--mute:#A9B0BE;--line:#2F343F;--pri:#7E99FF;--on:#0B1020;--card:#1B1E25;--edge:#6F788B;--desk:#08090B;color-scheme:dark}
+:root[data-big]{font-size:130%}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--desk);color:var(--ink);font-family:'Microsoft YaHei UI','Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif;font-size:.94rem;line-height:1.6}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;border-radius:10px}
+button:hover{filter:brightness(.96)}
+:root[data-theme=dark] button:hover{filter:brightness(1.15)}
+button:disabled{opacity:.4;cursor:default;filter:none}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+h2,h3,p{margin:0}
+svg{display:block}
+
+#demo{flex:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 14px;background:#111318;color:#fff;font-size:13px}
+#demo span{opacity:.7;margin:0 4px 0 10px}
+#demo button{min-height:32px;padding:0 12px;border-radius:8px;background:#2A2F3A;color:#fff}
+#demo button[aria-pressed=true]{background:#fff;color:#111318}
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:18px}
+
+#win{position:relative;display:flex;flex-direction:column;background:var(--card);overflow:hidden}
+#win.wide{width:min(900px,100%);height:min(744px,100%);border-radius:18px;box-shadow:0 16px 60px rgba(0,0,0,.28)}
+#win.phone{width:min(390px,100%);height:min(800px,100%);border-radius:22px;box-shadow:0 0 0 8px #111318}
+header{flex:none;display:flex;align-items:center;gap:6px;min-height:58px;padding:10px 12px 4px 22px}
+header h2{flex:1;font-size:1.19rem}
+.phone header{padding-left:16px}
+.icon{width:44px;height:44px;flex:none;display:grid;place-items:center}
+main{flex:1;min-height:0}
+footer{flex:none;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:12px 22px 16px;border-top:1px solid var(--line)}
+.phone footer{padding:10px 16px 14px}
+.pri,.quiet{min-height:44px;padding:8px 18px;font-weight:600;border-radius:12px;white-space:nowrap}
+.pri{background:var(--pri);color:var(--on)}
+.quiet{background:var(--fill)}
+.mute{color:var(--mute)}.small{font-size:.82rem}
+.strip{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:4px}
+.strip::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:44px;padding:0 15px;border-radius:22px;background:var(--fill);font-weight:600;white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.art{display:block;width:100%;height:100%;overflow:hidden}
+.art svg{width:100%;height:100%}
+
+/* 第一步：挑一张 */
+.start{height:100%;display:flex;flex-direction:column;gap:10px;padding:4px 18px 0}
+.phone .start{padding:4px 12px 0}
+.faces{flex:1;min-height:0;overflow:auto;padding:6px;display:grid;gap:14px;grid-template-columns:repeat(4,1fr);align-content:start}
+.phone .faces{grid-template-columns:repeat(3,1fr);gap:12px}
+.face{aspect-ratio:4/5;border-radius:14px;overflow:hidden}
+.face[aria-pressed=true]{outline:3px solid var(--pri);outline-offset:2px}
+
+/* 第二步：改一改 */
+.edit{height:100%;display:grid;grid-template-columns:264px 1fr}
+.phone .edit{display:flex;flex-direction:column}
+.show{display:flex;flex-direction:column;gap:12px;padding:6px 22px 16px;overflow:auto}
+.show .pic{aspect-ratio:4/5;border-radius:16px;overflow:hidden;flex:none}
+.tools{display:flex;gap:8px}
+.tools .quiet{flex:1;padding:8px 10px}
+.phone .show{flex:none;flex-direction:row;align-items:center;gap:14px;padding:2px 16px 10px;overflow:visible}
+.phone .show .pic{width:148px;height:148px;aspect-ratio:auto}
+.phone .side{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
+.panel{min-height:0;display:flex;flex-direction:column;flex:1}
+.tabs{flex:none;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);padding:0 14px 0 2px}
+.tabs::-webkit-scrollbar{display:none}
+.phone .tabs{padding:0 6px}.phone .tabs button{min-width:50px;padding:0 6px}
+.tabs button{flex:1 0 auto;min-width:58px;min-height:46px;padding:0 10px;font-weight:600;color:var(--mute);border-radius:10px 10px 0 0;border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--pri)}
+.opts{flex:1;min-height:0;overflow:auto;padding:16px 20px 24px 6px;display:flex;flex-direction:column;gap:22px}
+.phone .opts{padding:14px 16px 24px}
+.sec>.hd{display:flex;align-items:center;gap:8px;min-height:44px}
+.sec h3{font-size:1rem}
+.sec .hd .mute{flex:1}
+.lock{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;color:var(--mute);font-size:.82rem;white-space:nowrap}
+.lock[aria-pressed=true]{background:var(--fill);color:var(--ink);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(4.9rem,1fr));gap:10px;padding:4px}
+.it{text-align:center;min-width:0}
+.it .box{display:block;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--fill)}
+.it[aria-pressed=true] .box{outline:3px solid var(--pri);outline-offset:2px}
+.it span.nm{display:block;margin-top:4px;font-size:.82rem}
+.it[aria-pressed=true] .nm{font-weight:700}
+.sw{display:flex;flex-wrap:wrap;gap:10px;padding:4px}
+.dot{width:40px;height:40px;border-radius:20px;box-shadow:inset 0 0 0 1px rgba(128,128,128,.45)}
+.dot[aria-pressed=true]{outline:3px solid var(--pri);outline-offset:2px}
+.dot.own{position:relative;overflow:hidden;background:conic-gradient(#E55,#EC4,#5B6,#4AD,#75D,#E55)}
+.dot.own input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.dot.own:focus-within{outline:2px solid var(--pri);outline-offset:2px}
+.cl{font-size:.82rem;color:var(--mute);margin:10px 4px 2px}
+.more{align-self:flex-start;min-height:44px;padding:0 14px;border-radius:12px;background:var(--fill);font-weight:600}
+.note{padding:8px 12px;border-radius:10px;background:var(--fill);font-size:.82rem;color:var(--mute);margin:4px}
+
+/* 第三步：在应用里的样子；部件总览 */
+.done{height:100%;overflow:auto;padding:6px 22px 22px;display:flex;flex-direction:column;gap:22px}
+.uses{display:flex;flex-wrap:wrap;gap:26px;align-items:flex-end}
+.uses figure{margin:0;text-align:center}
+.uses figcaption{font-size:.82rem;color:var(--mute);margin-top:6px}
+.uses .f{overflow:hidden;margin:auto}
+.all{height:100%;overflow:auto;padding:6px 22px 22px}
+.all h3{margin:18px 0 6px}
+.all .grid{grid-template-columns:repeat(auto-fill,minmax(5.6rem,1fr))}
+</style>
+
+<div id="demo"></div>
+<div id="stage"><div id="win" role="dialog" aria-label="捏一个头像"></div></div>
+
+<script>
+/* ───────── 一、部件库 ─────────
+   画布 120×150。部件只是数据：加一款，就是往下面的列表里加一条。
+   图形写成 [层, 路径, 颜色, 选项]；颜色写角色名（hair、coat…）就会跟着用户选的颜色走，
+   加 - 是它的暗部，加 + 是亮部。选项：w 描边粗细，m 左右对称，o 透明度，in 只画在某个路径里面。 */
+const LAYERS = ['back', 'hairBack', 'earBack', 'body', 'neck', 'cloth', 'over', 'face', 'cheek', 'beard', 'nose', 'mouth', 'eye', 'brow', 'mark', 'hair', 'shine', 'earTop', 'horn', 'glasses', 'pin', 'hat'];
+const circ = (x, y, r, s = r) => `M${x - r} ${y} a${r} ${s} 0 1 0 ${r * 2} 0 a${r} ${s} 0 1 0 ${-r * 2} 0 Z`;
+const BODY = 'M12 152 C14 118 34 108 52 104 L68 104 C86 108 106 118 108 152 Z', HALF = 'M68 104 C86 108 106 118 108 152 L76 152 Z';
+const coat = [['body', BODY, 'coat'], ['body', HALF, 'coat-']];
+const SHORT = ['hairBack', 'M34 62 C30 24 90 24 86 62 L83 76 L37 76 Z', 'hair-'];
+const white = (d, iris, lid, more = []) => ({ white: d, iris, lid, more });
+
+const PARTS = {
+  face: [
+    { id: 'oval', name: '标准', g: [['face', 'M38 58 C38 40 82 40 82 58 C83 78 74 95 60 97 C46 95 37 78 38 58 Z', 'skin']] },
+    { id: 'round', name: '圆脸', g: [['face', 'M37 60 C37 40 83 40 83 60 C85 82 74 95.500 60 96 C46 95.500 35 82 37 60 Z', 'skin']] },
+    { id: 'sharp', name: '尖下巴', g: [['face', 'M38 58 C38 40 82 40 82 58 C82 75 71 91 60 100 C49 91 38 75 38 58 Z', 'skin']] },
+    { id: 'square', name: '方脸', g: [['face', 'M38 58 C38 40 82 40 82 58 L81.500 79 C80 90 69 97.500 60 97.500 C51 97.500 40 90 38.500 79 Z', 'skin']] }
+  ],
+  eyes: [
+    { id: 'dot', name: '豆豆眼', eye: { iris: [2.6, 3.6] } },
+    { id: 'big', name: '大眼', eye: white('M44.5 71.5 C45 63.5 57 63.500 57.500 71.500 C57 78.500 45.500 78.500 44.500 71.500 Z', [4.3, 5.4], 'M44 70.500 C46 62.500 56 62.500 58 69.500') },
+    { id: 'almond', name: '杏眼', eye: white('M44.500 72 Q50.500 64.500 57.500 72 Q51 77.500 44.500 72 Z', [3.2, 4.2], 'M44 72 Q50.500 63.500 58 71.500') },
+    { id: 'phoenix', name: '凤眼', eye: white('M43.500 68 Q51 66 57.500 73 Q50 76.500 45.500 72.500 Z', [2.9, 3.8], 'M42.500 67 Q51 65 58 73') },
+    { id: 'droop', name: '下垂眼', eye: white('M44 73.500 Q47.500 65 57.500 69.500 Q55.500 77 44 73.500 Z', [3.3, 4.2], 'M43 74.500 Q46.500 64 58 69') },
+    { id: 'half', name: '半睁', eye: white('M44.500 70 L57.500 70 Q56 77.500 51 77.500 Q46 77.500 44.500 70 Z', [3.4, 4.6], 'M43.500 69.800 L58.500 69.800') },
+    { id: 'cat', name: '猫瞳', eye: white('M44 70 Q50.500 64 57.500 72.500 Q50.500 78 44 70 Z', [3.7, 4.5], 'M43 69 Q50.500 62.500 58 72.500', [['slit']]) },
+    { id: 'happy', name: '笑眼', eye: { lid: 'M45.500 73 Q51 65 56.500 73' } },
+    { id: 'closed', name: '闭眼', eye: { lid: 'M45 70.500 Q51 76.500 57 70.500 M46.500 73 L44.500 75 M51 74.500 L51 76.800' } }
+  ],
+  brows: [
+    { id: 'soft', name: '自然', g: [['brow', 'M46 62.500 Q51 58.500 56.500 61.500', 'hair-', { w: 2.2, m: 1 }]] },
+    { id: 'thin', name: '细弯', g: [['brow', 'M45 62.500 Q50 56.500 56.500 61.500', 'hair-', { w: 1.3, m: 1 }]] },
+    { id: 'thick', name: '粗平', g: [['brow', 'M46 61.500 L56 61.500', 'hair-', { w: 3.4, m: 1 }]] },
+    { id: 'sharp', name: '上挑', g: [['brow', 'M44.500 58.500 Q50 58.500 57 63', 'hair-', { w: 2.4, m: 1 }]] },
+    { id: 'sad', name: '八字', g: [['brow', 'M45 63.500 Q50 59.500 56 58.800', 'hair-', { w: 2.2, m: 1 }]] },
+    { id: 'angry', name: '皱眉', g: [['brow', 'M45.500 59.500 L57 64', 'hair-', { w: 3, m: 1 }]] }
+  ],
+  nose: [
+    { id: 'none', name: '不画', g: [] },
+    { id: 'dot', name: '小巧', g: [['nose', 'M58.800 80.500 Q60 81.600 61.200 80.500', 'skin-', { w: 1.5 }]] },
+    { id: 'bridge', name: '挺拔', g: [['nose', 'M60.500 71.500 L58 80.500 L61 81', 'skin-', { w: 1.5 }]] }
+  ],
+  mouth: [
+    { id: 'calm', name: '平静', g: [['mouth', 'M56 87 Q60 89.500 64 87', 'lip', { w: 1.8 }]] },
+    { id: 'smile', name: '微笑', g: [['mouth', 'M54 85.500 Q60 91.500 66 85.500', 'lip', { w: 1.8 }]] },
+    { id: 'laugh', name: '大笑', g: [['mouth', 'M53.500 84.500 L66.500 84.500 Q65.500 93 60 93 Q54.500 93 53.500 84.500 Z', '#7A2A2E'], ['mouth', 'M54.300 84.500 L65.700 84.500 L65.200 86.800 L54.800 86.800 Z', '#FFFFFF']] },
+    { id: 'fang', name: '虎牙', g: [['mouth', 'M54 85.500 Q60 91 66 85.500', 'lip', { w: 1.8 }], ['mouth', 'M62 87.800 L65 86.400 L64.400 90.400 Z', '#FFFFFF']] },
+    { id: 'smirk', name: '坏笑', g: [['mouth', 'M55 88 Q62 89.500 66 84.500', 'lip', { w: 1.8 }]] },
+    { id: 'stern', name: '严肃', g: [['mouth', 'M55.500 87.500 L64.500 87.500', 'lip', { w: 1.8 }]] },
+    { id: 'upset', name: '不高兴', g: [['mouth', 'M55.500 89 Q60 85 64.500 89', 'lip', { w: 1.8 }]] },
+    { id: 'oh', name: '惊讶', g: [['mouth', circ(60, 88, 2.4, 3), '#7A2A2E']] }
+  ],
+  beard: [
+    { id: 'none', name: '没有', g: [] },
+    { id: 'stubble', name: '胡茬', g: [['beard', 'M39 72 C41 86 50 95.500 60 96.500 C70 95.500 79 86 81 72 C77 81 71 82 60 81.500 C49 82 43 81 39 72 Z', 'hair-', { o: .28 }]] },
+    { id: 'mustache', name: '八字胡', g: [['beard', 'M50.500 85 Q54 80.500 60 82.800 Q66 80.500 69.500 85 Q64.500 86 60 84.600 Q55.500 86 50.500 85 Z', 'hair-']] },
+    { id: 'goatee', name: '山羊胡', g: [['beard', 'M47.500 89 C51 94.500 56 93.500 60 93.500 C64 93.500 69 94.500 72.500 89 C71 99 65.500 105 60 108 C54.500 105 49 99 47.500 89 Z', 'hair-']] },
+    { id: 'full', name: '络腮胡', g: [['beard', 'M38 66 C37.500 84 47 99 60 101 C73 99 82.500 84 82 66 C80.500 77 75 81 69 81 Q60 78.500 51 81 C45 81 39.500 77 38 66 Z', 'hair-']] }
+  ],
+  front: [
+    { id: 'side', name: '斜刘海', g: [['hair', 'M34 66 C30 26 52 24 62 26 C84 24 90 44 86 66 C80 60 77 52 74 46 C64 54 48 54 42 52 C40 58 38 62 34 66 Z', 'hair']] },
+    { id: 'choppy', name: '碎发', g: [['hair', 'M34 64 C28 36 40 22 60 24 C82 20 92 38 86 64 L80 52 L72 56 L68 44 L56 56 L52 46 L42 54 Z', 'hair']] },
+    { id: 'straight', name: '齐刘海', g: [['hair', 'M32 70 C28 30 50 24 60 26 C76 24 92 34 88 70 C82 64 80 60 80 55 L40 55 C40 60 38 64 32 70 Z', 'hair']] },
+    { id: 'middle', name: '中分', g: [['hair', 'M33 72 C27 30 50 22 60 25 C70 22 93 30 87 72 C83 66 81 58 78 51 C70 51 63 48 60 42 C57 48 50 51 42 51 C39 58 37 66 33 72 Z', 'hair'], ['shine', 'M60 27 L60 42', 'hair-', { w: 1.4 }]] },
+    { id: 'swept', name: '侧分', g: [['hair', 'M34 68 C28 34 46 18 70 22 C88 24 92 46 86 66 C82 50 74 44 62 42 C54 46 48 54 46 66 C42 62 38 64 34 68 Z', 'hair']] },
+    { id: 'veil', name: '遮一只眼', g: [['hair', 'M33 76 C27 30 50 21 64 24 C86 22 92 44 86 66 C82 54 78 48 70 43 C69 58 63 72 52 81 C44 82 36 80 33 76 Z', 'hair']] },
+    { id: 'curl', name: '卷刘海', g: [['hair', 'M34 64 C26 48 34 26 50 26 C58 18 72 20 78 28 C90 32 92 50 86 64 C82 58 80 54 76 50 C70 54 66 48 60 48 C54 54 48 50 44 50 C40 54 38 60 34 64 Z', 'hair']] },
+    { id: 'spiky', name: '刺猬头', g: [['hair', 'M33 64 L26 46 L35 44 L31 25 L45 30 L50 11 L60 24 L73 9 L75 28 L91 22 L85 42 L95 46 L87 64 L80 50 L73 55 L67 45 L58 55 L52 46 L42 54 Z', 'hair']] },
+    { id: 'back', name: '背头', g: [['hair', 'M35 62 C29 20 91 20 85 62 C82 48 76 42 60 41 C44 42 38 48 35 62 Z', 'hair'], ['shine', 'M49 35 Q47 38 46 43 M60 34 L60 40 M71 35 Q73 38 74 43', 'hair-', { w: 1.3 }]] },
+    { id: 'buzz', name: '寸头', bare: 1, g: [['hair', 'M37 62 C33 28 87 28 83 62 C81 51 75 45 60 45 C45 45 39 51 37 62 Z', 'hair']] },
+    { id: 'bald', name: '光头', bare: 1, g: [['face', 'M38 62 C34 30 86 30 82 62 Z', 'skin'], ['shine', 'M66 39 Q72 41 75 47', '#FFFFFF', { w: 2.4, o: .45 }]] }
+  ],
+  rear: [
+    { id: 'short', name: '短发', g: [SHORT] },
+    { id: 'bob', name: '齐耳', g: [['hairBack', 'M30 60 C28 20 92 20 90 60 C92 78 92 88 86 97 L34 97 C28 88 28 78 30 60 Z', 'hair-']] },
+    { id: 'flip', name: '外翘', g: [['hairBack', 'M32 60 C28 20 92 20 88 60 C88 80 92 92 102 96 C92 102 82 98 78 90 L42 90 C38 98 28 102 18 96 C28 92 32 80 32 60 Z', 'hair-']] },
+    { id: 'long', name: '长直发', g: [['hairBack', 'M32 60 C28 20 92 20 88 60 C92 90 97 116 92 134 L28 134 C23 116 28 90 32 60 Z', 'hair-']] },
+    { id: 'wave', name: '长卷发', g: [['hairBack', 'M31 58 C26 18 94 18 89 58 C100 68 90 82 98 95 C106 108 96 117 99 132 L21 132 C24 117 14 108 22 95 C30 82 20 68 31 58 Z', 'hair-']] },
+    { id: 'puff', name: '蓬蓬卷', g: [['hairBack', 'M30 58 C18 40 34 14 60 18 C86 14 102 40 90 58 C100 72 94 92 82 92 L38 92 C26 92 20 72 30 58 Z', 'hair-']] },
+    { id: 'tail', name: '侧马尾', g: [['hairBack', 'M34 60 C30 22 90 22 86 60 C98 64 108 88 100 116 C96 100 90 88 82 80 L38 80 Z', 'hair-']] },
+    { id: 'high', name: '高马尾', up: 1, g: [SHORT, ['hairBack', 'M68 27 C78 4 106 14 107 44 C108 70 103 88 94 98 C95 78 92 54 80 36 Z', 'hair-'], ['hairBack', 'M68 27 L79 36 L84 29 L74 19 Z', 'trim']] },
+    { id: 'twin', name: '双马尾', g: [SHORT, ['hairBack', 'M36 44 C14 42 8 84 17 118 C28 104 36 78 40 60 Z', 'hair-', { m: 1 }], ['hairBack', circ(33, 48, 4), 'trim', { m: 1 }]] },
+    { id: 'buns', name: '丸子头', up: 1, g: [SHORT, ['hairBack', circ(36, 25, 12), 'hair-', { m: 1 }], ['hairBack', 'M29 21 Q36 15 42 21', 'hair', { w: 1.6, m: 1 }]] },
+    { id: 'braid', name: '麻花辫', g: [SHORT, ['over', `${circ(87, 90, 6.5, 7)} ${circ(89, 101, 6.5, 7)} ${circ(88, 112, 6, 7)} ${circ(86, 122, 5, 6)} M82 127 L90 127 L91 138 L86 134 L81 138 Z`, 'hair-'], ['over', 'M83 93 L91 97 M85 104 L93 108 M84 115 L91 118', 'hair', { w: 1.4 }], ['over', 'M82 126.500 L90.500 126.500', 'trim', { w: 2.6 }]] }
+  ],
+  ears: [
+    { id: 'human', name: '普通', g: [['earBack', 'M39 66 C32 63 31 72 35 78 C37 81 40 80 41 78 Z', 'skin', { m: 1 }], ['earBack', 'M38 69.500 Q34.500 70 36.500 75.500', 'skin-', { w: 1.2, m: 1 }]] },
+    { id: 'elf', name: '尖耳', g: [['earBack', 'M41 64 L18 53 L40 80 Z', 'skin', { m: 1 }], ['earBack', 'M39 67 L27 60 L39 75 Z', 'skin-', { m: 1 }]] },
+    { id: 'fin', name: '鳍耳', g: [['earBack', 'M40 62 L20 50 L25 62 L14 66 L24 72 L18 82 L41 79 Z', 'hat', { m: 1 }], ['earBack', 'M39 68 L23 57 M39 71 L19 67 M39 75 L23 79', 'hat-', { w: 1.2, m: 1 }]] },
+    { id: 'cat', name: '猫耳', top: 1, g: [['earTop', 'M35 44 L31 10 L57 28 Z', 'hair', { m: 1 }], ['earTop', 'M39 35 L36.500 18 L49 28 Z', 'skin-', { m: 1 }]] },
+    { id: 'fox', name: '狐耳', top: 1, g: [['earTop', 'M34 46 C26 28 27 12 31 1 C44 8 54 18 58 29 Z', 'hair', { m: 1 }], ['earTop', 'M37 37 C32 25 32 17 34 10 C42 15 47 21 50 29 Z', '#FFFFFF', { m: 1, o: .85 }]] },
+    { id: 'rabbit', name: '兔耳', top: 1, g: [['earTop', 'M43 32 C32 20 30 2 38 -4 C48 -4 54 14 54 27 Z', 'hair', { m: 1 }], ['earTop', 'M44.500 25 C37.500 16 36.500 5 40 1 C45 3 49 14 49.500 25 Z', '#EFA9B0', { m: 1 }]] },
+    { id: 'dog', name: '垂耳', top: 1, g: [['earTop', 'M46 27 C32 20 21 32 22 54 C24 63 33 62 36 54 C38 46 40 38 48 33 Z', 'hair-', { m: 1 }]] }
+  ],
+  horns: [
+    { id: 'none', name: '没有', g: [] },
+    { id: 'curved', name: '弯角', top: 1, g: [['horn', 'M43 34 C31 26 29 12 36 3 C38 14 45 21 53 27 Z', '#D9CDB6', { m: 1 }], ['horn', 'M36 3 C38 14 45 21 53 27 L49 30 C40 24 34 14 36 3 Z', '#B7A78A', { m: 1 }]] },
+    { id: 'oni', name: '鬼角', top: 1, g: [['horn', 'M42 31 C41 21 42 14 46 7 C50 14 52 20 52 28 Z', '#C8465A', { m: 1 }], ['horn', 'M43.500 17 L49.500 17 M42.500 23 L51.200 23', '#8E2C3D', { w: 1.4, m: 1 }]] },
+    { id: 'antler', name: '鹿角', top: 1, g: [['horn', 'M45 31 C41 20 32 18 29 4 M38.500 19 C39 12 43 9 44 3 M33 13 L24 12', '#9A7550', { w: 3.4, m: 1 }]] },
+    { id: 'uni', name: '独角', top: 1, g: [['horn', 'M54 31 L61 1 L67 31 Z', '#F4E3B2'], ['horn', 'M56 24 L64.500 20 M57.800 16 L63.200 13', '#CBAF6A', { w: 1.5 }]] }
+  ],
+  clothes: [
+    { id: 'shirt', name: '衬衫', g: [...coat, ['cloth', 'M44 104 L60 122 L52 130 L36 108 Z', 'trim', { m: 1 }]] },
+    { id: 'tee', name: '圆领衫', g: [...coat, ['cloth', 'M47 105 Q60 120 73 105', 'trim', { w: 4.5 }]] },
+    { id: 'hoodie', name: '连帽衫', g: [['back', 'M26 118 C22 92 42 88 60 90 C78 88 98 92 94 118 Z', 'coat-'], ...coat, ['cloth', 'M43 104 Q60 130 77 104 L87 110 Q60 146 33 110 Z', 'coat-'], ['cloth', 'M49 126 L48 142', 'trim', { w: 2, m: 1 }]] },
+    { id: 'turtle', name: '高领毛衣', g: [...coat, ['cloth', 'M48 93 L72 93 L75 109 Q60 117 45 109 Z', 'coat'], ['cloth', 'M52 97 L51 109 M57 97 L56.500 111 M63 97 L63.500 111 M68 97 L69 109', 'coat-', { w: 1.3 }]] },
+    { id: 'suit', name: '西装', g: [...coat, ['cloth', 'M49 103 L60 148 L71 103 Q60 114 49 103 Z', '#FFFFFF'], ['cloth', 'M56.500 113 L63.500 113 L62 118.500 L65.500 139 L60 147 L54.500 139 L58 118.500 Z', 'trim'], ['cloth', 'M50 103 L40 107 L36 121 L43 123 L40 128 L60 152 L60 146 Z', 'coat-', { m: 1 }]] },
+    { id: 'sailor', name: '水手服', g: [...coat, ['cloth', 'M48 103 L60 123 L60 129 L36 130 L27 112 Z', 'coat-', { m: 1 }], ['cloth', 'M45 105.500 L60 128 M30 113 L37.500 126.500 L57 126', '#FFFFFF', { w: 1.5, m: 1 }], ['cloth', 'M60 127 L44 121 L46 139 Z', 'trim', { m: 1 }], ['cloth', circ(60, 128, 3.6), 'trim-']] },
+    { id: 'uniform', name: '军装', g: [...coat, ['cloth', 'M46 97 L60 103 L74 97 L78 109 L60 116 L42 109 Z', 'coat-'], ['cloth', 'M17 122 L37 109 L42 115 L21 130 Z', 'trim', { m: 1 }], ['cloth', 'M60 116 L60 152', 'coat-', { w: 1.6 }], ['cloth', `${circ(53, 125, 2)} ${circ(53, 138, 2)}`, 'trim', { m: 1 }]] },
+    { id: 'hanfu', name: '交领古装', g: [...coat, ['cloth', 'M48 102 L60 120 L72 102 Q60 112 48 102 Z', '#FFFFFF'], ['cloth', 'M47 101 L38 107 L66 152 L78 152 Z', 'trim-'], ['cloth', 'M73 101 L82 107 L52 152 L40 152 Z', 'trim']] },
+    { id: 'kimono', name: '立领古装', g: [...coat, ['cloth', 'M47 95 L60 104 L73 95 L77 108 L60 120 L43 108 Z', 'trim'], ['cloth', 'M60 119 C54 124 42 124 30 116', 'trim', { w: 2.4 }], ['cloth', `${circ(53, 123, 2.4)} ${circ(40, 122, 2.4)}`, 'trim-']] },
+    { id: 'cloak', name: '斗篷', g: [['body', BODY, 'trim'], ['cloth', 'M49 97 C26 101 6 116 5 152 L44 152 L58 113 Z', 'coat'], ['cloth', 'M71 97 C94 101 114 116 115 152 L76 152 L62 113 Z', 'coat-'], ['cloth', circ(60, 113, 4.6), '#D9B25F'], ['cloth', circ(60, 113, 2), 'hat']] },
+    { id: 'armor', name: '铠甲', g: [...coat, ['cloth', 'M34 112 C46 120 74 120 86 112 L90 152 L30 152 Z', '#BBC2CE'], ['cloth', 'M60 118 C70 118 80 116 86 112 L90 152 L60 152 Z', '#98A1B1'], ['cloth', 'M46 99 L60 104 L74 99 L78 111 Q60 122 42 111 Z', '#D5DAE3'], ['cloth', 'M6 136 C8 112 30 106 38 114 C38 128 24 138 6 136 Z', '#D5DAE3', { m: 1 }], ['cloth', 'M8 135 C22 135 35 126 37 115', 'trim', { w: 2.4, m: 1 }]] },
+    { id: 'space', name: '未来制服', g: [...coat, ['cloth', 'M45 92 L51 102 Q60 108 69 102 L75 92 L80 108 L60 121 L40 108 Z', 'coat-'], ['cloth', 'M40 108 L60 121 L80 108', 'trim', { w: 2.2 }], ['cloth', 'M33 113 L45 152', 'trim', { w: 2.4, m: 1 }], ['cloth', circ(60, 134, 4.400), 'trim']] }
+  ],
+  hat: [
+    { id: 'none', name: '没有', g: [] },
+    { id: 'band', name: '发箍', light: 1, g: [['hat', 'M33 52 C34 16 86 16 87 52', 'hat', { w: 4.5 }]] },
+    { id: 'bow', name: '蝴蝶结', light: 1, g: [['hat', 'M80 30 L66 20 L68 38 Z M80 30 L95 22 L92 40 Z', 'hat'], ['hat', circ(80, 30, 4), 'hat-']] },
+    { id: 'flowers', name: '花环', light: 1, g: [['hat', 'M34 46 C38 20 82 20 86 46', '#5E8C5A', { w: 3.4 }], ['hat', `${circ(38, 36, 5)} ${circ(49, 27.500, 5)} ${circ(60, 25.500, 5.400)} ${circ(71, 27.500, 5)} ${circ(82, 36, 5)}`, 'hat'], ['hat', `${circ(38, 36, 1.8)} ${circ(49, 27.500, 1.8)} ${circ(60, 25.500, 2)} ${circ(71, 27.500, 1.8)} ${circ(82, 36, 1.8)}`, '#F7D56B']] },
+    { id: 'crown', name: '王冠', light: 1, g: [['hat', 'M40 33 L36 11 L49 21 L60 6 L71 21 L84 11 L80 33 Q60 26 40 33 Z', '#E6B93F'], ['hat', 'M40 33 L39 28 Q60 21 81 28 L80 33 Q60 26 40 33 Z', '#BE9026'], ['hat', circ(60, 19, 2.6), 'hat']] },
+    { id: 'phones', name: '耳机', light: 1, g: [['hat', 'M32 66 C28 12 92 12 88 66', 'hat', { w: 4.5 }], ['hat', 'M27 60 Q27 57 30 57 L35 57 Q38 57 38 60 L38 78 Q38 81 35 81 L30 81 Q27 81 27 78 Z', 'hat-', { m: 1 }]] },
+    { id: 'cap', name: '棒球帽', g: [['hat', 'M33 47 C30 10 90 10 87 47 Q60 36 33 47 Z', 'hat'], ['hat', 'M33 47 Q60 34 88 46 C102 48 107 55 99 57 Q68 44 35 52 Z', 'hat-'], ['hat', 'M60 17 L60 38', 'hat-', { w: 1.3 }]] },
+    { id: 'beret', name: '贝雷帽', g: [['hat', 'M34 46 C12 30 40 8 66 9 C94 10 108 30 87 45 Q60 34 34 46 Z', 'hat'], ['hat', 'M34 46 Q60 34 87 45 L86 49 Q60 39 35 50 Z', 'hat-'], ['hat', 'M64 10 L66 4', 'hat-', { w: 2.6 }]] },
+    { id: 'officer', name: '军帽', g: [['hat', 'M26 27 C34 8 86 8 94 27 L86 39 Q60 30 34 39 Z', 'hat'], ['hat', 'M34 38 Q60 29 86 38 L87 47 Q60 37 33 47 Z', 'hat-'], ['hat', 'M33 47 Q60 36 87 47 Q90 56 82 55 Q60 45 38 55 Q30 56 33 47 Z', '#1E2126'], ['hat', circ(60, 24, 4), '#E6B93F']] },
+    { id: 'witch', name: '巫师帽', g: [['hat', 'M35 41 C43 26 49 10 60 2 Q76 -4 88 9 Q78 7 74 12 C77 22 81 32 85 41 Z', 'hat'], ['hat', 'M38 34 Q60 42 82.500 34 L85 42 L35 42 Z', 'trim'], ['hat', 'M10 48 Q60 24 110 48 Q60 56 10 48 Z', 'hat-']] },
+    { id: 'hood', name: '兜帽', g: [['back', 'M60 20 C30 20 26 60 32 90 L44 114 L76 114 L88 90 C94 60 90 20 60 20 Z', 'hat-'], ['hat', 'M60 8 C24 8 20 46 26 82 C28 98 32 108 44 112 C34 92 36 72 37 62 C39 42 50 36 60 35 C70 36 81 42 83 62 C84 72 86 92 76 112 C88 108 92 98 94 82 C100 46 96 8 60 8 Z', 'hat'], ['hat', 'M60 35 C50 36 39 42 37 62 C36 72 34 92 44 112', 'hat-', { w: 2.6, m: 1 }]] }
+  ],
+  glasses: [
+    { id: 'none', name: '没有', g: [] },
+    { id: 'round', name: '圆眼镜', g: [['glasses', `${circ(50.800, 71, 8)} M58.800 70 Q60 69 60 69 M42.800 70 L38 67`, '#2A2E37', { w: 1.7, m: 1 }]] },
+    { id: 'square', name: '方眼镜', g: [['glasses', 'M43 66 L58 66 L57 77 Q50.500 79 44 77 Z M58 69 L60 68.500 M43 67 L38 66', '#2A2E37', { w: 1.9, m: 1 }]] },
+    { id: 'shades', name: '墨镜', g: [['glasses', 'M42 65.500 L58.500 65.500 Q59 79 50 79 Q42 78 42 65.500 Z', '#22252C', { m: 1 }], ['glasses', 'M38 66 L60 66.500', '#22252C', { w: 2, m: 1 }], ['glasses', 'M45.500 74 L50 68', '#FFFFFF', { w: 1.5, o: .5, m: 1 }]] },
+    { id: 'mono', name: '单片镜', g: [['glasses', circ(69.200, 71, 8), '#D9B25F', { w: 1.7 }], ['glasses', 'M77 73 Q84 84 80 100', '#D9B25F', { w: 1 }]] },
+    { id: 'patch', name: '眼罩', g: [['mark', 'M37 56 L84 78', '#22252C', { w: 2 }], ['mark', 'M60.500 64.500 Q69 60.500 78 66 Q78 80 69 81 Q61 79 60.500 64.500 Z', '#22252C']] },
+    { id: 'mask', name: '口罩', g: [['mark', 'M38.500 73 L46 75 M81.500 73 L74 75', '#C9CFD8', { w: 1.6 }], ['mark', 'M44 77 Q60 72 76 77 C77 89 69 98.500 60 98.500 C51 98.500 43 89 44 77 Z', '#F4F5F7'], ['mark', 'M49 83 Q60 80 71 83 M50 89 Q60 86.500 70 89', '#D3D8E0', { w: 1.2 }]] }
+  ],
+  extras: [
+    { id: 'freckles', name: '雀斑', g: [['cheek', `${circ(46, 80, 1)} ${circ(50, 82, 1)} ${circ(49, 78.500, .9)}`, '#B87A5A', { m: 1 }]] },
+    { id: 'blush', name: '腮红', g: [['cheek', circ(46.500, 80.500, 4.600, 2.800), '#F07C7C', { m: 1, o: .42 }]] },
+    { id: 'scar', name: '伤疤', g: [['mark', 'M74 60 L77 82 M72.500 67 L77.500 65.800 M73.500 75 L78.500 73.800', '#B0563F', { w: 1.6 }]] },
+    { id: 'mole', name: '泪痣', g: [['cheek', circ(74.500, 79, 1.100), '#4A2A20']] },
+    { id: 'paint', name: '面纹', g: [['cheek', 'M41 77 L50 79.500 M42.500 82 L50.500 83', 'hat', { w: 2, m: 1 }]] },
+    { id: 'tape', name: '创可贴', g: [['mark', 'M42 82 L50.500 78 L52 81 L43.500 85 Z', '#E9C49A'], ['mark', 'M45.800 80.200 L48.500 79 L50 82 L47.200 83.300 Z', '#CFA273']] },
+    { id: 'earring', name: '耳环', g: [['mark', 'M36.500 81 L36.500 85', 'trim', { w: 1.3, m: 1 }], ['mark', circ(36.500, 88, 2.800), 'trim', { m: 1 }]] },
+    { id: 'pin', name: '发夹', g: [['pin', 'M76 43 L86 50 M74.500 48 L84 55', 'trim', { w: 3 }]] },
+    { id: 'choker', name: '颈带', g: [['cloth', 'M49.300 98 Q60 105 70.700 98', '#22252C', { w: 3.4 }], ['cloth', circ(60, 104, 2.400), 'trim']] },
+    { id: 'scarf', name: '围巾', g: [['over', 'M70 112 L86 116 L84 146 L70 146 Z', 'hat-'], ['over', 'M40 99 Q60 111 80 99 Q88 108 82 117 Q60 129 38 117 Q32 108 40 99 Z', 'hat'], ['over', 'M44 108 Q60 117 76 108', 'hat-', { w: 1.6 }]] }
+  ],
+  bg: [
+    { id: 'halo', name: '光晕', bg: (c) => `<circle cx="86" cy="42" r="50" fill="${c['bg+']}"/>` },
+    { id: 'plain', name: '纯色', bg: () => '' },
+    { id: 'rays', name: '放射', bg: (c) => [...Array(8)].map((_, i) => `<path d="M60 70 L${60 + 140 * Math.cos(i * .785)} ${70 + 140 * Math.sin(i * .785)} L${60 + 140 * Math.cos(i * .785 + .39)} ${70 + 140 * Math.sin(i * .785 + .39)} Z" fill="${c['bg+']}"/>`).join('') },
+    { id: 'stars', name: '星星', bg: (c) => [[18, 24, 6], [102, 20, 8], [98, 62, 4], [14, 66, 4], [24, 98, 5], [106, 96, 5], [44, 9, 3.5], [78, 8, 3]].map(([x, y, r]) => `<path d="M${x} ${y - r} Q${x} ${y} ${x + r} ${y} Q${x} ${y} ${x} ${y + r} Q${x} ${y} ${x - r} ${y} Q${x} ${y} ${x} ${y - r} Z" fill="${c['bg++']}"/>`).join('') },
+    { id: 'moon', name: '月亮', bg: (c) => `<path d="M92 12 A34 34 0 1 0 112 66 A30 30 0 0 1 92 12 Z" fill="${c['bg++']}"/>` },
+    { id: 'stripes', name: '斜纹', bg: (c) => [...Array(7)].map((_, i) => `<path d="M${-60 + i * 36} 150 L${40 + i * 36} 0" stroke="${c['bg+']}" stroke-width="13"/>`).join('') },
+    { id: 'hills', name: '远山', bg: (c) => `<circle cx="88" cy="38" r="17" fill="${c['bg++']}"/><path d="M0 104 Q26 62 50 92 Q82 48 120 96 V150 H0 Z" fill="${c['bg-']}"/>` }
+  ]
+};
+
+/* ───────── 二、颜色 ───────── */
+const COLORS = {
+  skin: ['#FBE6D8', '#F6D9C6', '#E9BF9F', '#CF9C78', '#A8734F', '#75492F', '#C9D8C0', '#C5CDE8', '#D9C2E0'],
+  hair: ['#1E2126', '#4A3628', '#8A5A3A', '#B4472E', '#E0B45C', '#E9E6EE', '#33406B', '#7A4FB5', '#D77A9A', '#3F8C7A', '#8E97A6'],
+  streak: ['#F2B705', '#D77A9A', '#4CA9D9', '#E9E6EE', '#B4472E', '#7A4FB5', '#3F8C7A', '#1E2126'],
+  eye: ['#22305C', '#4A3222', '#2F6D57', '#6B7280', '#A3263B', '#B07A12', '#6A3FA8', '#3E8FC9'],
+  coat: ['#3B66F5', '#1F3A5F', '#4B5563', '#2B2233', '#7A2E3A', '#4F7A5B', '#C98A2B', '#F0EEE8', '#C9778B', '#6A5A9E'],
+  trim: ['#FFFFFF', '#F2B705', '#D9B25F', '#A3263B', '#1E2126', '#9CC5E8', '#E8D9BE', '#63D8D2'],
+  hat: ['#C8465A', '#1F3A5F', '#2B2233', '#E0B45C', '#4F7A5B', '#F0EEE8', '#6A3FA8', '#D77A9A', '#4B5563'],
+  bg: ['#C7D7F7', '#BFD9D6', '#D3E2C8', '#F1DDA9', '#F7D3B8', '#F3CDD3', '#D9C8E8', '#CFD3DA', '#47557E', '#5B4A6E']
+};
+const mix = (h, to, f) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(h.slice(i, i + 2), 16) * (1 - f) + to * f).toString(16).padStart(2, '0')).join('').toUpperCase();
+function palette(k) {
+  const c = { ...k.c };
+  Object.assign(c, {
+    'skin-': mix(c.skin, 40, .17), lip: mix(c.skin, 50, .5), 'hair-': mix(c.hair, 0, .28), 'hair+': mix(c.hair, 255, .28),
+    'coat-': mix(c.coat, 0, .2), 'trim-': mix(c.trim, 30, .2), 'hat-': mix(c.hat, 0, .26),
+    'bg+': mix(c.bg, 255, .42), 'bg++': mix(c.bg, 255, .72), 'bg-': mix(c.bg, 0, .1)
+  });
+  return c;
+}
+
+/* ───────── 三、把部件拼成一张图 ───────── */
+const part = (slot, id) => PARTS[slot].find((p) => p.id === id) || PARTS[slot][0];
+let clipN = 0;
+/* 搭配规则都在这里：界面据此提示“为什么看不见”。 */
+function rules(k) {
+  const front = part('front', k.front), hat = part('hat', k.hat), covers = k.hat !== 'none' && !hat.light;
+  return { bare: !!front.bare, covers, noRear: !!front.bare, noTop: covers, flatRear: covers && (part('rear', k.rear).up || k.hat === 'hood') };
+}
+function art(k, view = '0 0 120 150', fit = 'xMidYMin slice') {
+  const c = palette(k), r = rules(k), out = Object.fromEntries(LAYERS.map((l) => [l, '']));
+  const col = (f) => c[f] || f;
+  const draw = (g, dy = 0) => g.forEach(([layer, d, f, o = {}]) => {
+    const st = o.w ? `fill="none" stroke="${col(f)}" stroke-width="${o.w}" stroke-linecap="round" stroke-linejoin="round"` : `fill="${col(f)}"`;
+    const p = `<path d="${d}" ${st}${o.o ? ` opacity="${o.o}"` : ''}/>`;
+    out[layer] += (dy ? `<g transform="translate(0 ${dy})">` : '') + p + (o.m ? `<g transform="matrix(-1 0 0 1 120 0)">${p}</g>` : '') + (dy ? '</g>' : '');
+  });
+  const drop = r.bare ? 10 : 0, front = part('front', k.front), hat = part('hat', k.hat), ears = part('ears', k.ears);
+  draw([['neck', 'M50 88 L70 88 L71 106 C66 114 54 114 49 106 Z', 'skin-']]);
+  draw(part('face', k.face).g);
+  draw(part('clothes', k.clothes).g);
+  draw(part('nose', k.nose).g); draw(part('mouth', k.mouth).g); draw(part('brows', k.brows).g); draw(part('beard', k.beard).g);
+  // 眼睛：左右各画一只，可以不同颜色。
+  const e = part('eyes', k.eyes).eye;
+  ['eye', 'eye2'].forEach((key, i) => {
+    const iris = c[key] || c.eye, cx = e.white ? 51 : 51.5, id = `c${++clipN}`; let s = '';
+    if (e.white) s += `<path d="${e.white}" fill="#FFFFFF"/><clipPath id="${id}"><path d="${e.white}"/></clipPath>`;
+    if (e.iris) s += `<g ${e.white ? `clip-path="url(#${id})"` : ''}><ellipse cx="${cx}" cy="71" rx="${e.iris[0]}" ry="${e.iris[1]}" fill="${iris}"/>${e.white ? (e.more.length ? `<ellipse cx="${cx}" cy="71" rx="1" ry="3.800" fill="#14161B"/>` : `<ellipse cx="${cx}" cy="71.600" rx="${e.iris[0] * .48}" ry="${e.iris[1] * .5}" fill="${mix(iris, 0, .55)}"/>`) : ''}</g>`;
+    if (e.lid) s += `<path d="${e.lid}" fill="none" stroke="${mix(c['hair-'], 20, .45)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const x = i ? 120 - cx : cx;
+    out.eye += (i ? `<g transform="matrix(-1 0 0 1 120 0)">${s}</g>` : s) + (e.white ? `<circle cx="${x + 1.300}" cy="69.300" r="1.100" fill="#FFFFFF"/>` : '');
+  });
+  draw(front.g);
+  // 头发的高光与挑染只画在前发里面。
+  if (!r.bare) {
+    const d = front.g[0][1], id = `c${++clipN}`;
+    out.hair += `<clipPath id="${id}"><path d="${d}"/></clipPath><g clip-path="url(#${id})">${k.streak ? `<path d="M52 16 C44 30 42 46 46 84" stroke="${c.streak}" stroke-width="7" fill="none"/><path d="M76 16 C86 30 86 46 83 76" stroke="${c.streak}" stroke-width="4.500" fill="none"/>` : ''}${front.id === 'back' ? '' : `<path d="M41 41 Q50 30.500 63 30.500" stroke="${c['hair+']}" stroke-width="3" stroke-linecap="round" fill="none" opacity=".75"/>`}</g>`;
+  }
+  // 戴帽子时，头顶的头发压在帽子里。
+  if (r.covers) { const id = `c${++clipN}`; out.hair = `<clipPath id="${id}"><path d="M28 ${k.hat === 'witch' ? 43 : 36} H92 V150 H28 Z"/></clipPath><g clip-path="url(#${id})">${out.hair}</g>`; out.shine = ''; }
+  if (!r.noRear) draw(r.flatRear ? [SHORT] : part('rear', k.rear).g);
+  if (!(ears.top && r.noTop)) draw(ears.g, ears.top ? drop : 0);
+  if (ears.top) draw(PARTS.ears[0].g);
+  if (!r.noTop) draw(part('horns', k.horns).g, drop);
+  draw(part('glasses', k.glasses).g);
+  (k.extras || []).forEach((x) => draw(part('extras', x).g));
+  draw(hat.g, r.bare && k.hat !== 'hood' ? (hat.light && k.hat !== 'phones' ? drop : drop * .5) : 0);
+  return `<span class="art"><svg aria-hidden="true" viewBox="${view}" preserveAspectRatio="${fit}" style="background:${c.bg}">${part('bg', k.bg).bg(c)}${LAYERS.map((l) => out[l]).join('')}</svg></span>`;
+}
+
+/* ───────── 四、随机：按风格配好衣服、帽子和成套颜色，不乱凑 ───────── */
+const STYLES = {
+  日常: { clothes: ['tee', 'hoodie', 'turtle', 'shirt'], hat: ['cap', 'beret', 'phones', 'band'], glasses: ['round', 'square', 'shades'], hair: 7, sets: [['#4F7A5B', '#E8D9BE', '#C98A2B', '#F1DDA9'], ['#3B66F5', '#FFFFFF', '#1F3A5F', '#F7D3B8'], ['#C9778B', '#FFFFFF', '#7A2E3A', '#D3E2C8'], ['#4B5563', '#F2B705', '#C8465A', '#CFD3DA'], ['#C98A2B', '#FFFFFF', '#4F7A5B', '#BFD9D6']] },
+  校园: { clothes: ['sailor', 'suit', 'shirt', 'turtle'], hat: ['band', 'bow', 'beret'], glasses: ['round', 'square'], hair: 6, sets: [['#1F3A5F', '#C8465A', '#C8465A', '#C7D7F7'], ['#7A2E3A', '#F2B705', '#1F3A5F', '#F1DDA9'], ['#F0EEE8', '#3B66F5', '#1F3A5F', '#F3CDD3'], ['#4B5563', '#A3263B', '#A3263B', '#D3E2C8']] },
+  古风: { clothes: ['hanfu', 'kimono', 'cloak'], hat: ['flowers', 'hood'], glasses: [], front: ['middle', 'side', 'swept', 'veil'], rear: ['long', 'buns', 'high', 'braid', 'wave'], hair: 2, sets: [['#3F6F78', '#E8D9BE', '#C8465A', '#D3E2C8'], ['#8E3A46', '#E8D9BE', '#E0B45C', '#F3CDD3'], ['#F0EEE8', '#8FA9C4', '#C9778B', '#BFD9D6'], ['#2B2233', '#A3263B', '#A3263B', '#CFD3DA'], ['#6A5A9E', '#E9E2F2', '#E0B45C', '#F1DDA9']] },
+  奇幻: { clothes: ['cloak', 'armor', 'hanfu', 'shirt'], hat: ['witch', 'crown', 'hood', 'flowers'], glasses: ['mono', 'patch'], ears: ['elf', 'fin', 'cat', 'fox', 'rabbit', 'dog'], horns: ['curved', 'oni', 'antler', 'uni'], hair: 11, sets: [['#4F7A5B', '#E8D9BE', '#2F5D50', '#D3E2C8'], ['#2B2233', '#A3263B', '#6A3FA8', '#D9C8E8'], ['#1F3A5F', '#D9B25F', '#1F3A5F', '#C7D7F7'], ['#7A2E3A', '#D9B25F', '#2B2233', '#F7D3B8'], ['#6A5A9E', '#63D8D2', '#33406B', '#47557E']] },
+  科幻: { clothes: ['space', 'uniform', 'hoodie'], hat: ['phones', 'cap', 'officer'], glasses: ['shades', 'mono', 'mask'], hair: 11, sets: [['#1F3A5F', '#63D8D2', '#4B5563', '#47557E'], ['#F0EEE8', '#3B66F5', '#1F3A5F', '#C7D7F7'], ['#2B2233', '#F2B705', '#2B2233', '#5B4A6E'], ['#4B5563', '#63D8D2', '#C8465A', '#CFD3DA']] },
+  军旅: { clothes: ['uniform', 'armor', 'cloak'], hat: ['officer', 'beret', 'hood'], glasses: ['patch', 'shades'], hair: 6, sets: [['#1F3A5F', '#D9B25F', '#1F3A5F', '#CFD3DA'], ['#4B5A45', '#D9B25F', '#3C4938', '#D3E2C8'], ['#7A2E3A', '#E8D9BE', '#2B2233', '#F1DDA9'], ['#2B2233', '#A3263B', '#2B2233', '#BFD9D6']] }
+};
+let seed = Math.floor(Math.random() * 4294967296); const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+const one = (l) => l[Math.floor(rnd() * l.length)], ids = (s) => PARTS[s].map((p) => p.id);
+function make(style) {
+  const s = STYLES[style] || STYLES[one(Object.keys(STYLES))], set = one(s.sets), bare = rnd() < .07;
+  const front = bare ? one(['buzz', 'buzz', 'bald']) : one(s.front || ids('front').filter((x) => x !== 'buzz' && x !== 'bald')), horns = s.horns && rnd() < .25;
+  return {
+    face: one(ids('face')), eyes: one(['dot', 'dot', 'big', 'big', 'almond', 'almond', 'phoenix', 'droop', 'half', 'cat', 'happy']), brows: one(ids('brows')), nose: one(ids('nose')),
+    mouth: one(['calm', 'smile', 'smile', 'laugh', 'fang', 'smirk', 'stern', 'upset', 'oh']), beard: rnd() < .1 ? one(['stubble', 'mustache', 'goatee', 'full']) : 'none',
+    front, rear: one(s.rear || ids('rear')), ears: s.ears && !horns && rnd() < .5 ? one(s.ears) : 'human', horns: horns ? one(s.horns) : 'none',
+    clothes: one(s.clothes), hat: rnd() < .28 ? one(s.hat) : 'none', glasses: s.glasses.length && rnd() < .2 ? one(s.glasses) : 'none',
+    extras: ids('extras').filter((x) => x !== 'scarf' && rnd() < .07), bg: one(ids('bg')), streak: rnd() < .1,
+    c: { skin: one(COLORS.skin.slice(0, 6)), hair: one(COLORS.hair.slice(0, s.hair)), streak: one(COLORS.streak), eye: one(COLORS.eye), coat: set[0], trim: set[1], hat: set[2], bg: set[3] }
+  };
+}
+
+/* ───────── 五、界面 ───────── */
+/* 每一页有哪些栏目。v 是小图取景范围；lock 是一起锁住的部件和颜色；more 里的平时收起。 */
+const TABS = [
+  ['脸', [
+    { slot: 'eyes', name: '眼睛', v: '39 55 42 30', colors: [['eye', '眼睛颜色']] },
+    { slot: 'mouth', name: '嘴', v: '46 74 28 26' },
+    { slot: 'brows', name: '眉毛', v: '39 50 42 30' },
+    { slot: 'face', name: '脸型', v: '26 34 68 68', colors: [['skin', '肤色']] }
+  ], [{ slot: 'nose', name: '鼻子', v: '46 62 28 28' }, { slot: 'beard', name: '胡子', v: '32 56 56 52' }, { odd: 1, name: '两只眼睛不同色' }]],
+  ['头发', [
+    { slot: 'front', name: '前面', v: '16 6 88 88', colors: [['hair', '发色']] },
+    { slot: 'rear', name: '后面', v: '2 2 116 116' }
+  ], [{ streak: 1, name: '挑染' }]],
+  ['衣服', [{ slot: 'clothes', name: '款式', v: '0 60 120 92', colors: [['coat', '主色'], ['trim', '点缀色']] }], []],
+  ['帽子', [{ slot: 'hat', name: '帽子和头饰', v: '4 -4 112 100', colors: [['hat', '颜色']] }], []],
+  ['配饰', [
+    { slot: 'glasses', name: '眼镜和面罩', v: '28 46 64 58' },
+    { slot: 'extras', name: '小装饰', multi: 1, v: '24 36 72 92' }
+  ], []],
+  ['种族', [{ slot: 'ears', name: '耳朵', v: '6 -6 108 100' }, { slot: 'horns', name: '角', v: '10 -4 100 92' }], []],
+  ['背景', [{ slot: 'bg', name: '图案', v: '0 0 120 120', colors: [['bg', '颜色']] }], []]
+];
+const S = { step: 'start', style: '全部', picks: [], sel: 0, k: null, tab: 0, more: {}, lock: {}, past: [], phone: innerWidth < 760, dark: false, big: false };
+const $ = (q) => document.querySelector(q), H = [], on = (f) => `data-h="${H.push(f) - 1}"`;
+const esc = (s) => String(s).replace(/"/g, '&quot;');
+const copy = (k) => JSON.parse(JSON.stringify(k));
+const deal = () => { S.picks = Array.from({ length: S.phone ? 9 : 8 }, () => make(S.style)); S.sel = 0; };
+const change = (f) => () => { S.past.push(copy(S.k)); if (S.past.length > 50) S.past.shift(); f(S.k); render(); };
+function shuffle(k) {
+  const n = make(S.style);
+  TABS.forEach(([, a, b]) => [...a, ...b].forEach((s) => {
+    if (S.lock[s.name]) return;
+    if (s.slot) k[s.slot] = n[s.slot];
+    if (s.streak) k.streak = n.streak;
+    if (s.odd) delete k.c.eye2;
+    (s.colors || []).forEach(([c]) => { k.c[c] = n.c[c]; });
+  }));
+  k.c.streak = n.c.streak;
+}
+const lockIcon = (on) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="${on ? 'M8 11V8a4 4 0 0 1 8 0v3' : 'M8 11V8a4 4 0 0 1 7.500-2'}"/></svg>`;
+const icon = (d) => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const chip = (t, sel, f) => `<button class="chip" aria-pressed="${sel}" ${on(f)}>${t}</button>`;
+const swatches = ([key, t], only) => `${only ? '' : `<p class="cl">${t}</p>`}<div class="sw">${COLORS[key === 'eye2' ? 'eye' : key].map((h) => `<button class="dot" aria-label="${t} ${h}" aria-pressed="${S.k.c[key] === h}" style="background:${h}" ${on(change((k) => { k.c[key] = h; }))}></button>`).join('')}<label class="dot own" title="自己选颜色"><input type="color" aria-label="自己选${t}" value="${S.k.c[key]}" data-color="${key}"></label></div>`;
+
+function section(s) {
+  const k = S.k, r = rules(k), locked = !!S.lock[s.name];
+  const head = `<div class="hd"><h3>${s.name}</h3><span class="mute small">${s.multi ? '可以选几样' : ''}</span><button class="lock" aria-pressed="${locked}" aria-label="锁住${s.name}" ${on(() => { S.lock[s.name] = !locked; render(); })}>${lockIcon(locked)}${locked ? '已锁住' : '锁住'}</button></div>`;
+  if (s.streak) return `<div class="sec">${head}<div class="sw">${chip('不挑染', !k.streak, change((x) => { x.streak = false; }))}${chip('挑染', k.streak, change((x) => { x.streak = true; }))}</div>${k.streak ? swatches(['streak', '挑染颜色']) : ''}</div>`;
+  if (s.odd) return `<div class="sec">${head}<div class="sw">${chip('一样', !k.c.eye2, change((x) => { delete x.c.eye2; }))}${chip('不一样', !!k.c.eye2, change((x) => { x.c.eye2 = x.c.eye === '#B07A12' ? '#3E8FC9' : '#B07A12'; }))}</div>${k.c.eye2 ? swatches(['eye2', '另一只的颜色']) : ''}</div>`;
+  const why = s.slot === 'rear' && r.noRear ? `${part('front', k.front).name}不带后面的头发，换一款“前面”就能选。` : s.slot === 'rear' && r.flatRear ? '戴着帽子，扎高的头发先收起来了，摘掉就会恢复。' : (s.slot === 'horns' && k.horns !== 'none' || s.slot === 'ears' && part('ears', k.ears).top) && r.noTop ? `被${part('hat', k.hat).name}遮住了，换成头饰或摘掉就会露出来。` : '';
+  const dim = s.slot === 'rear' && r.noRear;
+  const items = PARTS[s.slot].map((p) => {
+    const sel = s.multi ? k.extras.includes(p.id) : k[s.slot] === p.id, t = copy(k);
+    if (s.multi) t.extras = [p.id]; else t[s.slot] = p.id;
+    // 小图要看得清这个部件，就先摘掉挡住它的东西。
+    if (['front', 'rear', 'ears', 'horns', 'eyes', 'brows', 'extras'].includes(s.slot)) t.hat = 'none';
+    if (['eyes', 'brows', 'mouth', 'nose', 'beard'].includes(s.slot)) { t.glasses = 'none'; if (s.slot !== 'mouth') t.extras = []; }
+    if (['eyes', 'brows'].includes(s.slot) && t.front === 'veil') t.front = 'middle';
+    return `<button class="it" aria-pressed="${sel}" ${on(change((x) => { if (s.multi) x.extras = sel ? x.extras.filter((e) => e !== p.id) : [...x.extras, p.id]; else x[s.slot] = p.id; }))}><span class="box">${art(t, s.v, 'xMidYMid slice')}</span><span class="nm">${p.name}</span></button>`;
+  }).join('');
+  return `<div class="sec">${head}${why ? `<p class="note">${why}</p>` : ''}${dim ? '' : `<div class="grid">${items}</div>`}${(s.colors || []).map((c) => swatches(c)).join('')}</div>`;
+}
+
+const VIEWS = {
+  start: () => ({
+    title: '捏一个头像',
+    body: `<div class="start"><div class="strip" id="styles">${['全部', ...Object.keys(STYLES)].map((t) => chip(t, S.style === t, () => { S.style = t; deal(); render(); })).join('')}</div><div class="faces" id="faces">${S.picks.map((k, i) => `<button class="face" aria-label="第 ${i + 1} 张" aria-pressed="${S.sel === i}" ${on(() => { S.sel = i; render(); })}>${art(k)}</button>`).join('')}</div></div>`,
+    foot: `<button class="quiet" style="margin-right:auto" ${on(() => { deal(); render(); })}>换一批</button><button class="quiet" ${on(() => { S.k = copy(S.picks[S.sel]); S.past = []; S.lock = {}; S.step = 'edit'; render(); })}>改一改</button><button class="pri" ${on(() => { S.k = copy(S.picks[S.sel]); S.step = 'done'; render(); })}>用这张</button>`
+  }),
+  edit: () => {
+    const [, main, more] = TABS[S.tab], open = S.more[S.tab], n = Object.values(S.lock).filter(Boolean).length;
+    const undo = `<button class="quiet" ${S.past.length ? '' : 'disabled'} ${on(() => { S.k = S.past.pop(); render(); })}>上一步</button>`, dice = `<button class="quiet" ${on(change(shuffle))}>随机换</button>`;
+    const note = `<p class="mute small">${n ? `锁住了 ${n} 项，随机时不会变。` : '遇到喜欢的部分就锁住，再随机换其他的。'}</p>`;
+    return {
+      title: '改一改', back: 1,
+      body: `<div class="edit"><div class="show"><div class="pic">${art(S.k, S.phone ? '0 0 120 120' : undefined)}</div>${S.phone ? `<div class="side">${dice}${undo}${note}</div>` : `<div class="tools">${undo}${dice}</div>${note}`}</div><div class="panel"><div class="tabs" id="tabs" role="tablist">${TABS.map(([t], i) => `<button role="tab" aria-selected="${S.tab === i}" ${on(() => { S.tab = i; render(); $('#opts').scrollTop = 0; })}>${t}</button>`).join('')}</div><div class="opts" id="opts">${main.map(section).join('')}${more.length ? `<button class="more" aria-expanded="${!!open}" ${on(() => { S.more[S.tab] = !open; render(); })}>${open ? '收起' : '更多：' + more.map((m) => m.name).join('、')}</button>${open ? more.map(section).join('') : ''}` : ''}</div></div></div>`,
+      foot: `<button class="quiet" ${on(() => { S.step = 'start'; render(); })}>重新挑</button><button class="pri" ${on(() => { S.step = 'done'; render(); })}>用这个头像</button>`
+    };
+  },
+  done: () => {
+    const f = (w, h, r, t) => `<figure><div class="f" style="width:${w}px;height:${h}px;border-radius:${r}px">${art(S.k)}</div><figcaption>${t}</figcaption></figure>`;
+    return { title: '在应用里的样子', back: 1, body: `<div class="done"><div class="uses">${f(224, 280, 18, '人物页')}${f(144, 180, 14, '人物卡片')}${f(72, 72, 36, '关系图')}${f(44, 44, 22, '列表')}${f(30, 30, 15, '时间线')}</div><p class="mute">这一屏只在原型里有，用来看缩小以后还认不认得出来。正式版点“用这个头像”就直接换好。</p></div>`, foot: `<button class="quiet" ${on(() => { S.step = 'edit'; S.past = []; render(); })}>继续改</button><button class="pri" ${on(() => { S.step = 'start'; deal(); render(); })}>再捏一个</button>` };
+  },
+  all: () => {
+    const base = S.k || S.picks[0], clean = { ...copy(base), hat: 'none', glasses: 'none', extras: [], horns: 'none', ears: 'human', beard: 'none', front: 'side', rear: 'short', streak: false };
+    const names = { face: '脸型', eyes: '眼睛', brows: '眉毛', nose: '鼻子', mouth: '嘴', beard: '胡子', front: '前面的头发', rear: '后面的头发', ears: '耳朵', horns: '角', clothes: '衣服', hat: '帽子和头饰', glasses: '眼镜和面罩', extras: '小装饰', bg: '背景' };
+    return { title: `全部部件（${Object.values(PARTS).flat().filter((p) => p.id !== 'none').length} 个）`, back: 1, body: `<div class="all">${Object.keys(names).map((s) => `<h3>${names[s]}</h3><div class="grid">${PARTS[s].map((p) => `<div class="it"><span class="box" style="aspect-ratio:4/5">${art({ ...clean, [s]: s === 'extras' ? [p.id] : p.id })}</span><span class="nm">${p.name}</span></div>`).join('')}</div>`).join('')}</div>`, foot: '' };
+  }
+};
+
+function render() {
+  H.length = 0; clipN = 0;
+  const keep = ['opts', 'tabs', 'styles', 'faces'].map((id) => { const e = document.getElementById(id); return [id, e && e.scrollTop, e && e.scrollLeft]; });
+  const all = [...document.querySelectorAll('#win button')], at = all.indexOf(document.activeElement);
+  document.documentElement.dataset.theme = S.dark ? 'dark' : 'light';
+  document.documentElement.toggleAttribute('data-big', S.big);
+  const go = (step) => () => { if (step !== 'start' && !S.k) S.k = copy(S.picks[S.sel]); S.step = step; render(); };
+  const v = VIEWS[S.step]();
+  $('#win').className = S.phone ? 'phone' : 'wide';
+  $('#win').innerHTML = `<header>${v.back ? `<button class="icon" aria-label="返回" style="margin-left:-12px" ${on(go(S.step === 'done' ? 'edit' : 'start'))}>${icon('M15 5l-7 7 7 7')}</button>` : ''}<h2>${v.title}</h2><button class="icon" aria-label="关闭" ${on(go('start'))}>${icon('M6 6l12 12M18 6L6 18')}</button></header><main>${v.body}</main>${v.foot ? `<footer>${v.foot}</footer>` : ''}`;
+  $('#demo').innerHTML = `原型工具<span>屏幕</span>${[['电脑', false], ['手机', true]].map(([t, p]) => `<button aria-pressed="${S.phone === p}" ${on(() => { S.phone = p; if (S.step === 'start') deal(); render(); })}>${t}</button>`).join('')}<button aria-pressed="${S.dark}" ${on(() => { S.dark = !S.dark; render(); })}>深色</button><button aria-pressed="${S.big}" ${on(() => { S.big = !S.big; render(); })}>大字</button><span>跳到</span>${[['挑一张', 'start'], ['改一改', 'edit'], ['应用里的样子', 'done'], ['全部部件', 'all']].map(([t, s]) => `<button aria-pressed="${S.step === s}" ${on(go(s))}>${t}</button>`).join('')}`;
+  keep.forEach(([id, t, l]) => { const e = document.getElementById(id); if (e && t != null) { e.scrollTop = t; e.scrollLeft = l; } });
+  if (at >= 0) { const b = document.querySelectorAll('#win button')[at]; if (b) b.focus({ preventScroll: true }); }
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-h]'); if (b && !b.disabled) H[b.dataset.h](); });
+document.addEventListener('change', (e) => { const key = e.target.dataset.color; if (key) change((k) => { k.c[key] = e.target.value.toUpperCase(); })(); });
+deal(); render();
+</script>
+</html>

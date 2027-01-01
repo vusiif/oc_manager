@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:oc_manager/core/avatar/avatar_look.dart';
 import 'package:oc_manager/core/avatar/avatar_painter.dart';
+import 'package:oc_manager/core/avatar/avatar_parts.dart';
 import 'package:oc_manager/core/avatar/avatar_png.dart';
 import 'package:oc_manager/core/design/ui/ui.dart';
 import 'package:oc_manager/core/storage/image_storage_service.dart';
@@ -23,15 +24,20 @@ import 'ui_shots/prototype_seed.dart';
 import 'ui_shots/shot_harness.dart';
 
 final _sample = AvatarLook(
-  hairstyle: AvatarHairstyle.buzz,
-  mood: AvatarMood.smile,
-  feature: AvatarFeature.horns,
-  accessory: AvatarAccessory.glasses,
+  parts: const {
+    AvatarSlot.front: 'swept',
+    AvatarSlot.rear: 'long',
+    AvatarSlot.eyes: 'big',
+    AvatarSlot.mouth: 'smile',
+    AvatarSlot.clothes: 'suit',
+    AvatarSlot.glasses: 'round',
+  },
+  extras: const ['freckles'],
   colors: const {
-    AvatarPart.skin: Color(0xFF75492F),
-    AvatarPart.coat: Color(0xFFC98A2B),
-    AvatarPart.trim: Color(0xFFA3263B),
-    AvatarPart.hair: Color(0xFF123456),
+    AvatarTint.skin: Color(0xFF75492F),
+    AvatarTint.coat: Color(0xFFC98A2B),
+    AvatarTint.trim: Color(0xFFA3263B),
+    AvatarTint.hair: Color(0xFF123456),
   },
 );
 
@@ -58,20 +64,86 @@ void main() {
 
   group('look', () {
     test('survives encoding; unknown or broken data is handled', () {
-      for (var seed = 0; seed < 50; seed++) {
-        final look = AvatarLook.random(Random(seed));
+      for (var seed = 0; seed < 200; seed++) {
+        final look = AvatarStyle.randomLook(random: Random(seed));
         expect(AvatarLook.tryDecode(look.encode()), look);
+        expect(look.encode().length, lessThan(3000));
       }
-      expect(AvatarLook.tryDecode(_sample.encode()), _sample);
-      expect(AvatarLook.tryDecode('not json'), isNull);
-      expect(AvatarLook.tryDecode('[]'), isNull);
-      expect(AvatarLook.tryDecode('{}'), isNull);
-      final odd = AvatarLook.tryDecode(
-        '{"v":2,"hairstyle":"mohawk","mood":7,"hair":"#12","skin":5}',
+      final odd = _sample
+          .withColor(AvatarTint.otherEye, const Color(0xFF112233))
+          .withStreak(true);
+      expect(AvatarLook.tryDecode(odd.encode()), odd);
+      for (final bad in ['not json', '[]', '{}', '{"v":2}', '{"v":"2"}']) {
+        expect(AvatarLook.tryDecode(bad), isNull, reason: bad);
+      }
+      final broken = AvatarLook.tryDecode(
+        '{"v":2,"parts":{"front":7,"rear":"长发"},"extras":"x",'
+        '"colors":{"hair":"#12","skin":5}}',
       )!;
-      expect(odd.hairstyle, AvatarHairstyle.values.first);
-      expect(odd.mood, AvatarMood.calm);
-      expect(odd.color(AvatarPart.hair), const Color(0xFF1E2126));
+      expect(broken, AvatarLook());
+    });
+
+    test('keeps parts it does not know', () {
+      final look = AvatarLook.tryDecode(
+        '{"v":3,"parts":{"hat":"turban","front":"side"},'
+        '"extras":["tattoo","mole"],"colors":{}}',
+      )!;
+      expect(look.part(AvatarSlot.hat).id, 'none');
+      final changed = look.withPart(AvatarSlot.front, 'curl');
+      expect(changed.partId(AvatarSlot.hat), 'turban');
+      expect(changed.extras, ['mole', 'tattoo']);
+    });
+
+    test('opens avatars from before the parts were data', () {
+      final look = AvatarLook.tryDecode(
+        '{"v":1,"hairstyle":"twin","mood":"stern","feature":"horns",'
+        '"accessory":"scar","hair":"#123456","background":"#F3CDD3"}',
+      );
+      expect(
+        look,
+        AvatarLook(
+          parts: const {
+            AvatarSlot.front: 'middle',
+            AvatarSlot.rear: 'twin',
+            AvatarSlot.mouth: 'stern',
+            AvatarSlot.horns: 'curved',
+          },
+          extras: const ['scar'],
+          colors: const {
+            AvatarTint.hair: Color(0xFF123456),
+            AvatarTint.background: Color(0xFFF3CDD3),
+          },
+        ),
+      );
+    });
+
+    test('ids are unique, storable, and the ones the styles use', () {
+      for (final MapEntry(:key, :value) in avatarParts.entries) {
+        final ids = [for (final part in value) part.id];
+        expect(ids.toSet(), hasLength(ids.length), reason: key.name);
+        for (final id in ids) {
+          expect(id, matches(RegExp(r'^[a-z]+$')));
+        }
+        expect(
+          value.every((p) => (p.eye != null) == (key == AvatarSlot.eyes)),
+          isTrue,
+        );
+      }
+      void known(AvatarSlot slot, List<String> ids) {
+        for (final id in ids) {
+          expect(findAvatarPart(slot, id), isNotNull, reason: '$slot $id');
+        }
+      }
+
+      for (final style in AvatarStyle.values) {
+        known(AvatarSlot.clothes, style.clothes);
+        known(AvatarSlot.hat, style.hats);
+        known(AvatarSlot.glasses, style.glasses);
+        known(AvatarSlot.ears, style.ears);
+        known(AvatarSlot.horns, style.horns);
+        known(AvatarSlot.front, style.fronts);
+        known(AvatarSlot.rear, style.rears);
+      }
     });
 
     test('reads colour codes', () {
@@ -83,9 +155,9 @@ void main() {
     });
 
     test('shades are the ones of the prototype', () {
-      expect(avatarHex(_sample.hairShade), '#0D243C');
-      expect(avatarHex(_sample.skinShade), '#69442E');
-      expect(avatarHex(_sample.coatShade), '#A16E22');
+      expect(avatarHex(_sample.ink(AvatarInk.hairShade)), '#0D253E');
+      expect(avatarHex(_sample.ink(AvatarInk.skinShade)), '#68432E');
+      expect(avatarHex(_sample.ink(AvatarInk.coatShade)), '#A16E22');
     });
   });
 
@@ -129,20 +201,42 @@ void main() {
     }
 
     await tester.runAsync(() async {
-      final base = AvatarLook(hairstyle: AvatarHairstyle.long);
+      final base = _sample.withPart(AvatarSlot.glasses, 'none').withExtras([]);
       final looks = [
         base,
-        for (final v in AvatarHairstyle.values.skip(1))
-          base.copyWith(hairstyle: v),
-        for (final v in AvatarMood.values.skip(1)) base.copyWith(mood: v),
-        for (final v in AvatarFeature.values.skip(1)) base.copyWith(feature: v),
-        for (final v in AvatarAccessory.values.skip(1))
-          base.copyWith(accessory: v),
-        for (final part in AvatarPart.values)
-          base.withColor(part, const Color(0xFF00FF00)),
+        for (final MapEntry(key: slot, value: parts) in avatarParts.entries)
+          for (final part in parts)
+            if (slot.many)
+              base.withExtras([part.id])
+            else if (part.id != base.partId(slot))
+              base.withPart(slot, part.id),
+        for (final tint in AvatarTint.values)
+          base
+              .withStreak(tint == AvatarTint.streak)
+              .withPart(AvatarSlot.hat, tint == AvatarTint.hat ? 'bow' : 'none')
+              .withColor(tint, const Color(0xFF00FF00)),
       ];
       final pictures = {for (final look in looks) (await draw(look)).join(',')};
       expect(pictures, hasLength(looks.length));
+
+      // Parts that hide each other.
+      final hatted = base.withPart(AvatarSlot.hat, 'cap');
+      for (final (slot, id) in const [
+        (AvatarSlot.ears, 'cat'),
+        (AvatarSlot.horns, 'oni'),
+      ]) {
+        final part = hatted.withPart(slot, id);
+        expect(await draw(part), await draw(hatted), reason: id);
+        expect(
+          await draw(part.withPart(AvatarSlot.hat, 'band')),
+          isNot(await draw(hatted.withPart(AvatarSlot.hat, 'band'))),
+        );
+      }
+      final bald = base.withPart(AvatarSlot.front, 'bald');
+      expect(
+        await draw(bald.withPart(AvatarSlot.rear, 'twin')),
+        await draw(bald),
+      );
     });
   });
 
@@ -171,6 +265,7 @@ void main() {
     double textScale = 1,
     bool dark = false,
     Future<String> Function(AvatarLook)? onSave,
+    bool fresh = false,
   }) async {
     setSize(tester, size);
     final saved = <AvatarLook>[];
@@ -182,7 +277,8 @@ void main() {
               onPressed: () => showUiDialog<String>(
                 context: context,
                 builder: (_) => AvatarMakerDialog(
-                  initial: _sample,
+                  initial: fresh ? null : _sample,
+                  random: Random(7),
                   onSave:
                       onSave ??
                       (look) async {
@@ -227,32 +323,136 @@ void main() {
       tester,
     ) async {
       final saved = await openDialog(tester, size: size, textScale: textScale);
-      await tapLabel(tester, '双马尾');
+      await tapLabel(tester, '嘴，严肃');
+      await tapLabel(tester, '更多：鼻子、胡子、两只眼睛不同色');
+      await tapLabel(tester, '不一样');
+      await tapLabel(tester, '头发');
+      await tapLabel(tester, '后面，双马尾');
       await tapLabel(tester, '发色，金色');
-      await tapLabel(tester, '严肃');
-      await tapLabel(tester, '兽耳');
-      await tapLabel(tester, '伤疤');
-      await tapLabel(tester, '背景，淡粉');
+      await tapLabel(tester, '种族');
+      await tapLabel(tester, '耳朵，猫耳');
+      await tapLabel(tester, '配饰');
+      await tapLabel(tester, '小装饰，伤疤');
+      await tapLabel(tester, '小装饰，雀斑');
+      await tapLabel(tester, '背景');
+      await tapLabel(tester, '背景颜色，淡粉');
       await tester.tap(find.text('用这个头像'));
       await tester.pumpAndSettle();
       expect(saved, [
         _sample
-            .copyWith(
-              hairstyle: AvatarHairstyle.twin,
-              mood: AvatarMood.stern,
-              feature: AvatarFeature.animalEars,
-              accessory: AvatarAccessory.scar,
-            )
-            .withColor(AvatarPart.hair, const Color(0xFFE0B45C))
-            .withColor(AvatarPart.background, const Color(0xFFF3CDD3)),
+            .withPart(AvatarSlot.mouth, 'stern')
+            .withColor(AvatarTint.otherEye, const Color(0xFFB07A12))
+            .withPart(AvatarSlot.rear, 'twin')
+            .withColor(AvatarTint.hair, const Color(0xFFE0B45C))
+            .withPart(AvatarSlot.ears, 'cat')
+            .withExtras(['scar'])
+            .withColor(AvatarTint.background, const Color(0xFFF3CDD3)),
       ]);
-      expect(find.text('捏一个头像'), findsNothing);
+      expect(find.text('改一改'), findsNothing);
+    });
+
+    testWidgets('a finished one can be picked at $size x$textScale', (
+      tester,
+    ) async {
+      final saved = await openDialog(
+        tester,
+        size: size,
+        textScale: textScale,
+        fresh: true,
+      );
+      await tapLabel(tester, '古风');
+      await tester.tap(find.text('换一批'));
+      await tester.pumpAndSettle();
+      await tapLabel(tester, '第 3 张');
+      await tester.tap(find.text('用这张'));
+      await tester.pumpAndSettle();
+      expect(
+        AvatarStyle.ancient.clothes,
+        contains(saved.single.partId(AvatarSlot.clothes)),
+      );
     });
   }
 
+  testWidgets('shuffling keeps what is locked; every step can be undone', (
+    tester,
+  ) async {
+    final saved = await openDialog(tester);
+    await tapLabel(tester, '锁住眼睛');
+    await tapLabel(tester, '头发');
+    await tapLabel(tester, '锁住前面');
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 12; i++) {
+      await tester.tap(find.text('随机换'));
+      await tester.pumpAndSettle();
+    }
+    // Shuffling alone is nothing to ask about; the sample itself is saved.
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('用这个头像'));
+    await tester.pumpAndSettle();
+    final look = saved.single;
+    expect(look, isNot(_sample));
+    for (final slot in const [AvatarSlot.eyes, AvatarSlot.front]) {
+      expect(look.partId(slot), _sample.partId(slot));
+    }
+    for (final tint in const [AvatarTint.eye, AvatarTint.hair]) {
+      expect(look.color(tint), _sample.color(tint));
+    }
+
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tapLabel(tester, '嘴，大笑');
+    await tester.tap(find.text('随机换'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('用这个头像'));
+    await tester.pumpAndSettle();
+    expect(saved.last, _sample);
+  });
+
+  testWidgets('going back to the offers keeps what was made', (tester) async {
+    final saved = await openDialog(tester, fresh: true);
+    await tapLabel(tester, '第 2 张');
+    await tester.tap(find.text('改一改'));
+    await tester.pumpAndSettle();
+    await tapLabel(tester, '衣服');
+    await tapLabel(tester, '款式，铠甲');
+    await tapLabel(tester, '款式，水手服');
+    // The system's back button goes one step back, not out.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('捏一个头像'), findsOneWidget);
+    await tester.tap(find.text('换一批'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('用这张'));
+    await tester.pumpAndSettle();
+    expect(saved.single.partId(AvatarSlot.clothes), 'sailor');
+  });
+
+  testWidgets('says why a part cannot be seen', (tester) async {
+    await openDialog(tester);
+    await tapLabel(tester, '种族');
+    await tapLabel(tester, '耳朵，兔耳');
+    expect(find.textContaining('遮住了'), findsNothing);
+    await tapLabel(tester, '帽子');
+    await tapLabel(tester, '帽子和头饰，巫师帽');
+    await tapLabel(tester, '种族');
+    expect(find.text('被巫师帽遮住了，换成头饰或摘掉就会露出来。'), findsOneWidget);
+    await tapLabel(tester, '头发');
+    await tapLabel(tester, '前面，光头');
+    expect(find.textContaining('光头不带后面的头发'), findsOneWidget);
+    expect(find.bySemanticsLabel('后面，双马尾'), findsNothing);
+  });
+
   testWidgets('any colour can be mixed or typed', (tester) async {
     final saved = await openDialog(tester, size: const Size(360, 640));
-    await tapLabel(tester, '自己选瞳色');
+    await tapLabel(tester, '自己选眼睛颜色');
     await tester.enterText(find.byType(EditableText), '#12');
     await tester.tap(find.text('用这个颜色'));
     await tester.pumpAndSettle();
@@ -266,28 +466,28 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('用这个头像'));
     await tester.pumpAndSettle();
-    expect(saved.single.color(AvatarPart.eye), const Color(0xFFABCDEF));
+    expect(saved.single.color(AvatarTint.eye), const Color(0xFFABCDEF));
   });
 
   testWidgets('leaving asks only after something was picked', (tester) async {
     final saved = await openDialog(tester);
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
-    expect(find.text('捏一个头像'), findsNothing);
+    expect(find.text('改一改'), findsNothing);
 
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
-    await tapLabel(tester, '卷发');
+    await tapLabel(tester, '嘴，大笑');
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
     await tester.tap(find.text('继续捏'));
     await tester.pumpAndSettle();
-    expect(find.text('捏一个头像'), findsOneWidget);
-    await tester.tap(find.text('取消'));
+    expect(find.text('改一改'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('关闭'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('不用了'));
     await tester.pumpAndSettle();
-    expect(find.text('捏一个头像'), findsNothing);
+    expect(find.text('改一改'), findsNothing);
     expect(saved, isEmpty);
   });
 
@@ -299,7 +499,7 @@ void main() {
     await tester.tap(find.text('用这个头像'));
     await tester.pumpAndSettle();
     expect(find.textContaining('头像没有保存成功'), findsOneWidget);
-    expect(find.text('捏一个头像'), findsOneWidget);
+    expect(find.text('改一改'), findsOneWidget);
   });
 
   testWidgets('choices work with the keyboard', (tester) async {
@@ -311,7 +511,7 @@ void main() {
       return find
           .descendant(
             of: find.byElementPredicate((e) => e == focus),
-            matching: find.text('双马尾'),
+            matching: find.text('杏眼'),
           )
           .evaluate()
           .isNotEmpty;
@@ -320,12 +520,12 @@ void main() {
     do {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
-    } while (!onChoice() && guard++ < 20);
+    } while (!onChoice() && guard++ < 40);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     await tester.tap(find.text('用这个头像'));
     await tester.pumpAndSettle();
-    expect(saved.single.hairstyle, AvatarHairstyle.twin);
+    expect(saved.single.partId(AvatarSlot.eyes), 'almond');
   });
 
   group('person page', () {
@@ -385,13 +585,16 @@ void main() {
         bool shows(String text) => find.text(text).evaluate().isNotEmpty;
 
         await tester.tap(find.text('没有图片？捏一个头像'));
-        await settle(tester, () => shows('随机换一个'));
-        await tapLabel(tester, '齐耳');
+        await settle(tester, () => shows('换一批'));
+        await tester.tap(find.text('改一改'));
+        await tester.pumpAndSettle();
+        await tapLabel(tester, '嘴，虎牙');
         await tester.tap(find.text('用这个头像'));
         await settle(tester, () => shows('头像已换好'));
         final first = await stored();
         expect(first, startsWith('avatars/char_'));
-        expect((await lookAt(tester, first))!.hairstyle, AvatarHairstyle.bob);
+        final made = (await lookAt(tester, first))!;
+        expect(made.partId(AvatarSlot.mouth), 'fang');
         expect(find.text('没有图片？捏一个头像'), findsNothing);
 
         await tester.tap(find.text('撤销'));
@@ -406,10 +609,10 @@ void main() {
         await tester.tap(find.text('编辑').first);
         await tester.pumpAndSettle();
         await tester.tap(find.text('捏一个头像'));
-        await settle(tester, () => shows('随机换一个'));
-        await tapLabel(tester, '眼罩');
+        await settle(tester, () => shows('随机换'));
+        await tapLabel(tester, '嘴，平静');
         await tester.tap(find.text('用这个头像'));
-        await settle(tester, () => !shows('随机换一个'));
+        await settle(tester, () => !shows('随机换'));
         expect(await stored(), first, reason: 'not saved yet');
         await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
@@ -417,10 +620,7 @@ void main() {
         expect(second, isNot(first));
         expect(
           await lookAt(tester, second),
-          (await lookAt(
-            tester,
-            first,
-          ))!.copyWith(accessory: AvatarAccessory.eyepatch),
+          made.withPart(AvatarSlot.mouth, 'calm'),
         );
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 10));
@@ -451,37 +651,71 @@ void main() {
     ]) {
       testWidgets('dialog $name', skip: !isUpdatingUiShots, (tester) async {
         await loadRealFontsForShots(tester);
-        await openDialog(tester, size: size, textScale: scale, dark: dark);
-        await snap(name);
-        await tester.ensureVisible(find.bySemanticsLabel('背景，浅灰'));
+        await openDialog(
+          tester,
+          size: size,
+          textScale: scale,
+          dark: dark,
+          fresh: true,
+        );
+        await snap('$name-1');
+        await tester.tap(find.text('改一改'));
         await tester.pumpAndSettle();
-        await snap('$name-end');
+        await snap('$name-2');
+        await tapLabel(tester, '头发');
+        await snap('$name-3');
         await tapLabel(tester, '自己选发色');
-        await snap('$name-colour');
+        await snap('$name-4');
       });
     }
 
     testWidgets('sheet', skip: !isUpdatingUiShots, (tester) async {
-      setSize(tester, const Size(1280, 800));
+      setSize(tester, const Size(1280, 1200));
       await tester.pumpWidget(
         host(
           GridView.count(
             crossAxisCount: 8,
             childAspectRatio: 4 / 5,
             children: [
-              for (var i = 0; i < 32; i++)
-                AvatarPicture(
-                  look: AvatarLook.random(Random(i)).copyWith(
-                    hairstyle: AvatarHairstyle.values[i % 8],
-                    feature: AvatarFeature.values[i ~/ 8],
-                    accessory: AvatarAccessory.values[(i + i ~/ 8) % 5],
+              for (final style in AvatarStyle.values)
+                for (var i = 0; i < 8; i++)
+                  AvatarPicture(
+                    look: AvatarStyle.randomLook(
+                      style: style,
+                      random: Random(i),
+                    ),
                   ),
-                ),
             ],
           ),
         ),
       );
       await snap('sheet');
+    });
+
+    testWidgets('parts', skip: !isUpdatingUiShots, (tester) async {
+      setSize(tester, const Size(1680, 1500));
+      final base = AvatarLook(
+        parts: const {AvatarSlot.eyes: 'big', AvatarSlot.hat: 'none'},
+      ).withColor(AvatarTint.hair, const Color(0xFFB4472E));
+      await tester.pumpWidget(
+        host(
+          GridView.count(
+            crossAxisCount: 14,
+            childAspectRatio: 4 / 5,
+            children: [
+              for (final MapEntry(key: slot, value: parts)
+                  in avatarParts.entries)
+                for (final part in parts)
+                  AvatarPicture(
+                    look: slot.many
+                        ? base.withExtras([part.id])
+                        : base.withPart(slot, part.id),
+                  ),
+            ],
+          ),
+        ),
+      );
+      await snap('parts');
     });
   });
 }

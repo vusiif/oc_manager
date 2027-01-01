@@ -21,6 +21,12 @@ class UiDialog extends StatelessWidget {
   final bool scrollable;
   final VoidCallback? onClose;
 
+  /// Shows a back arrow before the title, for a dialog with several steps.
+  final VoidCallback? onBack;
+
+  /// A lesser action at the other end of the action bar.
+  final Widget? leadingAction;
+
   const UiDialog({
     super.key,
     required this.title,
@@ -31,7 +37,19 @@ class UiDialog extends StatelessWidget {
     this.locked = false,
     this.scrollable = true,
     this.onClose,
+    this.onBack,
+    this.leadingAction,
   });
+
+  /// Side by side, or below each other when that does not fit.
+  Widget _withLeading(Widget actions) => leadingAction == null
+      ? actions
+      : Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: AppUiSpace.s8,
+          runSpacing: AppUiSpace.s8,
+          children: [leadingAction!, actions],
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -46,9 +64,15 @@ class UiDialog extends StatelessWidget {
         minHeight: AppUiSize.dialogHeaderMinHeight,
       ),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(hPad, 14, 12, 6),
+        padding: EdgeInsets.fromLTRB(onBack == null ? hPad : 6, 14, 12, 6),
         child: Row(
           children: [
+            if (onBack != null)
+              UiIconButton(
+                icon: UiIconName.back,
+                semanticLabel: '返回',
+                onPressed: onBack,
+              ),
             Expanded(
               child: Text(
                 title,
@@ -90,11 +114,13 @@ class UiDialog extends StatelessWidget {
             ),
             child: Padding(
               padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 18),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: AppUiSpace.s8,
-                runSpacing: AppUiSpace.s8,
-                children: actions!,
+              child: _withLeading(
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: AppUiSpace.s8,
+                  runSpacing: AppUiSpace.s8,
+                  children: actions!,
+                ),
               ),
             ),
           )
