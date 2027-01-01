@@ -8,10 +8,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:oc_manager/core/avatar/avatar_coloring.dart';
+import 'package:oc_manager/core/avatar/avatar_gender.dart';
 import 'package:oc_manager/core/avatar/avatar_look.dart';
 import 'package:oc_manager/core/avatar/avatar_painter.dart';
 import 'package:oc_manager/core/avatar/avatar_parts.dart';
 import 'package:oc_manager/core/avatar/avatar_png.dart';
+import 'package:oc_manager/core/avatar/avatar_profile.dart';
 import 'package:oc_manager/core/avatar/avatar_templates.dart';
 import 'package:oc_manager/core/design/ui/ui.dart';
 import 'package:oc_manager/core/storage/image_storage_service.dart';
@@ -174,7 +177,8 @@ void main() {
     expect(first, hasLength(AvatarTemplate.values.length));
     for (final template in AvatarTemplate.values) {
       final looks = {
-        for (var seed = 0; seed < 40; seed++) template.look(Random(seed)),
+        for (var seed = 0; seed < 40; seed++)
+          template.look(random: Random(seed)),
       };
       expect(looks.length, greaterThan(15), reason: template.label);
       for (final look in looks) {
@@ -216,6 +220,184 @@ void main() {
         expect(find([word]), [template], reason: word);
       }
     }
+  });
+
+  test('hair and clothes follow the gender somebody wrote', () {
+    for (final (text, gender) in const [
+      ('男', AvatarGender.male),
+      ('男性', AvatarGender.male),
+      ('Male', AvatarGender.male),
+      ('女', AvatarGender.female),
+      ('少女', AvatarGender.female),
+      ('female', AvatarGender.female),
+      ('', null),
+      ('无', null),
+      ('男女皆可', null),
+      ('秘密', null),
+    ]) {
+      expect(AvatarGender.of(text), gender, reason: text);
+    }
+    expect(AvatarGender.of('', ['王子']), AvatarGender.male);
+    expect(AvatarGender.of('', ['猫娘']), AvatarGender.female);
+    expect(AvatarGender.of('男', ['猫娘']), AvatarGender.male);
+
+    for (var seed = 0; seed < 100; seed++) {
+      for (final (gender, looks) in [
+        for (final gender in AvatarGender.values)
+          (
+            gender,
+            [
+              AvatarStyle.randomLook(gender: gender, random: Random(seed)),
+              for (final template in AvatarTemplate.values)
+                template.look(
+                  gender: gender,
+                  random: seed == 0 ? null : Random(seed),
+                ),
+            ],
+          ),
+      ]) {
+        for (final look in looks) {
+          final rear = look.partId(AvatarSlot.rear);
+          if (gender == AvatarGender.male) {
+            expect(['short', 'flip', 'tail', 'high'], contains(rear));
+            expect([
+              'sailor',
+              'maid',
+            ], isNot(contains(look.partId(AvatarSlot.clothes))));
+          } else {
+            expect(rear, isNot('short'));
+            expect(look.partId(AvatarSlot.beard), 'none');
+            expect(look.isBare, isFalse);
+          }
+        }
+      }
+    }
+    // What makes the character stays.
+    final boy = AvatarTemplate.catGirl.look(gender: AvatarGender.male);
+    expect(boy.partId(AvatarSlot.ears), 'cat');
+    expect(boy.partId(AvatarSlot.rear), 'short');
+    expect(AvatarTemplate.catGirl.labelFor(AvatarGender.male), '猫耳少年');
+  });
+
+  group('colours in a profile', () {
+    const silver = Color(0xFFE9E6EE), black = Color(0xFF1E2126);
+    const gold = Color(0xFFE0B45C), redEye = Color(0xFFA3263B);
+    const blueEye = Color(0xFF2F78B8), goldEye = Color(0xFFC8941A);
+
+    Map<AvatarTint, Color> text(String text) =>
+        AvatarColoring.read(texts: [text]).colors;
+    Map<AvatarTint, Color> field(String name, String value) =>
+        AvatarColoring.read(fields: [(name, value)]).colors;
+
+    test('are found in ordinary sentences', () {
+      for (final (words, hair, eye) in const [
+        ('银发红瞳', silver, redEye),
+        ('金发碧眼的少女', gold, Color(0xFF2F8A80)),
+        ('一头银白色的及腰长发，红色的眼睛', silver, redEye),
+        ('头发是黑色，眼睛为蓝色', black, blueEye),
+        ('黑长直，赤瞳', black, redEye),
+        ('乌黑的长发', black, null),
+        ('白毛', silver, null),
+        ('金色双马尾', gold, null),
+        ('血红色的竖瞳', null, Color(0xFF8E1F2D)),
+        ('黑发红眼', black, redEye),
+        ('头发银白色，眼睛蓝色。', silver, blueEye),
+        ('红棕色短发', Color(0xFFB4472E), null),
+      ]) {
+        expect(text(words), {
+          AvatarTint.hair: ?hair,
+          AvatarTint.eye: ?eye,
+        }, reason: words);
+      }
+      expect(text('皮肤白皙'), {AvatarTint.skin: const Color(0xFFFBE6D8)});
+      expect(text('小麦色的皮肤'), {AvatarTint.skin: const Color(0xFFCF9C78)});
+      expect(text('黑皮少年'), {AvatarTint.skin: const Color(0xFF75492F)});
+    });
+
+    test('are not made up', () {
+      for (final words in const [
+        '',
+        '穿着红色的外套',
+        '红衣少女发呆',
+        '戴着黑色发带和黑框眼镜',
+        '他翻了个白眼',
+        '深夜的黑，发现了金色的怀表',
+        '黑皮鞋',
+        '熬出了黑眼圈',
+        '讨厌银发',
+        '有个银发的哥哥',
+        '面色苍白',
+        '长发红衣，双眼红肿',
+        '流血发烧',
+        '等着奖金发放',
+        '左眼戴着黑色眼罩',
+        '青眼有加的黄毛丫头',
+      ]) {
+        expect(text(words), isEmpty, reason: words);
+      }
+    });
+
+    test('need no name in a field of their own', () {
+      expect(field('发色', '银'), {AvatarTint.hair: silver});
+      expect(field('瞳色', '红色'), {AvatarTint.eye: redEye});
+      expect(field('肤色', '偏白'), {AvatarTint.skin: const Color(0xFFFBE6D8)});
+      expect(field('发色', '#123456'), {
+        AvatarTint.hair: const Color(0xFF123456),
+      });
+      expect(field('头发', '戴金色发卡，黑色'), {AvatarTint.hair: black});
+      expect(field('眼睛', '黑框眼镜'), isEmpty);
+      expect(field('喜欢的颜色', '红色'), isEmpty);
+      // The own field counts more than the biography.
+      expect(
+        AvatarColoring.read(
+          fields: const [('外貌', '黑发'), ('发色', '金色')],
+          texts: const ['银发红瞳'],
+        ).colors,
+        {AvatarTint.hair: gold, AvatarTint.eye: redEye},
+      );
+    });
+
+    test('tell streaks and odd eyes apart', () {
+      const blue = Color(0xFF3F6FB8);
+      for (final colors in [
+        text('黑发，挑染蓝色'),
+        text('黑色长发，有蓝色的挑染'),
+        field('发色', '黑色挑染蓝色'),
+      ]) {
+        expect(colors, {AvatarTint.hair: black, AvatarTint.streak: blue});
+      }
+      // The left eye of the person is on the right of the picture.
+      for (final colors in [
+        text('左眼金色，右眼蓝色'),
+        text('金蓝异色瞳'),
+        field('瞳色', '左金右蓝'),
+        text('蓝色的眼睛，左眼是金色'),
+      ]) {
+        expect(colors, {AvatarTint.eye: blueEye, AvatarTint.otherEye: goldEye});
+      }
+    });
+
+    test('every shade can be told from the skin', () {
+      for (final word in const ['深蓝', '浅蓝', '淡紫', '墨绿', '粉紫']) {
+        final colors = text('$word色的头发');
+        expect(colors.keys, [AvatarTint.hair], reason: word);
+      }
+      expect(text('深蓝色的头发'), isNot(text('浅蓝色的头发')));
+    });
+  });
+
+  testWidgets('a copied picture can still be changed', (tester) async {
+    // Backups and packages copy the file when they are restored.
+    await tester.runAsync(() async {
+      final storage = ImageStorageService.instance;
+      final first = await storage.resolveImageFile(
+        await storage.saveAvatarBytes(bytes: await renderAvatarPng(_sample)),
+      );
+      final copy = await storage.resolveImageFile(
+        await storage.saveAvatarImage(sourcePath: first!.path),
+      );
+      expect(await readAvatarLook(copy!), _sample);
+    });
   });
 
   testWidgets('the picture is a valid PNG that keeps the choices', (
@@ -323,7 +505,7 @@ void main() {
     bool dark = false,
     Future<String> Function(AvatarLook)? onSave,
     bool fresh = false,
-    List<AvatarTemplate> suggested = const [],
+    AvatarProfile profile = const AvatarProfile(),
   }) async {
     setSize(tester, size);
     final saved = <AvatarLook>[];
@@ -337,7 +519,7 @@ void main() {
                 builder: (_) => AvatarMakerDialog(
                   initial: fresh ? null : _sample,
                   random: Random(7),
-                  suggested: suggested,
+                  profile: profile,
                   onSave:
                       onSave ??
                       (look) async {
@@ -473,6 +655,31 @@ void main() {
     await tester.tap(find.text('用这个头像'));
     await tester.pumpAndSettle();
     expect(saved.last, _sample);
+  });
+
+  testWidgets('the colours of a profile stay while varying', (tester) async {
+    final saved = await openDialog(
+      tester,
+      fresh: true,
+      profile: AvatarProfile.read(bio: '银发，左眼金色，右眼蓝色，挑染红色。'),
+    );
+    expect(find.text('发色、挑染、瞳色照着人设来。'), findsOneWidget);
+    await tapLabel(tester, '随机');
+    expect(find.text('发色、挑染、瞳色照着人设来。'), findsOneWidget);
+    await tester.tap(find.text('换一批'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('改一改'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.text('随机换'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('用这个头像'));
+    await tester.pumpAndSettle();
+    expect(saved.single.color(AvatarTint.hair), const Color(0xFFE9E6EE));
+    expect(saved.single.color(AvatarTint.eye), const Color(0xFF2F78B8));
+    expect(saved.single.color(AvatarTint.otherEye), const Color(0xFFC8941A));
+    expect(saved.single.streak, isTrue);
   });
 
   testWidgets('a character can be picked and varied', (tester) async {
@@ -765,7 +972,11 @@ void main() {
           textScale: scale,
           dark: dark,
           fresh: true,
-          suggested: const [AvatarTemplate.vampire, AvatarTemplate.student],
+          profile: AvatarProfile.read(
+            role: '学生',
+            fields: const [('种族', '吸血鬼')],
+            bio: '银发红瞳。',
+          ),
         );
         await snap('$name-1');
         await tester.tap(find.text('改一改'));
@@ -802,16 +1013,23 @@ void main() {
     });
 
     testWidgets('templates', skip: !isUpdatingUiShots, (tester) async {
-      setSize(tester, const Size(1760, 1000));
+      setSize(tester, const Size(1760, 1600));
       await tester.pumpWidget(
         host(
           GridView.count(
             crossAxisCount: 11,
             childAspectRatio: 4 / 5,
             children: [
-              for (final random in [null, Random(3)])
+              for (final (random, gender) in [
+                (null, null),
+                (null, AvatarGender.male),
+                (Random(3), AvatarGender.male),
+                (null, AvatarGender.female),
+              ])
                 for (final template in AvatarTemplate.values)
-                  AvatarPicture(look: template.look(random)),
+                  AvatarPicture(
+                    look: template.look(random: random, gender: gender),
+                  ),
             ],
           ),
         ),

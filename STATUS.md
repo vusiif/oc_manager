@@ -11,8 +11,8 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.3.0+7`（已发布，3.0.0 开发中） | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **779 项通过、0 失败**（另有 123 项截图测试默认跳过） | 2027-01-01 实测；截图测试单独运行 192 项通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（398 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **787 项通过、0 失败**（另有 123 项截图测试默认跳过） | 2027-01-01 实测；截图测试单独运行 192 项通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（401 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
@@ -22,6 +22,8 @@
 ### [2027-01-01] 头像的常见角色模板（AVATAR-001，分支 `feat/avatar-templates`，Schema 保持 v17）
 - **常见角色**：第一屏先列出 22 种带名字的角色（猫娘、吸血鬼、骑士、女仆等），“换一批”和“随机换”只变发型、表情与配色，角色特征不变；数据在 [`avatar_templates.dart`](lib/core/avatar/avatar_templates.dart)。
 - **按人设排序**：种族、身份、标签里提到的角色排在最前，其次是简介；“吸血鬼猎人”“讨厌吸血鬼”这类说法不算。只在本机比对。
+- **发型和衣服跟着性别**：人物写了男或女，模板与随机搭配就先给相应的发型和衣服，名字也跟着变（猫耳少年、王子、执事等）；没写性别时看种族、身份和标签，仍看不出就不限。只影响推荐，“改一改”里部件照旧全有。规则在 [`avatar_gender.dart`](lib/core/avatar/avatar_gender.dart)。
+- **从人设读颜色**：资料里写的发色、挑染、瞳色（含两眼异色）和肤色直接用上，“换一批”和“随机换”也保持；专门的字段（发色、瞳色等）优先于标签、身份与简介。规则在 [`avatar_coloring.dart`](lib/core/avatar/avatar_coloring.dart)，人设的读取统一在 [`avatar_profile.dart`](lib/core/avatar/avatar_profile.dart)。
 - **新部件**：高领披风、女仆装、光环、女仆头饰，共 115 个。
 - **验证**：[`avatar_maker_test.dart`](test/avatar_maker_test.dart)；测试数见上表。真机未测。
 

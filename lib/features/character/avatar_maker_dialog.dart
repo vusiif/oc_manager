@@ -6,6 +6,7 @@ import '../../core/avatar/avatar_look.dart';
 import '../../core/avatar/avatar_painter.dart';
 import '../../core/avatar/avatar_parts.dart';
 import '../../core/avatar/avatar_png.dart';
+import '../../core/avatar/avatar_profile.dart';
 import '../../core/avatar/avatar_templates.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/storage/image_storage_service.dart';
@@ -13,13 +14,13 @@ import 'avatar_color_dialog.dart';
 
 /// Opens "捏一个头像" and returns the stored path of the finished picture, or
 /// null when cancelled. An avatar made here before can be changed further;
-/// otherwise the user starts by picking one of several finished ones, where
-/// the [suggested] characters come first.
+/// otherwise the user starts by picking one of several finished ones, which
+/// follow what the [profile] says.
 Future<String?> showAvatarMakerDialog({
   required BuildContext context,
   int? characterId,
   String? currentPath,
-  List<AvatarTemplate> suggested = const [],
+  AvatarProfile profile = const AvatarProfile(),
 }) async {
   AvatarLook? look;
   final file = await ImageStorageService.instance.resolveImageFile(currentPath);
@@ -29,7 +30,7 @@ Future<String?> showAvatarMakerDialog({
     context: context,
     builder: (_) => AvatarMakerDialog(
       initial: look,
-      suggested: suggested,
+      profile: profile,
       onSave: (look) async => ImageStorageService.instance.saveAvatarBytes(
         bytes: await renderAvatarPng(look),
         characterId: characterId,
@@ -137,8 +138,9 @@ class AvatarMakerDialog extends StatefulWidget {
   /// The avatar to change further; null to start with a choice of new ones.
   final AvatarLook? initial;
 
-  /// Characters that fit the person, shown before the others.
-  final List<AvatarTemplate> suggested;
+  /// What is known about the person. Only decides what is offered: everything
+  /// can still be changed.
+  final AvatarProfile profile;
 
   /// Stores the picture and returns its path.
   final Future<String> Function(AvatarLook look) onSave;
@@ -149,7 +151,7 @@ class AvatarMakerDialog extends StatefulWidget {
   const AvatarMakerDialog({
     super.key,
     this.initial,
-    this.suggested = const [],
+    this.profile = const AvatarProfile(),
     required this.onSave,
     this.random,
   });
@@ -203,21 +205,36 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
     _look = _offers.first.look;
   }
 
+  /// A new avatar for this person: [template], or any in the chosen style.
+  AvatarLook _newLook(AvatarTemplate? template, {bool varied = true}) {
+    final AvatarProfile(:gender, :coloring) = widget.profile;
+    return coloring.applyTo(
+      template?.look(random: varied ? _random : null, gender: gender) ??
+          AvatarStyle.randomLook(
+            style: _style,
+            gender: gender,
+            random: _random,
+          ),
+    );
+  }
+
   /// [varied] asks for other versions of the characters.
   void _deal({bool varied = false}) {
     _offers = [
       ?_own,
       if (_showsTemplates)
-        for (final template in {...widget.suggested, ...AvatarTemplate.values})
+        for (final template in {
+          ...widget.profile.templates,
+          ...AvatarTemplate.values,
+        })
           _Offer(
-            template.look(varied ? _random : null),
+            _newLook(template, varied: varied),
             template,
-            template.label,
+            template.labelFor(widget.profile.gender),
           )
       else
         // Three rows of three on a phone; a wide window shows two rows of four.
-        for (var i = _own == null ? 0 : 1; i < 9; i++)
-          _Offer(AvatarStyle.randomLook(style: _style, random: _random)),
+        for (var i = _own == null ? 0 : 1; i < 9; i++) _Offer(_newLook(null)),
     ];
     _picked = 0;
   }
@@ -267,9 +284,7 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
 
   /// Everything new except for what is locked.
   void _shuffle() {
-    final next =
-        _template?.look(_random) ??
-        AvatarStyle.randomLook(style: _style, random: _random);
+    final next = _newLook(_template);
     var look = _look;
     for (final group in [
       for (final page in _pages) ...[...page.groups, ...page.more],
@@ -282,7 +297,7 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
       }
       if (group.isStreak) look = look.withStreak(next.streak);
       for (final tint in group.tints) {
-        look = tint == AvatarTint.otherEye
+        look = tint == AvatarTint.otherEye && !next.hasOddEyes
             ? look.withoutOddEyes()
             : look.withColor(tint, next.color(tint));
       }
@@ -437,13 +452,14 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
               ],
             ),
           ),
-          if (_showsTemplates && widget.suggested.isNotEmpty)
+          if (describeAvatarProfile(
+                widget.profile,
+                withTemplates: _showsTemplates,
+              )
+              case final text?)
             Padding(
               padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
-              child: Text(
-                '根据人设，把${widget.suggested.map((t) => t.label).join('、')}放在了前面。',
-                style: AppUiType.caption(context.uiColors),
-              ),
+              child: Text(text, style: AppUiType.caption(context.uiColors)),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 8, 6, 14),

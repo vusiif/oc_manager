@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'avatar_gender.dart';
 import 'avatar_look.dart';
 
 /// Familiar kinds of characters, ready to use. The first entry of every list
@@ -298,7 +299,7 @@ enum AvatarTemplate {
   ),
   princess(
     '公主',
-    ['公主', '王女', '皇女', '女王', 'princess'],
+    ['公主', '王女', '皇女', '女王', '王子', '皇子', '国王', 'princess'],
     {
       AvatarSlot.hat: ['crown'],
       AvatarSlot.eyes: ['big', 'almond'],
@@ -319,7 +320,7 @@ enum AvatarTemplate {
   ),
   maid(
     '女仆',
-    ['女仆', '侍女', '女佣', 'maid'],
+    ['女仆', '侍女', '女佣', '执事', '管家', 'maid'],
     {
       AvatarSlot.hat: ['maid'],
       AvatarSlot.clothes: ['maid'],
@@ -559,18 +560,42 @@ enum AvatarTemplate {
         .join('|'),
   );
 
+  String labelFor(AvatarGender? gender) => switch ((this, gender)) {
+    (catGirl, AvatarGender.male) => '猫耳少年',
+    (bunnyGirl, AvatarGender.male) => '兔耳少年',
+    (dogBoy, AvatarGender.female) => '犬耳娘',
+    (witch, AvatarGender.male) => '巫师',
+    (princess, AvatarGender.male) => '王子',
+    (maid, AvatarGender.male) => '执事',
+    (wanderer, AvatarGender.female) => '女侠',
+    _ => label,
+  };
+
   /// The look shown at first, or a variation when [random] is given.
-  AvatarLook look([Random? random]) {
+  AvatarLook look({Random? random, AvatarGender? gender}) {
+    final parts = this == maid && gender == AvatarGender.male
+        ? {
+            ...this.parts,
+            AvatarSlot.clothes: const ['suit'],
+            AvatarSlot.hat: const ['none'],
+          }
+        : this.parts;
     T one<T>(List<T> list) =>
         random == null ? list.first : list[random.nextInt(list.length)];
-    final outfit = one(outfits);
+    final isPrince = this == princess && gender == AvatarGender.male;
+    // The pink dress is the princess's own.
+    final outfit = one(isPrince ? outfits.reversed.take(2).toList() : outfits);
     return AvatarLook(
       parts: {
         AvatarSlot.eyes: 'big',
         AvatarSlot.nose: 'dot',
-        for (final MapEntry(:key, :value) in parts.entries) key: one(value),
+        for (final MapEntry(:key, :value) in parts.entries)
+          key: one(gender?.suitable(key, value) ?? value),
+        // Characters that leave the hair open.
+        if (gender != null && !parts.containsKey(AvatarSlot.rear))
+          AvatarSlot.rear: one(gender.suitable(AvatarSlot.rear, const [])),
       },
-      extras: extras,
+      extras: isPrince ? const [] : extras,
       streak: streak.isNotEmpty,
       colors: {
         AvatarTint.skin: Color(one(skin)),

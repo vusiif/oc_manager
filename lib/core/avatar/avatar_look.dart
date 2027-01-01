@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:ui';
 
+import 'avatar_gender.dart';
 import 'avatar_parts.dart';
 
 export 'avatar_parts.dart' show AvatarSlot, AvatarTint;
@@ -360,21 +361,29 @@ enum AvatarStyle {
     required this.outfits,
   });
 
-  static AvatarLook randomLook({AvatarStyle? style, Random? random}) {
+  static AvatarLook randomLook({
+    AvatarStyle? style,
+    AvatarGender? gender,
+    Random? random,
+  }) {
     final r = random ?? Random();
     T one<T>(List<T> list) => list[r.nextInt(list.length)];
     bool chance(double value) => r.nextDouble() < value;
     List<String> ids(AvatarSlot slot) => [
       for (final part in avatarParts[slot]!) part.id,
     ];
+    String suited(AvatarSlot slot, List<String> ids) =>
+        one(gender?.suitable(slot, ids) ?? ids);
     Color tint(AvatarTint tint, [int? count]) =>
         Color(one(tint.presets.sublist(0, count)).$1);
 
     final s = style ?? one<AvatarStyle>(values);
     final outfit = one(s.outfits);
-    final front = chance(.07)
+    // A shaved head is left to men and to those who choose it.
+    final front = chance(.07) && gender != AvatarGender.female
         ? one(const ['buzz', 'buzz', 'bald'])
-        : one(
+        : suited(
+            AvatarSlot.front,
             s.fronts.isNotEmpty
                 ? s.fronts
                 : [
@@ -398,16 +407,21 @@ enum AvatarStyle {
           ...['phoenix', 'droop', 'half', 'cat', 'happy'],
         ]),
         AvatarSlot.mouth: one([...ids(AvatarSlot.mouth), 'smile']),
-        if (chance(.1)) AvatarSlot.beard: one(ids(AvatarSlot.beard).sublist(1)),
+        if (chance(.1))
+          AvatarSlot.beard: suited(
+            AvatarSlot.beard,
+            ids(AvatarSlot.beard).sublist(1),
+          ),
         AvatarSlot.front: front,
-        AvatarSlot.rear: one(
+        AvatarSlot.rear: suited(
+          AvatarSlot.rear,
           s.rears.isNotEmpty ? s.rears : ids(AvatarSlot.rear),
         ),
         if (horns)
           AvatarSlot.horns: one(s.horns)
         else if (s.ears.isNotEmpty && chance(.5))
           AvatarSlot.ears: one(s.ears),
-        AvatarSlot.clothes: one(s.clothes),
+        AvatarSlot.clothes: suited(AvatarSlot.clothes, s.clothes),
         if (chance(.28)) AvatarSlot.hat: one(s.hats),
         if (s.glasses.isNotEmpty && chance(.2))
           AvatarSlot.glasses: one(s.glasses),
