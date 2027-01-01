@@ -88,7 +88,9 @@ void main() {
         );
 
         expect(find.text('林零'), findsOneWidget);
-        expect(find.text('领航员，第七舰队'), findsOneWidget);
+        expect(find.text('领航员'), findsOneWidget);
+        // Group of the person, and the filter in the character list.
+        expect(find.text('第七舰队'), findsWidgets);
         expect(find.text('定稿'), findsOneWidget);
         expect(find.text('主角'), findsOneWidget);
         expect(find.text('异能者'), findsOneWidget);
@@ -152,18 +154,19 @@ void main() {
         // Fill name, role, select a group, add a custom field (d-08), save
         await tester.enterText(find.byType(TextField).first, '莫斯');
         await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField).at(1), '通讯官');
+        await tester.enterText(find.widgetWithText(TextField, '例如：领航员'), '通讯官');
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('第七舰队').first);
         await tester.tap(find.text('第七舰队').first);
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('添加一项'));
-        await tester.tap(find.text('添加一项'));
+        await tester.ensureVisible(find.text('给这个人加一项'));
+        await tester.tap(find.text('给这个人加一项'));
         await tester.pumpAndSettle();
-        expect(find.text('添加一项资料'), findsOneWidget);
+        expect(find.text('加一项'), findsOneWidget);
 
         await tester.enterText(find.byType(TextField).last, '籍贯');
-        await tester.tap(find.text('添加'));
+        await tester.tap(find.text('加上'));
         await tester.pumpAndSettle();
         expect(find.text('籍贯'), findsOneWidget);
 
@@ -172,7 +175,15 @@ void main() {
 
         // Automatically transitions to reading mode for the newly created character
         expect(find.text('莫斯'), findsOneWidget);
-        expect(find.text('通讯官，第七舰队'), findsOneWidget);
+        expect(find.text('通讯官'), findsOneWidget);
+        final saved = await (db.select(
+          db.characters,
+        )..where((c) => c.name.equals('莫斯'))).getSingle();
+        final groupIds = await db.groupDao.getGroupIdsByCharacter(saved.id);
+        final groups = await (db.select(
+          db.groups,
+        )..where((g) => g.id.isIn(groupIds))).get();
+        expect(groups.map((g) => g.name), ['第七舰队']);
         expect(find.text('编辑'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -379,8 +390,8 @@ void main() {
         );
         await tester.tap(find.text('编辑'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('添加一项'));
-        await tester.tap(find.text('添加一项'));
+        await tester.ensureVisible(find.text('给这个人加一项'));
+        await tester.tap(find.text('给这个人加一项'));
         await tester.pumpAndSettle();
         await snap(tester, '$tag/d-08.png');
       }, skip: !isUpdatingUiShots);

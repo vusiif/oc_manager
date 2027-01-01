@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/avatar/avatar_coloring.dart';
+import '../../core/avatar/avatar_png.dart';
 import '../../core/avatar/avatar_profile.dart';
 import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
+import '../../core/profile/info_table.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../core/storage/image_storage_service.dart';
 import '../../core/util/character_role.dart';
@@ -15,6 +18,7 @@ import '../../providers/backlink_provider.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/group_provider.dart';
+import '../../providers/info_table_provider.dart';
 import '../../providers/lore_provider.dart';
 import '../../providers/relation_provider.dart';
 import '../../providers/story_provider.dart';
@@ -33,9 +37,11 @@ import '../../core/util/tag_color.dart';
 import '../world/world_people_state.dart';
 import 'avatar_maker_dialog.dart';
 import 'character_dialogs.dart';
+import 'character_info_widgets.dart';
 import 'character_poster_dialog.dart';
 import 'character_profile_widgets.dart';
 import 'gallery_lightbox_dialog.dart';
+import 'info_table_dialog.dart';
 
 /// 3.0 Character Detail Page (`d-01`～`d-06`, `d-08`):
 /// - Reading mode (`d-01` / `d-05`): clean two-column desktop / single-column
@@ -80,7 +86,7 @@ class CharacterDetailPage extends ConsumerStatefulWidget {
 
 class _FieldDraft {
   final int keyId;
-  final String fieldName;
+  String fieldName;
   final String fieldType;
   final TextEditingController controller;
 
@@ -136,6 +142,27 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
   final List<_StatDraft> _statDrafts = [];
   int _nextFieldKey = 0;
 
+  /// Gender or role, added to this character although the world's table leaves
+  /// them out.
+  final Set<String> _addedFixedNames = {};
+
+  /// Colours of a new avatar that the details do not mention yet.
+  Map<String, String> _avatarColors = const {};
+
+  InfoTable get _infoTable =>
+      ref.read(infoTableProvider(widget.worldId)).value ?? InfoTable.standard;
+
+  /// Empty places of the table are only there to be filled in.
+  List<_FieldDraft> get _writtenFields {
+    final offered = _infoTable.names.toSet();
+    return [
+      for (final f in _fieldDrafts)
+        if (f.controller.text.trim().isNotEmpty ||
+            !offered.contains(f.fieldName))
+          f,
+    ];
+  }
+
   String? _nameError;
   String _initialSnapshot = '';
 
@@ -178,6 +205,8 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     _selectedTagIds.clear();
     _nameError = null;
     _isSaving = false;
+    _addedFixedNames.clear();
+    _avatarColors = const {};
     if (isNew) {
       _isEditing = true;
       _draftLoaded = true;
@@ -246,7 +275,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       'groups': groups,
       'tags': tags,
       'fields': [
-        for (final f in _fieldDrafts)
+        for (final f in _writtenFields)
           [f.fieldName, f.fieldType, f.controller.text],
       ],
       'stats': [
@@ -271,6 +300,18 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     widget.onEditingChanged?.call(true);
   }
 
+  /// An older "职业" counts as the role, unless the table has a place for it.
+  static CharacterField? _roleFieldOf(
+    List<CharacterField> fields,
+    InfoTable table,
+  ) {
+    final field = findCharacterRoleField(fields);
+    return field?.fieldName == kLegacyCharacterRoleFieldName &&
+            table.names.contains(kLegacyCharacterRoleFieldName)
+        ? null
+        : field;
+  }
+
   Future<void> _loadDraftFromDb() async {
     final charId = widget.characterId;
     if (charId == null) return;
@@ -280,12 +321,14 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     final stats = await db.characterDao.getCharacterStats(charId);
     final groupIds = await db.groupDao.getGroupIdsByCharacter(charId);
     final tags = await db.tagDao.getTagsByCharacter(charId);
+    final table = await ref.read(infoTableProvider(widget.worldId).future);
     if (!mounted) return;
 
-    final roleField = findCharacterRoleField(fields);
+    final roleField = _roleFieldOf(fields, table);
     final otherFields = fields.where((f) => f.id != roleField?.id).toList();
 
     _clearFieldDrafts();
+    _addedFixedNames.clear();
     _nameCtrl.text = character.name;
     _roleCtrl.text = roleField?.value ?? '';
     _genderCtrl.text = character.gender;
@@ -414,7 +457,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
             groupIds: _selectedGroupIds.toList(),
             tagIds: _selectedTagIds.toList(),
             fields: [
-              for (final f in _fieldDrafts)
+              for (final f in _writtenFields)
                 (
                   fieldName: f.fieldName,
                   fieldType: f.fieldType,
@@ -602,7 +645,12 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       currentPath: _avatarPath,
       profile: profile,
     );
-    if (path != null && mounted) setState(() => _avatarPath = path);
+    if (path == null || !mounted) return;
+    setState(() => _avatarPath = path);
+    await _offerAvatarColors(path, {
+      for (final f in _fieldDrafts)
+        if (f.controller.text.trim().isNotEmpty) f.fieldName,
+    });
   }
 
   /// From the reading page: the new avatar is saved at once and can be undone.
@@ -636,7 +684,12 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 done,
                 actionLabel: undo ? '撤销' : null,
                 onAction: undo
-                    ? () => change(character.avatarPath, '已撤销')
+                    ? () {
+                        if (mounted) {
+                          setState(() => _avatarColors = const {});
+                        }
+                        change(character.avatarPath, '已撤销');
+                      }
                     : null,
               ),
               onError: (Object e) => showUiToastOn(
@@ -645,7 +698,61 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
               ),
             );
     await change(path, '头像已换好', undo: true);
+    if (!mounted || widget.characterId != character.id) return;
+    await _offerAvatarColors(path, {
+      for (final f in fields)
+        if (f.value?.trim().isNotEmpty ?? false) f.fieldName,
+    });
   }
+
+  /// Asks about the colours the table has a place for and nobody wrote yet.
+  Future<void> _offerAvatarColors(String path, Set<String> written) async {
+    final charId = widget.characterId;
+    final file = await ImageStorageService.instance.resolveImageFile(path);
+    final look = file == null ? null : await readAvatarLook(file);
+    final table = await ref.read(infoTableProvider(widget.worldId).future);
+    if (look == null || !mounted || widget.characterId != charId) return;
+    setState(
+      () => _avatarColors = {
+        for (final e in AvatarColoring.describe(look).entries)
+          if (table.names.contains(e.key) && !written.contains(e.key))
+            e.key: e.value,
+      },
+    );
+  }
+
+  Future<void> _fillAvatarColors() async {
+    final values = _avatarColors;
+    setState(() => _avatarColors = const {});
+    if (_isEditing) {
+      for (final f in _fieldDrafts) {
+        if (f.controller.text.trim().isEmpty) {
+          f.controller.text = values[f.fieldName] ?? '';
+        }
+      }
+      return;
+    }
+    try {
+      await ref
+          .read(infoTableActionsProvider)
+          .fillEmpty(widget.characterId!, values);
+      // No message: it would take the place of the avatar's "撤销".
+    } catch (e) {
+      if (!mounted) return;
+      showUiToast(
+        context,
+        e is WorldLockedException ? e.toString() : '资料没有填进去：$e',
+      );
+    }
+  }
+
+  Widget? _buildAvatarColorPrompt() => _avatarColors.isEmpty
+      ? null
+      : AvatarFillPrompt(
+          values: _avatarColors,
+          onFill: _fillAvatarColors,
+          onDismiss: () => setState(() => _avatarColors = const {}),
+        );
 
   Future<void> _pickAvatarForEdit() async {
     try {
@@ -665,19 +772,165 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
   }
 
   Future<void> _handleAddField() async {
-    final existingNames = _fieldDrafts.map((f) => f.fieldName).toSet();
-    final res = await showAddFieldDialog(context, existingNames: existingNames);
-    if (res == null || !mounted) return;
+    final table = _infoTable;
+    final result = await showAddInfoDialog(
+      context,
+      table: table,
+      taken: {
+        ...table.names,
+        ..._fieldDrafts.map((f) => f.fieldName),
+        if (_genderCtrl.text.trim().isNotEmpty) kCharacterGenderFieldName,
+        if (_roleCtrl.text.trim().isNotEmpty) kCharacterRoleFieldName,
+        ..._addedFixedNames,
+      },
+    );
+    if (result == null || !mounted) return;
+    if (result.forAll) {
+      try {
+        await ref
+            .read(infoTableActionsProvider)
+            .save(widget.worldId, table.withName(result.name));
+      } catch (e) {
+        if (!mounted) return;
+        showUiToast(
+          context,
+          e is WorldLockedException ? e.toString() : '表头没有保存：$e',
+        );
+      }
+      return;
+    }
     setState(() {
+      if (kFixedInfoNames.contains(result.name)) {
+        _addedFixedNames.add(result.name);
+      } else {
+        _fieldDrafts.add(
+          _FieldDraft(
+            keyId: _nextFieldKey++,
+            fieldName: result.name,
+            fieldType: 'text',
+            value: '',
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> _openInfoTable() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final change = await showInfoTableDialog(
+      context,
+      ref,
+      worldId: widget.worldId,
+    );
+    if (change == null || !mounted) return;
+    // What is being written here follows a new name, like what is stored.
+    final wasDirty = isDirty;
+    final names = {for (final f in _fieldDrafts) f.fieldName};
+    final moved = <(_FieldDraft, String)>[];
+    setState(() {
+      for (final f in _fieldDrafts) {
+        final to = change.renamed[f.fieldName];
+        if (to == null || names.contains(to)) continue;
+        moved.add((f, f.fieldName));
+        f.fieldName = to;
+      }
+    });
+    await ref.read(infoTableProvider(widget.worldId).future);
+    if (!mounted) return;
+    if (!wasDirty) _initialSnapshot = _captureDraftSignature();
+    if (messenger == null) return;
+    showUiToastOn(
+      messenger,
+      '这个世界的人物都换成这套表头了',
+      actionLabel: '撤销',
+      onAction: () async {
+        try {
+          await change.undo();
+        } catch (e) {
+          showUiToastOn(messenger, '没有撤销：$e');
+          return;
+        }
+        if (!mounted) return;
+        final wasDirty = isDirty;
+        setState(() {
+          for (final (f, name) in moved) {
+            if (_fieldDrafts.contains(f)) f.fieldName = name;
+          }
+        });
+        await ref.read(infoTableProvider(widget.worldId).future);
+        if (mounted && !wasDirty) _initialSnapshot = _captureDraftSignature();
+      },
+    );
+  }
+
+  /// Everything to fill in, in the order of the world's table.
+  List<InfoSection<InfoCell>> _infoCells(InfoTable table) {
+    final offered = table.names.toSet();
+    for (final name in offered.difference(kFixedInfoNames)) {
+      if (_fieldDrafts.any((f) => f.fieldName == name)) continue;
       _fieldDrafts.add(
         _FieldDraft(
           keyId: _nextFieldKey++,
-          fieldName: res.name,
-          fieldType: res.fieldType,
+          fieldName: name,
+          fieldType: 'text',
           value: '',
         ),
       );
+    }
+    final seen = <String>{};
+    return table.arrange([
+      for (final (name, controller) in [
+        (kCharacterGenderFieldName, _genderCtrl),
+        (kCharacterRoleFieldName, _roleCtrl),
+      ])
+        if (offered.contains(name) ||
+            _addedFixedNames.contains(name) ||
+            controller.text.trim().isNotEmpty)
+          InfoCell(
+            id: name,
+            name: name,
+            controller: controller,
+            onRemove: offered.contains(name)
+                ? null
+                : () => setState(() {
+                    controller.clear();
+                    _addedFixedNames.remove(name);
+                  }),
+          ),
+      for (final f in _fieldDrafts)
+        // Gender and role have their place above; older data may hold another.
+        if (!kFixedInfoNames.contains(f.fieldName) ||
+            f.controller.text.isNotEmpty)
+          InfoCell(
+            id: f.keyId,
+            name: f.fieldName,
+            controller: f.controller,
+            isNumber: f.fieldType == 'number',
+            onRemove: seen.add(f.fieldName) && offered.contains(f.fieldName)
+                ? null
+                : () => _removeField(f),
+          ),
+    ], (cell) => cell.name);
+  }
+
+  void _removeField(_FieldDraft field) {
+    final index = _fieldDrafts.indexOf(field);
+    setState(() {
+      _fieldDrafts.removeAt(index);
+      _removedFieldDrafts.add(field);
     });
+    if (field.controller.text.trim().isEmpty) return;
+    showUiToast(
+      context,
+      '去掉了“${field.fieldName}”',
+      actionLabel: '撤销',
+      onAction: () {
+        if (!mounted || !_removedFieldDrafts.remove(field)) return;
+        setState(
+          () => _fieldDrafts.insert(index.clamp(0, _fieldDrafts.length), field),
+        );
+      },
+    );
   }
 
   Future<void> _openApplyTemplateMenu() async {
@@ -705,7 +958,7 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 templateFieldsProvider(tpl.id).future,
               );
               if (!mounted) return;
-              final existing = _fieldDrafts.map((f) => f.fieldName).toSet();
+              final existing = _writtenFields.map((f) => f.fieldName).toSet();
               var added = 0;
               // The template's role goes into the "身份" input above.
               final tplNames = {for (final f in tplFields) f.fieldName};
@@ -722,7 +975,24 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                     }
                     continue;
                   }
-                  if (existing.add(f.fieldName)) {
+                  if (f.fieldName == kCharacterGenderFieldName) {
+                    final value = f.defaultValue?.trim() ?? '';
+                    if (_genderCtrl.text.trim().isEmpty && value.isNotEmpty) {
+                      _genderCtrl.text = value;
+                      added++;
+                    }
+                    continue;
+                  }
+                  if (!existing.add(f.fieldName)) continue;
+                  final empty = _fieldDrafts
+                      .where((d) => d.fieldName == f.fieldName)
+                      .firstOrNull;
+                  if (empty != null) {
+                    final value = f.defaultValue?.trim() ?? '';
+                    if (value.isEmpty) continue;
+                    empty.controller.text = value;
+                    added++;
+                  } else {
                     _fieldDrafts.add(
                       _FieldDraft(
                         keyId: _nextFieldKey++,
@@ -1129,7 +1399,10 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       ),
     );
 
-    final roleField = findCharacterRoleField(fields);
+    final table =
+        ref.watch(infoTableProvider(widget.worldId)).value ??
+        InfoTable.standard;
+    final roleField = _roleFieldOf(fields, table);
     final role = roleField?.value?.trim() ?? '';
 
     final groupsById = {for (final g in groups) g.id: g};
@@ -1137,17 +1410,28 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
       for (final gid in charGroupIds)
         if (groupsById[gid] != null) groupsById[gid]!.name,
     ];
-    final leadText = [if (role.isNotEmpty) role, ...groupNames].join('，');
-
     final status = CharacterCreationStatus.find(character.status);
 
-    final facts = <({String label, String value})>[
-      if (character.gender.trim().isNotEmpty)
-        (label: '性别', value: character.gender.trim()),
-      for (final f in fields)
-        if (f.id != roleField?.id && (f.value?.trim().isNotEmpty ?? false))
-          (label: f.fieldName, value: f.value!.trim()),
-    ];
+    const groupsName = '分组';
+    final roleIndex = table.rows.indexWhere(
+      (row) => !row.isHeading && row.name == kCharacterRoleFieldName,
+    );
+    final facts =
+        InfoTable(
+          [...table.rows]..insert(
+            roleIndex >= 0 || table.rows.isEmpty ? roleIndex + 1 : 1,
+            (name: groupsName, isHeading: false),
+          ),
+        ).arrange<InfoFact>([
+          if (character.gender.trim().isNotEmpty)
+            (name: kCharacterGenderFieldName, value: character.gender.trim()),
+          if (role.isNotEmpty) (name: kCharacterRoleFieldName, value: role),
+          if (groupNames.isNotEmpty)
+            (name: groupsName, value: groupNames.join('、')),
+          for (final f in fields)
+            if (f.id != roleField?.id && (f.value?.trim().isNotEmpty ?? false))
+              (name: f.fieldName, value: f.value!.trim()),
+        ], (fact) => fact.name);
 
     final charsById = {for (final ch in worldChars) ch.id: ch};
     final validRelations = relations.where((r) {
@@ -1169,30 +1453,36 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
         (storySummary?.appearances.isEmpty ?? true) &&
         backlinks.isEmpty;
 
+    final hasAvatar = character.avatarPath?.trim().isNotEmpty ?? false;
     final aside = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        AspectRatio(
-          aspectRatio: isWide ? 4 / 5 : 1,
-          child: CharacterPortraitImage(
-            avatarPath: character.avatarPath,
-            borderRadius: AppUiRadius.dialog,
+        CharacterInfoCard(
+          portrait: AspectRatio(
+            aspectRatio: isWide ? 4 / 5 : 1,
+            child: CharacterPortraitImage(
+              avatarPath: character.avatarPath,
+              borderRadius: 0,
+            ),
           ),
+          portraitAction: isLocked
+              ? null
+              : hasAvatar
+              ? _buildAvatarColorPrompt()
+              : UiButton.quiet(
+                  label: '没有图片？捏一个头像',
+                  expand: true,
+                  onPressed: () => _makeAvatarInstant(character),
+                ),
+          sections: facts,
         ),
         const SizedBox(height: 12),
-        if (!isLocked && (character.avatarPath?.trim().isEmpty ?? true))
-          UiButton.quiet(
-            label: '没有图片？捏一个头像',
-            expand: true,
-            onPressed: () => _makeAvatarInstant(character),
-          )
-        else
-          CharacterPaletteDots(avatarPath: character.avatarPath),
+        if (hasAvatar) CharacterPaletteDots(avatarPath: character.avatarPath),
       ],
     );
 
-    final details = Column(
+    final title = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
@@ -1201,13 +1491,6 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
             c,
           ).copyWith(fontSize: 35, height: 1.15, fontWeight: FontWeight.w700),
         ),
-        if (leadText.isNotEmpty) ...[
-          const SizedBox(height: AppUiSpace.s8),
-          Text(
-            leadText,
-            style: AppUiType.body(c, color: c.mute).copyWith(fontSize: 17),
-          ),
-        ],
         const SizedBox(height: AppUiSpace.s14),
         Wrap(
           spacing: AppUiSpace.s8,
@@ -1218,10 +1501,13 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
               UiTag(label: tag.name, dotColor: parseTagColor(tag.color)),
           ],
         ),
-        if (facts.isNotEmpty) ...[
-          const SizedBox(height: AppUiSpace.s22),
-          _FactsGrid(facts: facts),
-        ],
+      ],
+    );
+
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (isWide) title,
         if (hasBio) ...[
           const SizedBox(height: AppUiSpace.s22),
           CharacterWikiRichText(
@@ -1432,7 +1718,12 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [aside, const SizedBox(height: 28), details],
+                  children: [
+                    title,
+                    const SizedBox(height: AppUiSpace.s16),
+                    aside,
+                    details,
+                  ],
                 ),
         ),
       ),
@@ -1503,68 +1794,29 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
           const SizedBox(height: AppUiSpace.s8),
           CharacterPaletteDots(avatarPath: _avatarPath),
         ],
+        if (_buildAvatarColorPrompt() case final prompt?)
+          Padding(padding: const EdgeInsets.only(top: 12), child: prompt),
       ],
     );
 
-    final basicTriplet = isWide
-        ? Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: UiTextField(
-                  label: '身份',
-                  controller: _roleCtrl,
-                  placeholder: '例如：领航员',
-                ),
-              ),
-              const SizedBox(width: AppUiSpace.s14),
-              Expanded(
-                child: UiTextField(
-                  label: '性别',
-                  controller: _genderCtrl,
-                  placeholder: '可以不填，也可以自己写',
-                ),
-              ),
-              const SizedBox(width: AppUiSpace.s14),
-              Expanded(
-                child: UiSelect<int>(
-                  label: '创作状态',
-                  value: _statusCode,
-                  options: [
-                    for (final s in CharacterCreationStatus.all)
-                      UiSelectOption(value: s.code, label: s.label),
-                  ],
-                  onChanged: (v) => setState(() => _statusCode = v),
-                ),
-              ),
-            ],
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              UiTextField(
-                label: '身份',
-                controller: _roleCtrl,
-                placeholder: '例如：领航员',
-              ),
-              const SizedBox(height: AppUiSpace.s14),
-              UiTextField(
-                label: '性别',
-                controller: _genderCtrl,
-                placeholder: '可以不填，也可以自己写',
-              ),
-              const SizedBox(height: AppUiSpace.s14),
-              UiSelect<int>(
-                label: '创作状态',
-                value: _statusCode,
-                options: [
-                  for (final s in CharacterCreationStatus.all)
-                    UiSelectOption(value: s.code, label: s.label),
-                ],
-                onChanged: (v) => setState(() => _statusCode = v),
-              ),
-            ],
-          );
+    final nameField = UiTextField(
+      label: '名字',
+      controller: _nameCtrl,
+      focusNode: _nameFocus,
+      autofocus: isNew,
+      placeholder: '必填，其他都可以以后再写',
+      errorText: _nameError,
+    );
+    final statusField = UiSelect<int>(
+      label: '创作状态',
+      value: _statusCode,
+      options: [
+        for (final s in CharacterCreationStatus.all)
+          UiSelectOption(value: s.code, label: s.label),
+      ],
+      onChanged: (v) => setState(() => _statusCode = v),
+    );
+    final infoTable = ref.watch(infoTableProvider(widget.worldId)).value;
 
     final canAddMissing = <(String, VoidCallback)>[
       if (charId != null && relations.isEmpty)
@@ -1580,16 +1832,48 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
     final form = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        UiTextField(
-          label: '名字',
-          controller: _nameCtrl,
-          focusNode: _nameFocus,
-          autofocus: isNew,
-          placeholder: '必填，其他都可以以后再写',
-          errorText: _nameError,
+        if (isWide)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 2, child: nameField),
+              const SizedBox(width: AppUiSpace.s14),
+              Expanded(child: statusField),
+            ],
+          )
+        else ...[
+          nameField,
+          const SizedBox(height: AppUiSpace.s14),
+          statusField,
+        ],
+
+        // 资料
+        const SizedBox(height: AppUiSpace.s32),
+        UiSection(
+          title: '资料',
+          trailing: UiButton.quiet(label: '调整表头', onPressed: _openInfoTable),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (infoTable != null && (isNew || _draftLoaded))
+                CharacterInfoForm(sections: _infoCells(infoTable)),
+              Wrap(
+                spacing: AppUiSpace.s8,
+                runSpacing: AppUiSpace.s8,
+                children: [
+                  UiButton.quiet(label: '给这个人加一项', onPressed: _handleAddField),
+                  KeyedSubtree(
+                    key: _templateBtnKey,
+                    child: UiButton.quiet(
+                      label: '套用模板',
+                      onPressed: _openApplyTemplateMenu,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: AppUiSpace.s14),
-        basicTriplet,
 
         // 分组
         if (groups.isNotEmpty) ...[
@@ -1646,73 +1930,6 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 const SizedBox(height: 10),
               ],
               UiButton.quiet(label: '新建标签', onPressed: _openCreateTagDialog),
-            ],
-          ),
-        ),
-
-        // 资料
-        const SizedBox(height: AppUiSpace.s32),
-        UiSection(
-          title: '资料',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < _fieldDrafts.length; i++) ...[
-                if (i > 0) const SizedBox(height: 10),
-                Row(
-                  key: ValueKey(_fieldDrafts[i].keyId),
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    SizedBox(
-                      width: 104,
-                      child: Text(
-                        _fieldDrafts[i].fieldName,
-                        style: AppUiType.body(c, weight: FontWeight.w500),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: UiTextField(
-                        controller: _fieldDrafts[i].controller,
-                        maxLines: _fieldDrafts[i].fieldType == 'multiline'
-                            ? 3
-                            : 1,
-                        keyboardType: _fieldDrafts[i].fieldType == 'number'
-                            ? TextInputType.number
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(width: AppUiSpace.s4),
-                    UiIconButton(
-                      icon: UiIconName.close,
-                      semanticLabel: '删除${_fieldDrafts[i].fieldName}',
-                      onPressed: () {
-                        setState(() {
-                          final removed = _fieldDrafts.removeAt(i);
-                          _removedFieldDrafts.add(removed);
-                        });
-                      },
-                    ),
-                  ],
-                ),
-              ],
-              if (_fieldDrafts.isNotEmpty) const SizedBox(height: 12),
-              Wrap(
-                spacing: AppUiSpace.s8,
-                runSpacing: AppUiSpace.s8,
-                children: [
-                  UiButton.quiet(label: '添加一项', onPressed: _handleAddField),
-                  KeyedSubtree(
-                    key: _templateBtnKey,
-                    child: UiButton.quiet(
-                      label: '套用模板',
-                      onPressed: _openApplyTemplateMenu,
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         ),
@@ -2011,52 +2228,6 @@ class CharacterDetailPageState extends ConsumerState<CharacterDetailPage> {
                 ),
         ),
       ),
-    );
-  }
-}
-
-class _FactsGrid extends StatelessWidget {
-  final List<({String label, String value})> facts;
-
-  const _FactsGrid({required this.facts});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.uiColors;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const minW = 120.0;
-        const gap = 14.0;
-        final cols = ((constraints.maxWidth + gap) / (minW + gap))
-            .floor()
-            .clamp(2, 6);
-        final itemW = (constraints.maxWidth - gap * (cols - 1)) / cols;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: [
-            for (final f in facts)
-              SizedBox(
-                width: itemW,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(f.label, style: AppUiType.caption(c)),
-                    const SizedBox(height: 2),
-                    Text(
-                      f.value,
-                      style: AppUiType.body(
-                        c,
-                        weight: FontWeight.w600,
-                      ).copyWith(fontSize: 16),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
     );
   }
 }

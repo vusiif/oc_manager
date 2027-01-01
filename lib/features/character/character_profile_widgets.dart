@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design/ui/ui.dart';
-import '../../core/util/character_role.dart';
 import '../../core/storage/image_storage_service.dart';
 import '../../core/util/color_palette_extractor.dart';
 import '../../core/util/wiki_link_parser.dart';
@@ -22,15 +21,6 @@ kCharacterStatPresets = [
     maxValue: 100,
     labels: ['力量', '体质', '体型', '敏捷', '外貌', '智力', '意志', '教育'],
   ),
-];
-
-/// Field type choices matching prototype `FTYPE` mapped to stored `fieldType`.
-const List<({String key, String label})> kCharacterFieldTypes = [
-  (key: 'text', label: '文本'),
-  (key: 'number', label: '数字'),
-  (key: 'multiline', label: '长文本'),
-  (key: 'select', label: '单选'),
-  (key: 'multiselect', label: '多选'),
 ];
 
 /// Result of the "还没有保存" (`d-06`) leave confirmation dialog.
@@ -592,85 +582,6 @@ Future<bool> showDiscardEditDialog(BuildContext context) async {
     ),
   );
   return res == true;
-}
-
-/// 3.0 "添加一项资料" dialog (`d-08`).
-Future<({String name, String fieldType})?> showAddFieldDialog(
-  BuildContext context, {
-  required Set<String> existingNames,
-}) async {
-  final nameCtrl = TextEditingController();
-  final nameFocus = FocusNode();
-  var selectedType = 'text';
-  String? errorText;
-
-  final result = await showUiDialog<({String name, String fieldType})>(
-    context: context,
-    builder: (dialogCtx) => StatefulBuilder(
-      builder: (ctx, setDialogState) {
-        void submit() {
-          final n = nameCtrl.text.trim();
-          if (n.isEmpty) {
-            setDialogState(() => errorText = '先写名称');
-            nameFocus.requestFocus();
-            return;
-          }
-          if (n == kCharacterRoleFieldName || existingNames.contains(n)) {
-            setDialogState(() => errorText = '已经有这一项了');
-            nameFocus.requestFocus();
-            return;
-          }
-          Navigator.of(dialogCtx).pop((name: n, fieldType: selectedType));
-        }
-
-        return UiDialog(
-          title: '添加一项资料',
-          mini: true,
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              UiTextField(
-                label: '名称',
-                controller: nameCtrl,
-                focusNode: nameFocus,
-                autofocus: true,
-                placeholder: '例如：种族',
-                errorText: errorText,
-                onChanged: (_) {
-                  if (errorText != null) {
-                    setDialogState(() => errorText = null);
-                  }
-                },
-                onSubmitted: (_) => submit(),
-              ),
-              const SizedBox(height: AppUiSpace.s14),
-              UiSelect<String>(
-                label: '内容是什么',
-                value: selectedType,
-                options: [
-                  for (final t in kCharacterFieldTypes)
-                    UiSelectOption(value: t.key, label: t.label),
-                ],
-                onChanged: (v) => setDialogState(() => selectedType = v),
-              ),
-            ],
-          ),
-          actions: [
-            UiButton.quiet(
-              label: '取消',
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-            ),
-            UiButton.primary(label: '添加', onPressed: submit),
-          ],
-        );
-      },
-    ),
-  );
-
-  nameCtrl.dispose();
-  nameFocus.dispose();
-  return result;
 }
 
 /// 3.0 "添加一项能力" / "改名称和满值" dialog.

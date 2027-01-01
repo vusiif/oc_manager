@@ -10,8 +10,10 @@ import '../../core/design/ui/ui.dart';
 import '../../core/storage/temp_cache_cleaner.dart';
 import '../../data/database/app_database.dart';
 import '../../data/database/daos/trash_dao.dart';
+import '../../providers/info_table_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/template_provider.dart';
+import '../character/info_table_dialog.dart';
 import '../search/unified_search_dialog.dart';
 import '../shell/app_shell_chrome.dart';
 import '../shell/shortcuts_help_dialog.dart';
@@ -32,28 +34,33 @@ class SettingsPage extends ConsumerWidget {
 
   const SettingsPage({super.key, this.onBack});
 
+  Future<void> _changeInfoTable(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final change = await showInfoTableDialog(context, ref, worldId: null);
+    if (change == null) return;
+    showUiToastOn(
+      messenger,
+      '默认表头已换好',
+      actionLabel: '撤销',
+      onAction: () => change.undo().catchError(
+        (Object e) => showUiToastOn(messenger, '没有撤销：$e'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.uiColors;
     final pad = context.uiPagePad;
     final isWide = context.isUiWide;
     final themeMode = ref.watch(themeModeProvider).value ?? ThemeMode.system;
-    final fields =
-        ref.watch(basicInfoFieldsProvider).value ?? const <BasicInfoField>[];
+    final infoNames = ref.watch(infoTableProvider(null)).value?.names ?? [];
     final templates =
         ref.watch(globalTemplatesProvider).value ?? const <Template>[];
 
     final retentionDays =
         ref.watch(trashRetentionProvider).value ??
         TrashDao.defaultAutoDeleteDays;
-
-    final visibleFieldNames = fields
-        .where((f) => f.isVisible)
-        .map((f) => f.fieldName)
-        .toList();
-    final fieldsSummary = visibleFieldNames.isEmpty
-        ? '没有'
-        : visibleFieldNames.join('、');
 
     return Scaffold(
       backgroundColor: c.bg,
@@ -111,10 +118,12 @@ class SettingsPage extends ConsumerWidget {
                       Text('人物资料', style: AppUiType.sectionTitle(c)),
                       const SizedBox(height: AppUiSpace.s8),
                       _SettingsRow(
-                        title: '新人物默认有哪些资料项',
-                        subtitle: fieldsSummary,
+                        title: '人物资料的表头',
+                        subtitle: infoNames.isEmpty
+                            ? '没有'
+                            : infoNames.join('、'),
                         actionLabel: '调整',
-                        onAction: () => BasicInfoFieldsDialog.show(context),
+                        onAction: () => _changeInfoTable(context, ref),
                       ),
                       _SettingsRow(
                         title: '人物模板',
@@ -314,137 +323,6 @@ class _SettingsRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// 3.0 Default character fields dialog (`e4-10`: 新人物默认有哪些资料项).
-class BasicInfoFieldsDialog extends ConsumerStatefulWidget {
-  const BasicInfoFieldsDialog({super.key});
-
-  static Future<void> show(BuildContext context) {
-    return showUiDialog<void>(
-      context: context,
-      builder: (_) => const BasicInfoFieldsDialog(),
-    );
-  }
-
-  @override
-  ConsumerState<BasicInfoFieldsDialog> createState() =>
-      _BasicInfoFieldsDialogState();
-}
-
-class _BasicInfoFieldsDialogState extends ConsumerState<BasicInfoFieldsDialog> {
-  final TextEditingController _controller = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _addField(List<BasicInfoField> existing) async {
-    final name = _controller.text.trim();
-    if (name.isEmpty) {
-      setState(() => _error = '先写名称');
-      return;
-    }
-    if (existing.any((f) => f.isVisible && f.fieldName == name)) {
-      setState(() => _error = '已经有这一项了');
-      return;
-    }
-
-    final hiddenMatch = existing
-        .where((f) => !f.isVisible && f.fieldName == name)
-        .firstOrNull;
-    if (hiddenMatch != null) {
-      await ref
-          .read(basicInfoFieldActionsProvider)
-          .updateVisibility(hiddenMatch.id, true);
-    } else {
-      await ref.read(basicInfoFieldActionsProvider).addField(name);
-    }
-
-    if (!mounted) return;
-    _controller.clear();
-    setState(() => _error = null);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.uiColors;
-    final fieldsAsync = ref.watch(basicInfoFieldsProvider);
-    final allFields = fieldsAsync.value ?? const <BasicInfoField>[];
-    final visibleFields = allFields.where((f) => f.isVisible).toList();
-
-    return UiDialog(
-      title: '新人物默认有哪些资料项',
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final field in visibleFields)
-            DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: c.line)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        field.fieldName,
-                        style: AppUiType.body(c, weight: FontWeight.w600),
-                      ),
-                    ),
-                    UiIconButton(
-                      icon: UiIconName.close,
-                      semanticLabel: '去掉${field.fieldName}',
-                      onPressed: () => ref
-                          .read(basicInfoFieldActionsProvider)
-                          .updateVisibility(field.id, false),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          const SizedBox(height: AppUiSpace.s16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: UiTextField(
-                  label: '再加一项',
-                  controller: _controller,
-                  placeholder: '例如：种族',
-                  errorText: _error,
-                  onChanged: (_) {
-                    if (_error != null) setState(() => _error = null);
-                  },
-                  onSubmitted: (_) => _addField(allFields),
-                ),
-              ),
-              const SizedBox(width: AppUiSpace.s8),
-              Padding(
-                padding: const EdgeInsets.only(top: 30),
-                child: UiButton.quiet(
-                  label: '添加',
-                  onPressed: () => _addField(allFields),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppUiSpace.s8),
-          Text('只影响以后新建的人物。', style: AppUiType.caption(c)),
-        ],
-      ),
-      actions: [
-        UiButton.primary(
-          label: '完成',
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ],
     );
   }
 }

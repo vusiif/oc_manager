@@ -270,6 +270,7 @@ MVP；固定字段与自定义字段并存；不为功能数量而开发。
     -   **旧界面收尾**（已完成，2026-12-31）：旧测试已改为检查新界面，旧文件已删除。上文已完成条目里提到的 `lib/features/command_palette/`、`lore_entity_dialog.dart`、`lore_entity_detail_dialog.dart` 等位置不再存在。
     -   **已定并实现（2026-12-30）**：草稿人物用虚线框区分，可在“显示”或关系图菜单里隐藏（默认显示）；回收站保留天数可自行更改（默认 30 天，可选不自动清除）。关系图编辑器内部未加虚线框和隐藏。
     -   README 各语言版写明的“30 天”随 3.0.0 一起更新。
+-   [-] **PROFILE-001：人物资料表**（代码与测试已完成，通过 `test/info_table_test.dart` 验证；交互见 `prototype/character-info.html`；真机未测）
 -   [-] **AVATAR-001：头像生成器**（代码与测试已完成，位于 `lib/core/avatar/` 与 `lib/features/character/avatar_maker_dialog.dart`，通过 `test/avatar_maker_test.dart` 验证；交互与画风见 `prototype/avatar-maker.html`；维护者 2026-12-28 提出）
     -   给没有图片的用户用：先从猫娘、吸血鬼等 22 种常见角色里挑（人设里写到的排在最前，发型和衣服跟着性别，发色、瞳色、肤色照资料来），或按风格随机，想改再进“改一改”换部件和颜色；喜欢的部分可以锁住再随机换其他的。只用应用自带的部件在本机拼图，不联网、不用 AI。
     -   入口：没有头像的人物页，以及编辑人物时“选择图片”旁边。

@@ -77,6 +77,56 @@ class AvatarColoring {
         : result;
   }
 
+  /// What a finished avatar looks like, in words that [AvatarColoring.read]
+  /// understands.
+  static Map<String, String> describe(AvatarLook look) {
+    String name(AvatarTint tint) => _nameOf(tint, look.color(tint));
+    return {
+      '发色': name(AvatarTint.hair),
+      '瞳色': look.hasOddEyes
+          ? '左眼${name(AvatarTint.otherEye)}，右眼${name(AvatarTint.eye)}'
+          : name(AvatarTint.eye),
+    };
+  }
+
+  /// The closest colour that has a name.
+  static String _nameOf(AvatarTint tint, Color color) {
+    var best = '';
+    var distance = double.infinity;
+    for (final (value, label) in [
+      ...tint.presets,
+      for (final MapEntry(:key, value: (hair, eye)) in _words.entries)
+        (tint == AvatarTint.hair ? hair : eye, key),
+    ]) {
+      final other = Color(value);
+      final (r, g, b) = (
+        other.r - color.r,
+        other.g - color.g,
+        other.b - color.b,
+      );
+      final d = r * r + g * g + b * b;
+      // The first one wins: presets before words, common words before rare.
+      if (d < distance - 1e-9) (best, distance) = (label, d);
+    }
+    return best.length == 1 ? '$best色' : best;
+  }
+
+  /// Colours to show next to [value] in a profile. Nothing for details that
+  /// are not about hair, eyes or skin.
+  static List<Color> swatches(String name, String value) {
+    final colors = AvatarColoring.read(fields: [(name, value)]).colors;
+    return [
+      if (_hairField.hasMatch(name)) ...[
+        ?colors[AvatarTint.hair],
+        ?colors[AvatarTint.streak],
+      ] else if (_eyeField.hasMatch(name)) ...[
+        ?colors[AvatarTint.otherEye],
+        ?colors[AvatarTint.eye],
+      ] else if (name.contains('肤'))
+        ?colors[AvatarTint.skin],
+    ];
+  }
+
   static final _hairField = RegExp('发色|头发|发型|毛色');
   static final _eyeField = RegExp('瞳|眸|眼(?!镜|罩)');
 

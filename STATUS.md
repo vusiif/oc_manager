@@ -11,13 +11,22 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.3.0+7`（已发布，3.0.0 开发中） | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **787 项通过、0 失败**（另有 123 项截图测试默认跳过） | 2027-01-01 实测；截图测试单独运行 192 项通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（401 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **803 项通过、0 失败**（另有 127 项截图测试默认跳过） | 2027-01-01 实测；带截图运行 `test/ui_shots`、头像与资料表测试均通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（406 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2027-01-01] 人物资料表（PROFILE-001，分支 `feat/avatar-templates`，Schema 保持 v17）
+- **阅读页**：头像与资料合成一张卡片，按小标题分组，没写的不显示；发色、瞳色、肤色带小色块。身份和分组从名字下面移进表里。
+- **编辑页**：表头里的项目直接列成格子，空格子不保存；性别、种族、发色、瞳色、肤色可点常见选项。“给这个人加一项”可选择是否给全世界都加。
+- **调整表头**：每个世界一套，可增删、改名、加小标题、拖动或用方向键排序，保存后可撤销。改名时写过的内容跟着走；去掉的表头，写过的内容留在各人的“其他”里。性别和身份可去掉，但不能改名。
+- **默认表头**：设置里原来的“新人物默认有哪些资料项”存了却从未生效，现改为“人物资料的表头”，没有单独调整过的世界都用它；用户以前加过的项目自动带入。
+- **和头像相连**：捏完头像，发色、瞳色还空着时会问要不要填进去。
+- **存放**：布局以 JSON 存在 `Settings` 键值表（`info_table_<世界 id>`、`info_table_default`），随数据库备份；`.ocpkg` 不带表头，导入后用默认表头，内容不受影响。代码在 [`info_table.dart`](lib/core/profile/info_table.dart) 与 [`info_table_provider.dart`](lib/providers/info_table_provider.dart)，原型见 [`character-info.html`](prototype/character-info.html)。
+- **验证**：[`info_table_test.dart`](test/info_table_test.dart)；测试数见上表。真机未测。
 
 ### [2027-01-01] 头像的常见角色模板（AVATAR-001，分支 `feat/avatar-templates`，Schema 保持 v17）
 - **常见角色**：第一屏先列出 22 种带名字的角色（猫娘、吸血鬼、骑士、女仆等），“换一批”和“随机换”只变发型、表情与配色，角色特征不变；数据在 [`avatar_templates.dart`](lib/core/avatar/avatar_templates.dart)。

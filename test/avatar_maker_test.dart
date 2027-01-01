@@ -912,6 +912,24 @@ void main() {
         expect(made.partId(AvatarSlot.clothes), 'cape');
         expect(find.text('没有图片？捏一个头像'), findsNothing);
 
+        // Its colours can go into the details.
+        await settle(tester, () => shows('填进去'));
+        final fill = find.text('填进去');
+        await tester.tap(fill);
+        await tester.pumpAndSettle();
+        expect(find.text('填进去'), findsNothing);
+        final details = {
+          for (final f in await db.characterDao.getCharacterFields(
+            seed.characterIds['lin']!,
+          ))
+            f.fieldName: f.value,
+        };
+        for (final MapEntry(:key, :value) in AvatarColoring.describe(
+          made,
+        ).entries) {
+          expect(details[key], value);
+        }
+
         await tester.tap(find.text('撤销'));
         await settle(tester, () => shows('没有图片？捏一个头像'));
         expect(await stored(), isNull);

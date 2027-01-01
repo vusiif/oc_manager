@@ -4,6 +4,8 @@ import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:oc_manager/core/profile/info_table.dart';
+import 'package:oc_manager/features/character/info_table_dialog.dart';
 import 'package:oc_manager/core/backup/project_backup_service.dart';
 import 'package:oc_manager/core/design/ui/ui.dart';
 import 'package:oc_manager/core/theme/app_theme.dart';
@@ -257,6 +259,13 @@ Future<void> _pumpScopedApp(
   await tester.pumpAndSettle();
 }
 
+Widget _infoTableDialog() => InfoTableDialog(
+  isDefault: true,
+  table: InfoTable.standard,
+  uses: const {},
+  onSave: (_, _) async => () async {},
+);
+
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
@@ -399,17 +408,22 @@ void main() {
         expect(find.text('帮助'), findsOneWidget);
         expect(find.text('快捷键'), findsOneWidget);
 
-        // Open 新人物默认有哪些资料项 (`e4-10`) and add a field
+        // Open 调整表头 (`e4-10`) and add a name
         await tester.tap(find.text('调整'));
         await tester.pumpAndSettle();
-        expect(find.text('新人物默认有哪些资料项'), findsWidgets);
-        await tester.enterText(find.byType(TextField), '出生地');
+        expect(find.text('调整表头'), findsOneWidget);
+        final ownName = find.byType(TextField).last;
+        await tester.ensureVisible(ownName);
+        await tester.enterText(ownName, '出生地');
         await tester.pump();
-        await tester.tap(find.text('添加'));
+        final add = find.text('加上').last;
+        await tester.ensureVisible(add);
+        await tester.tap(add);
         await tester.pumpAndSettle();
         expect(find.text('出生地'), findsOneWidget);
-        await tester.tap(find.text('完成'));
+        await tester.tap(find.text('保存'));
         await tester.pumpAndSettle();
+        expect(find.textContaining('、出生地'), findsOneWidget);
 
         // Phone: hides 快捷键 row
         await pumpUiShotApp(
@@ -492,7 +506,7 @@ void main() {
           Scaffold(body: TagEditorDialog(tag: tags.first)),
           Scaffold(body: TemplateDialog(template: templates.first)),
           const Scaffold(body: OfficialTemplatesDialog()),
-          const Scaffold(body: BasicInfoFieldsDialog()),
+          Scaffold(body: _infoTableDialog()),
           const Scaffold(body: ShortcutsHelpDialog()),
           Scaffold(
             body: BackupRestoreDialog(
@@ -650,7 +664,7 @@ void main() {
         final (db, seed) = await createPrototypeSampleDatabase();
         await _enrichSeedForE4(db, seed);
 
-        // e4-10: 新人物默认资料项
+        // e4-10: 人物资料的表头
         await _captureE4Shot(
           tester,
           relativePath: '${cfg.name}/e4-10.png',
@@ -658,7 +672,7 @@ void main() {
           brightness: cfg.b,
           db: db,
           child: const SettingsPage(),
-          dialogOverlay: const BasicInfoFieldsDialog(),
+          dialogOverlay: _infoTableDialog(),
         );
         // e4-11: 快捷键
         await _captureE4Shot(
