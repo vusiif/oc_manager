@@ -11,13 +11,19 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.3.0+7`（已发布，3.0.0 开发中） | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **803 项通过、0 失败**（另有 127 项截图测试默认跳过） | 2027-01-01 实测；带截图运行 `test/ui_shots`、头像与资料表测试均通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（406 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **812 项通过、0 失败**（另有 127 项截图测试默认跳过） | 2027-01-01 实测；带截图运行 `test/ui_shots`、头像、补头像与资料表测试均通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（409 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2027-01-01] 一键补头像（AVATAR-001，分支 `feat/avatar-templates`，Schema 保持 v17）
+- **入口**：世界观的“…”菜单里“给没有图片的人配头像”；世界锁定时不可用，都有图片时只提示一句。隐藏了草稿人物时不包括草稿。
+- **先过目**：每人先配一张，照人设里的种族、身份、性别和颜色来；没写明角色的人用选定的风格（默认日常）。可以去掉某个人、给某个人换一张或整批再换。
+- **保存**：要么全部保存，要么都不保存，中途可取消；期间已经有了图片的人不会被覆盖。保存后可整批撤销，也只撤销这一批。不改“最近修改”时间，免得列表顺序全乱。撤销后图片文件仍留在本机，与单人撤销相同。
+- **代码与验证**：[`avatar_batch_provider.dart`](lib/providers/avatar_batch_provider.dart)、[`avatar_batch_dialog.dart`](lib/features/character/avatar_batch_dialog.dart)、[`avatar_batch_test.dart`](test/avatar_batch_test.dart)；测试数见上表。真机未测。
 
 ### [2027-01-01] 人物资料表（PROFILE-001，分支 `feat/avatar-templates`，Schema 保持 v17）
 - **阅读页**：头像与资料合成一张卡片，按小标题分组，没写的不显示；发色、瞳色、肤色带小色块。身份和分组从名字下面移进表里。

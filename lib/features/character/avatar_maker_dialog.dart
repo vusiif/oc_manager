@@ -952,7 +952,7 @@ class _Tabs extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 for (final (i, label) in labels.indexed)
-                  _Tappable(
+                  AvatarTappable(
                     label: label,
                     selected: i == selected,
                     onTap: () => onSelect(i),
@@ -1005,7 +1005,7 @@ class _LockButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.uiColors;
     final color = locked ? c.ink : c.mute;
-    return _Tappable(
+    return AvatarTappable(
       label: '锁住$group',
       selected: locked,
       onTap: onTap,
@@ -1037,13 +1037,14 @@ class _LockButton extends StatelessWidget {
 }
 
 /// Something to tap or to press with the keyboard.
-class _Tappable extends StatefulWidget {
+class AvatarTappable extends StatefulWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final Widget Function(bool focused) builder;
 
-  const _Tappable({
+  const AvatarTappable({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -1051,10 +1052,10 @@ class _Tappable extends StatefulWidget {
   });
 
   @override
-  State<_Tappable> createState() => _TappableState();
+  State<AvatarTappable> createState() => _AvatarTappableState();
 }
 
-class _TappableState extends State<_Tappable> {
+class _AvatarTappableState extends State<AvatarTappable> {
   bool _focused = false;
 
   @override
@@ -1105,7 +1106,7 @@ class _Choice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.uiColors;
-    return _Tappable(
+    return AvatarTappable(
       label: label,
       selected: selected,
       onTap: onTap,

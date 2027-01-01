@@ -12,6 +12,7 @@ import '../providers/database_provider.dart';
 import '../providers/lore_provider.dart';
 import '../providers/trash_provider.dart';
 import '../providers/world_provider.dart';
+import 'character/avatar_batch_dialog.dart';
 import 'character/character_detail_page.dart';
 import 'search/unified_search_dialog.dart';
 import 'settings/backup_restore_dialog.dart';
@@ -635,6 +636,11 @@ class _MainShellState extends ConsumerState<MainShell> implements ShellHost {
             onNavigateIssue: (issue) =>
                 openTarget(ShellTarget.forIssue(wId, issue)),
           ),
+        ),
+        UiMenuItem(
+          label: '给没有图片的人配头像',
+          enabled: !isLocked,
+          onTap: () => showAvatarBatchDialog(context, ref, worldId: wId),
         ),
         UiMenuItem(
           label: '导出设定集',
