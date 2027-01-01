@@ -11,15 +11,21 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.3.0+7`（已发布，3.0.0 开发中） | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **764 项通过、0 失败**（另有 121 项截图测试默认跳过） | 2027-01-01 实测；截图测试单独运行 192 项通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（396 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **776 项通过、0 失败**（另有 122 项截图测试默认跳过） | 2027-01-01 实测；截图测试单独运行 192 项通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（397 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
 
-### [2027-01-01] 头像生成器（AVATAR-001，分支 `feat/avatar-maker`，Schema 保持 v17）
+### [2027-01-01] 头像生成器重做（AVATAR-001，分支 `feat/avatar-maker-2`，Schema 保持 v17）
+- **两步操作**：先从搭配好的头像里挑一张，可按六种风格换一批；想改再进“改一改”，按七页换部件和颜色，可锁住、随机换、退回上一步。交互原型：[`avatar-maker.html`](prototype/avatar-maker.html)。
+- **部件是数据**：111 个扁平风部件在 [`avatar_parts.dart`](lib/core/avatar/avatar_parts.dart)，添一款普通部件只加一条，窗口不用改；前后头发分开，小装饰可同时戴几样。
+- **旧头像**：上一版捏的头像打开后换成最接近的部件，可接着改；不认识的部件保留原值。
+- **验证**：[`avatar_maker_test.dart`](test/avatar_maker_test.dart)；测试数见上表。真机未测。
+
+### [2027-01-01] 头像生成器第一版（AVATAR-001，PR #20 已合入 `main`，原分支 `feat/avatar-maker`，Schema 保持 v17）
 - **捏一个头像**：发型、表情、特征、配饰与六类颜色，可随机、可自己调色；画法在 [`avatar_painter.dart`](lib/core/avatar/avatar_painter.dart)，图形取自原型，不联网。
 - **入口**：没有图片的人物页（立即保存，可撤销）与编辑人物时“选择图片”下方（随“保存”生效）。世界观锁定时不显示。
 - **保存**：按普通 PNG 存入 `avatars/`；选过的样子写在文件的文本块里，再次打开可接着改。
