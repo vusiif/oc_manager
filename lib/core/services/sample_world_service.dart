@@ -1,12 +1,18 @@
+import 'dart:async';
 import 'dart:ui';
+
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/database/app_database.dart';
+import '../../providers/avatar_batch_provider.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/world_provider.dart';
+import '../avatar/avatar_look.dart';
+import '../util/character_role.dart';
 
-/// Seeds a self-contained sample world with characters, stats, relations,
+/// Seeds a self-contained sample world with characters, profiles, relations,
 /// and a pre-arranged graph canvas so new users can explore immediately.
 class SampleWorldService {
   static const String baseWorldName = '星海边境（示例）';
@@ -76,6 +82,45 @@ class SampleWorldService {
       await _seedStats(db, char3, [88, 70, 86, 92, 74, 60]);
       await _seedStats(db, char4, [92, 88, 91, 80, 65, 72]);
 
+      // No tags: all worlds share them, so they would outlive the sample.
+      await _seedProfile(db, char1, {
+        '年龄': '27',
+        '种族': '人类',
+        kCharacterRoleFieldName: '第七舰队领航员',
+        '生日': '3 月 14 日',
+        '发色': '黑色',
+        '瞳色': '蓝色',
+        '身高': '181 cm',
+        '特征': '刘海总是遮着右眼',
+      });
+      await _seedProfile(db, char2, {
+        '年龄': '25',
+        '种族': '人类',
+        kCharacterRoleFieldName: '机械师兼情报分析官',
+        '生日': '11 月 2 日',
+        '发色': '银色',
+        '瞳色': '紫色',
+        '身高': '166 cm',
+        '特征': '从不摘下的旧工帽',
+      });
+      await _seedProfile(db, char3, {
+        '年龄': '58',
+        '种族': '人类',
+        kCharacterRoleFieldName: '退役舰长',
+        '发色': '灰色',
+        '瞳色': '绿色',
+        '身高': '178 cm',
+      });
+      await _seedProfile(db, char4, {
+        '年龄': '不详',
+        '种族': '半机械人',
+        kCharacterRoleFieldName: '星盗联盟首领',
+        '发色': '红色',
+        '瞳色': '金色',
+        '身高': '190 cm',
+        '特征': '左眼戴着眼罩',
+      });
+
       await db.relationDao.createRelation(
         RelationsCompanion(
           fromCharacterId: Value(char1),
@@ -133,11 +178,148 @@ class SampleWorldService {
   }
 
   /// Creates a sample world using Riverpod [ref] and refreshes world list state.
+  /// The avatars follow a moment later, so that the world opens at once.
   static Future<int> createAndRefresh(WidgetRef ref) async {
     final db = ref.read(databaseProvider);
+    final avatars = ref.read(avatarBatchProvider);
     final worldId = await createSampleWorld(db);
     ref.invalidate(worldsProvider);
+    unawaited(_addAvatars(db, avatars, worldId));
     return worldId;
+  }
+
+  static Future<void> _addAvatars(
+    AppDatabase db,
+    AvatarBatchActions avatars,
+    int worldId,
+  ) async {
+    try {
+      await addAvatars(db, avatars, worldId);
+    } catch (e) {
+      // The sample is just as usable without pictures.
+      debugPrint('Sample world avatars skipped: $e');
+    }
+  }
+
+  @visibleForTesting
+  static Future<void> addAvatars(
+    AppDatabase db,
+    AvatarBatchActions avatars,
+    int worldId,
+  ) async {
+    final people = await db.characterDao.getCharactersByWorld(worldId);
+    await avatars.save(worldId, {
+      for (final person in people) person.id: ?_looks[person.name],
+    });
+  }
+
+  static final _looks = {
+    '林零': AvatarLook(
+      parts: {
+        AvatarSlot.face: 'square',
+        AvatarSlot.eyes: 'half',
+        AvatarSlot.brows: 'thick',
+        AvatarSlot.mouth: 'smirk',
+        AvatarSlot.front: 'veil',
+        AvatarSlot.rear: 'tail',
+        AvatarSlot.clothes: 'hoodie',
+        AvatarSlot.background: 'stripes',
+      },
+      colors: {
+        AvatarTint.skin: const Color(0xFF75492F),
+        AvatarTint.hair: const Color(0xFF1E2126),
+        AvatarTint.eye: const Color(0xFF2F78B8),
+        AvatarTint.coat: const Color(0xFFF0EEE8),
+        AvatarTint.trim: const Color(0xFF3B66F5),
+        AvatarTint.background: const Color(0xFFC7D7F7),
+      },
+    ),
+    '艾琳': AvatarLook(
+      parts: {
+        AvatarSlot.face: 'round',
+        AvatarSlot.eyes: 'almond',
+        AvatarSlot.brows: 'thin',
+        AvatarSlot.mouth: 'laugh',
+        AvatarSlot.front: 'veil',
+        AvatarSlot.rear: 'high',
+        AvatarSlot.clothes: 'uniform',
+        AvatarSlot.hat: 'cap',
+        AvatarSlot.background: 'plain',
+      },
+      colors: {
+        AvatarTint.skin: const Color(0xFFA8734F),
+        AvatarTint.hair: const Color(0xFFE9E6EE),
+        AvatarTint.eye: const Color(0xFF6A3FA8),
+        AvatarTint.coat: const Color(0xFF1F3A5F),
+        AvatarTint.trim: const Color(0xFF63D8D2),
+        AvatarTint.hat: const Color(0xFF4B5563),
+        AvatarTint.background: const Color(0xFF47557E),
+      },
+    ),
+    '雷恩': AvatarLook(
+      parts: {
+        AvatarSlot.face: 'square',
+        AvatarSlot.eyes: 'dot',
+        AvatarSlot.brows: 'sharp',
+        AvatarSlot.nose: 'bridge',
+        AvatarSlot.mouth: 'calm',
+        AvatarSlot.front: 'swept',
+        AvatarSlot.rear: 'short',
+        AvatarSlot.clothes: 'uniform',
+        AvatarSlot.hat: 'officer',
+        AvatarSlot.background: 'rays',
+      },
+      colors: {
+        AvatarTint.skin: const Color(0xFFA8734F),
+        AvatarTint.hair: const Color(0xFF8E97A6),
+        AvatarTint.eye: const Color(0xFF2F7D57),
+        AvatarTint.coat: const Color(0xFF1F3A5F),
+        AvatarTint.trim: const Color(0xFFD9B25F),
+        AvatarTint.hat: const Color(0xFF1F3A5F),
+        AvatarTint.background: const Color(0xFFCFD3DA),
+      },
+    ),
+    '卡修斯': AvatarLook(
+      parts: {
+        AvatarSlot.face: 'oval',
+        AvatarSlot.eyes: 'dot',
+        AvatarSlot.brows: 'thick',
+        AvatarSlot.nose: 'dot',
+        AvatarSlot.mouth: 'smirk',
+        AvatarSlot.beard: 'full',
+        AvatarSlot.front: 'swept',
+        AvatarSlot.rear: 'tail',
+        AvatarSlot.clothes: 'cloak',
+        AvatarSlot.glasses: 'patch',
+        AvatarSlot.background: 'stripes',
+      },
+      extras: ['scar', 'earring'],
+      colors: {
+        AvatarTint.skin: const Color(0xFFE9BF9F),
+        AvatarTint.hair: const Color(0xFFB5303A),
+        AvatarTint.eye: const Color(0xFFC8941A),
+        AvatarTint.coat: const Color(0xFF1F3A5F),
+        AvatarTint.trim: const Color(0xFFD9B25F),
+        AvatarTint.background: const Color(0xFFF1DDA9),
+      },
+    ),
+  };
+
+  static Future<void> _seedProfile(
+    AppDatabase db,
+    int characterId,
+    Map<String, String> profile,
+  ) async {
+    for (final MapEntry(key: name, :value) in profile.entries) {
+      await db.characterDao.createCharacterField(
+        CharacterFieldsCompanion(
+          characterId: Value(characterId),
+          fieldName: Value(name),
+          fieldType: const Value('text'),
+          value: Value(value),
+        ),
+      );
+    }
   }
 
   static Future<void> _seedStats(

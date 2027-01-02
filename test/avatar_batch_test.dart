@@ -11,6 +11,7 @@ import 'package:oc_manager/core/avatar/avatar_gender.dart';
 import 'package:oc_manager/core/avatar/avatar_look.dart';
 import 'package:oc_manager/core/avatar/avatar_png.dart';
 import 'package:oc_manager/core/avatar/avatar_templates.dart';
+import 'package:oc_manager/core/services/sample_world_service.dart';
 import 'package:oc_manager/core/services/world_lock_guard.dart';
 import 'package:oc_manager/core/storage/image_storage_service.dart';
 import 'package:oc_manager/core/theme/app_theme.dart';
@@ -67,6 +68,34 @@ void main() {
       .updatePartial(idOf(who), CharactersCompanion(avatarPath: Value(path)));
   Future<int> files() async =>
       (await ImageStorageService.instance.getAvatarsDir()).listSync().length;
+
+  test('the sample world gets profiles and avatars that match them', () async {
+    final tags = await db.select(db.tags).get();
+    final worldId = await SampleWorldService.createSampleWorld(db);
+    final known = {
+      for (final c in await actions().candidates(worldId)) c.id: c.profile,
+    };
+    expect(known, hasLength(4));
+
+    await SampleWorldService.addAvatars(db, actions(), worldId);
+
+    for (final person in await db.characterDao.getCharactersByWorld(worldId)) {
+      final file = await ImageStorageService.instance.resolveImageFile(
+        person.avatarPath!,
+      );
+      final look = (await readAvatarLook(file!))!;
+      for (final slot in AvatarSlot.values.where((s) => !s.many)) {
+        expect(look.part(slot).id, look.partId(slot), reason: person.name);
+      }
+      final colors = known[person.id]!.coloring.colors;
+      expect(colors.keys, containsAll([AvatarTint.hair, AvatarTint.eye]));
+      colors.forEach(
+        (tint, color) => expect(look.color(tint), color, reason: person.name),
+      );
+    }
+    // Every world shares the tags, so the sample must not leave any behind.
+    expect(await db.select(db.tags).get(), hasLength(tags.length));
+  });
 
   test('offers those without a picture, with what is known of them', () async {
     await db
