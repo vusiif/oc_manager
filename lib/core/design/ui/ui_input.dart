@@ -24,6 +24,17 @@ class UiTextField extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
   final bool forceFocus;
 
+  /// Inside the box, before and after the text.
+  final Widget? leading;
+  final Widget? trailing;
+
+  /// For a field whose visible label stands elsewhere.
+  final String? semanticLabel;
+  final int? maxLength;
+
+  /// Room kept around the text when it is scrolled into view.
+  final EdgeInsets scrollPadding;
+
   const UiTextField({
     super.key,
     this.label,
@@ -41,6 +52,11 @@ class UiTextField extends StatefulWidget {
     this.onChanged,
     this.onSubmitted,
     this.forceFocus = false,
+    this.leading,
+    this.trailing,
+    this.semanticLabel,
+    this.maxLength,
+    this.scrollPadding = const EdgeInsets.all(20),
   });
 
   @override
@@ -128,6 +144,8 @@ class _UiTextFieldState extends State<UiTextField> {
                 autofocus: widget.autofocus,
                 maxLines: widget.maxLines,
                 minLines: widget.minLines,
+                maxLength: widget.maxLength,
+                scrollPadding: widget.scrollPadding,
                 keyboardType: widget.keyboardType,
                 onChanged: widget.onChanged,
                 onSubmitted: widget.onSubmitted,
@@ -148,6 +166,16 @@ class _UiTextFieldState extends State<UiTextField> {
                   focusedErrorBorder: InputBorder.none,
                   hintText: widget.placeholder,
                   hintStyle: AppUiType.body(c, color: c.mute),
+                  counterText: widget.maxLength == null ? null : '',
+                  prefixIconConstraints: const BoxConstraints(),
+                  prefixIcon: widget.leading == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(left: 12),
+                          child: widget.leading,
+                        ),
+                  suffixIconConstraints: const BoxConstraints(),
+                  suffixIcon: widget.trailing,
                 ),
               ),
             ),
@@ -167,7 +195,10 @@ class _UiTextFieldState extends State<UiTextField> {
           ),
           const SizedBox(height: 6),
         ],
-        fieldBox,
+        if (widget.semanticLabel != null)
+          Semantics(label: widget.semanticLabel, child: fieldBox)
+        else
+          fieldBox,
         if (hasError) ...[
           const SizedBox(height: AppUiSpace.s4),
           Semantics(

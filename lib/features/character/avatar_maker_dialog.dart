@@ -6,17 +6,21 @@ import '../../core/avatar/avatar_look.dart';
 import '../../core/avatar/avatar_painter.dart';
 import '../../core/avatar/avatar_parts.dart';
 import '../../core/avatar/avatar_png.dart';
+import '../../core/avatar/avatar_profile.dart';
+import '../../core/avatar/avatar_templates.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/storage/image_storage_service.dart';
 import 'avatar_color_dialog.dart';
 
 /// Opens "捏一个头像" and returns the stored path of the finished picture, or
 /// null when cancelled. An avatar made here before can be changed further;
-/// otherwise the user starts by picking one of several finished ones.
+/// otherwise the user starts by picking one of several finished ones, which
+/// follow what the [profile] says.
 Future<String?> showAvatarMakerDialog({
   required BuildContext context,
   int? characterId,
   String? currentPath,
+  AvatarProfile profile = const AvatarProfile(),
 }) async {
   AvatarLook? look;
   final file = await ImageStorageService.instance.resolveImageFile(currentPath);
@@ -26,6 +30,7 @@ Future<String?> showAvatarMakerDialog({
     context: context,
     builder: (_) => AvatarMakerDialog(
       initial: look,
+      profile: profile,
       onSave: (look) async => ImageStorageService.instance.saveAvatarBytes(
         bytes: await renderAvatarPng(look),
         characterId: characterId,
@@ -120,9 +125,22 @@ const _pages = [
   ]),
 ];
 
+/// A finished avatar to pick.
+class _Offer {
+  final AvatarLook look;
+  final AvatarTemplate? template;
+  final String label;
+
+  const _Offer(this.look, [this.template, this.label = '']);
+}
+
 class AvatarMakerDialog extends StatefulWidget {
   /// The avatar to change further; null to start with a choice of new ones.
   final AvatarLook? initial;
+
+  /// What is known about the person. Only decides what is offered: everything
+  /// can still be changed.
+  final AvatarProfile profile;
 
   /// Stores the picture and returns its path.
   final Future<String> Function(AvatarLook look) onSave;
@@ -133,6 +151,7 @@ class AvatarMakerDialog extends StatefulWidget {
   const AvatarMakerDialog({
     super.key,
     this.initial,
+    this.profile = const AvatarProfile(),
     required this.onSave,
     this.random,
   });
@@ -145,12 +164,17 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
   late final math.Random _random = widget.random ?? math.Random();
 
   // Picking a finished one.
+  /// Whether the offers are familiar characters instead of random ones.
+  bool _showsTemplates = true;
   AvatarStyle? _style;
-  List<AvatarLook> _offers = const [];
+  List<_Offer> _offers = const [];
   int _picked = 0;
 
   // Changing it.
   late AvatarLook _look;
+
+  /// The character it started from, which shuffling keeps recognisable.
+  AvatarTemplate? _template;
   late bool _editing = widget.initial != null;
 
   /// Whether the first step is what the user came from.
@@ -161,53 +185,85 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
   int _page = 0;
 
   /// An avatar the user already put work into: always among the offers.
-  late AvatarLook? _own = widget.initial;
+  late _Offer? _own = switch (widget.initial) {
+    final look? => _Offer(look, null, '现在的头像'),
+    null => null,
+  };
+  late bool _editsOwn = _own != null;
 
   /// Whether something was picked by hand, which a stray tap must not lose.
   bool _changed = false;
   bool _saving = false;
   String? _error;
 
-  AvatarLook get _current => _editing ? _look : _offers[_picked];
+  AvatarLook get _current => _editing ? _look : _offers[_picked].look;
 
   @override
   void initState() {
     super.initState();
     _deal();
-    _look = _offers.first;
+    _look = _offers.first.look;
   }
 
-  void _deal() {
+  /// A new avatar for this person: [template], or any in the chosen style.
+  AvatarLook _newLook(AvatarTemplate? template, {bool varied = true}) {
+    final AvatarProfile(:gender, :coloring) = widget.profile;
+    return coloring.applyTo(
+      template?.look(random: varied ? _random : null, gender: gender) ??
+          AvatarStyle.randomLook(
+            style: _style,
+            gender: gender,
+            random: _random,
+          ),
+    );
+  }
+
+  /// [varied] asks for other versions of the characters.
+  void _deal({bool varied = false}) {
     _offers = [
       ?_own,
-      // Three rows of three on a phone; a wide window shows two rows of four.
-      for (var i = _own == null ? 0 : 1; i < 9; i++)
-        AvatarStyle.randomLook(style: _style, random: _random),
+      if (_showsTemplates)
+        for (final template in {
+          ...widget.profile.templates,
+          ...AvatarTemplate.values,
+        })
+          _Offer(
+            _newLook(template, varied: varied),
+            template,
+            template.labelFor(widget.profile.gender),
+          )
+      else
+        // Three rows of three on a phone; a wide window shows two rows of four.
+        for (var i = _own == null ? 0 : 1; i < 9; i++) _Offer(_newLook(null)),
     ];
     _picked = 0;
   }
 
   void _edit() => setState(() {
-    final look = _offers[_picked];
-    if (look != _look) {
+    final offer = _offers[_picked];
+    if (offer.look != _look) {
       _past.clear();
       _locked.clear();
     }
-    _look = look;
+    _look = offer.look;
+    _template = offer.template;
+    _editsOwn = _own != null && _picked == 0;
     _editing = true;
     _cameFromStart = true;
   });
 
   void _backToStart() => setState(() {
-    if (_changed || _own != null) _own = _look;
     _editing = false;
-    final shown = _offers.indexOf(_look);
+    final shown = _offers.indexWhere((offer) => offer.look == _look);
     if (shown >= 0) {
       _picked = shown;
-    } else {
-      _offers = [_look, ..._offers.skip(1)];
-      _picked = 0;
+      return;
     }
+    // What was made comes first, in the place of an earlier version of it.
+    final own = _Offer(_look, _template, '刚才捏的');
+    _offers = [own, ..._offers.skip(_editsOwn ? 1 : 0)];
+    _own = own;
+    _picked = 0;
   });
 
   void _change(AvatarLook look, {bool byHand = true}) {
@@ -228,7 +284,7 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
 
   /// Everything new except for what is locked.
   void _shuffle() {
-    final next = AvatarStyle.randomLook(style: _style, random: _random);
+    final next = _newLook(_template);
     var look = _look;
     for (final group in [
       for (final page in _pages) ...[...page.groups, ...page.more],
@@ -241,7 +297,7 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
       }
       if (group.isStreak) look = look.withStreak(next.streak);
       for (final tint in group.tints) {
-        look = tint == AvatarTint.otherEye
+        look = tint == AvatarTint.otherEye && !next.hasOddEyes
             ? look.withoutOddEyes()
             : look.withColor(tint, next.color(tint));
       }
@@ -344,7 +400,9 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
             ? null
             : UiButton.quiet(
                 label: '换一批',
-                onPressed: _saving ? null : () => setState(_deal),
+                onPressed: _saving
+                    ? null
+                    : () => setState(() => _deal(varied: true)),
               ),
         actions: [
           _editing
@@ -373,11 +431,20 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
             child: Row(
               spacing: AppUiSpace.s8,
               children: [
+                UiFilterChip(
+                  label: '常见角色',
+                  selected: _showsTemplates,
+                  onPressed: () => setState(() {
+                    _showsTemplates = true;
+                    _deal();
+                  }),
+                ),
                 for (final style in [null, ...AvatarStyle.values])
                   UiFilterChip(
-                    label: style?.label ?? '全部',
-                    selected: _style == style,
+                    label: style?.label ?? '随机',
+                    selected: !_showsTemplates && _style == style,
                     onPressed: () => setState(() {
+                      _showsTemplates = false;
                       _style = style;
                       _deal();
                     }),
@@ -385,22 +452,44 @@ class _AvatarMakerDialogState extends State<AvatarMakerDialog> {
               ],
             ),
           ),
+          if (describeAvatarProfile(
+                widget.profile,
+                withTemplates: _showsTemplates,
+              )
+              case final text?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
+              child: Text(text, style: AppUiType.caption(context.uiColors)),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 8, 6, 14),
             child: _Grid(
               columns: (_) => wide ? 4 : 3,
               gap: wide ? 14 : 12,
               children: [
-                for (final (i, look) in _offers.take(wide ? 8 : 9).indexed)
+                for (final (i, offer)
+                    in _offers
+                        .take(_showsTemplates ? _offers.length : (wide ? 8 : 9))
+                        .indexed)
                   _Choice(
-                    label: '第 ${i + 1} 张',
+                    label: _showsTemplates ? offer.label : '第 ${i + 1} 张',
                     selected: _picked == i,
                     radius: AppUiRadius.card,
                     onTap: () => setState(() => _picked = i),
+                    caption: _showsTemplates
+                        ? Text(
+                            offer.label,
+                            textAlign: TextAlign.center,
+                            style: AppUiType.caption(
+                              context.uiColors,
+                              color: context.uiColors.ink,
+                            ),
+                          )
+                        : null,
                     child: AspectRatio(
                       aspectRatio: 4 / 5,
                       child: AvatarPicture(
-                        look: look,
+                        look: offer.look,
                         borderRadius: AppUiRadius.card,
                       ),
                     ),
@@ -863,7 +952,7 @@ class _Tabs extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 for (final (i, label) in labels.indexed)
-                  _Tappable(
+                  AvatarTappable(
                     label: label,
                     selected: i == selected,
                     onTap: () => onSelect(i),
@@ -916,7 +1005,7 @@ class _LockButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.uiColors;
     final color = locked ? c.ink : c.mute;
-    return _Tappable(
+    return AvatarTappable(
       label: '锁住$group',
       selected: locked,
       onTap: onTap,
@@ -948,13 +1037,14 @@ class _LockButton extends StatelessWidget {
 }
 
 /// Something to tap or to press with the keyboard.
-class _Tappable extends StatefulWidget {
+class AvatarTappable extends StatefulWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final Widget Function(bool focused) builder;
 
-  const _Tappable({
+  const AvatarTappable({
+    super.key,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -962,10 +1052,10 @@ class _Tappable extends StatefulWidget {
   });
 
   @override
-  State<_Tappable> createState() => _TappableState();
+  State<AvatarTappable> createState() => _AvatarTappableState();
 }
 
-class _TappableState extends State<_Tappable> {
+class _AvatarTappableState extends State<AvatarTappable> {
   bool _focused = false;
 
   @override
@@ -1016,7 +1106,7 @@ class _Choice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.uiColors;
-    return _Tappable(
+    return AvatarTappable(
       label: label,
       selected: selected,
       onTap: onTap,

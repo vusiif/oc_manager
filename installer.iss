@@ -1,6 +1,12 @@
 ; OC Manager 安装脚本
 ; 用 Inno Setup 编译
 
+; 没装过 VC++ 运行库的电脑也要能启动，缺了就不打包
+#define ReleaseDir "build\windows\x64\runner\Release\"
+#if !FileExists(AddBackslash(SourcePath) + ReleaseDir + "msvcp140.dll") || !FileExists(AddBackslash(SourcePath) + ReleaseDir + "vcruntime140.dll") || !FileExists(AddBackslash(SourcePath) + ReleaseDir + "vcruntime140_1.dll")
+  #error 编译产物里没有 VC++ 运行库，请先执行 flutter build windows --release
+#endif
+
 [Setup]
 ; 与旧版默认值相同，不能再改，否则无法覆盖升级
 AppId=OC Manager
