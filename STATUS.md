@@ -11,13 +11,28 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.3.0+7`（已发布，3.0.0 开发中） | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **823 项通过、0 失败**（另有 127 项截图测试默认跳过） | 2027-01-02 实测；带截图运行 `test/ui_shots`、头像、补头像与资料表测试均通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
-| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（409 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
+| **测试套件状态** | **841 项通过、0 失败**（另有 127 项截图测试默认跳过） | 2027-01-02 实测；带截图运行 `test/ui_shots`、头像、补头像与资料表测试均通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
+| **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（412 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2027-01-02] 关系图连线上的文字能看全（分支 `fix/graph-edge-labels`，Schema 保持 v17）
+- **问题**（真机发现）：“关系”页的图上，连线文字只有一行、宽度固定，长一点就变成“…”，放大也看不到。
+- **显示**：平时最多两行，断行匀称，不超出画布，并沿连线避开人物和其他文字；放大到 1.3 倍以上显示全文。点一下文字打开详情，可直接编辑（世界观锁定时只能看）。百科的网络图共用同一套显示，但不能点开。代码在 [`graph_viewport.dart`](lib/features/world/widgets/graph_viewport.dart)。
+- **填写**：“说明”下面提示 12 个字以内最清楚，写长了只提醒，不限制。人物页的关系说明不再省略。
+- **验证**：[`graph_viewport_test.dart`](test/graph_viewport_test.dart) 新增长文字、点开编辑、互不重叠等测试；安卓 15 模拟器与 vivo V2243A（安卓 13）真机上看过。关系图编辑器没有改，换新界面留到 3.1（`TODO.md` UI-002）。
+
+### [2027-01-02] 手机表格的翻页按钮不再被挡（同一分支）
+- **问题**（vivo V2243A、安卓 13 真机发现）：人物超过 50 个时，“新建人物”压住“上一页/下一页”。
+- **修改**：手机上翻页栏放到名单末尾，随名单滚动；桌面仍固定在底部。代码在 [`world_table_view.dart`](lib/features/world/views/world_table_view.dart)，测试在 [`table_paging_test.dart`](test/table_paging_test.dart)（含 2 倍字号）；真机上来回翻页正常。
+
+### [2027-01-02] 人物头像加载更快（同一分支）
+- **问题**：人物卡片按原图大小解码，每张约 4.6 MB，100 MB 的图片缓存只装得下约 22 张，来回滑动要反复重新加载。
+- **修改**：[`CoverFileImage`](lib/core/design/components/cover_file_image.dart) 按显示大小解码；人物卡片提前加载上下各两屏；已在内存里的头像第一帧就显示；512 KB 以内的图片快速滑动时也不等待。海报导出仍用原图。
+- **验证**：[`portrait_image_test.dart`](test/portrait_image_test.dart)；真机上 64 个人物滑到底再滑回，重新解码从 24 张降到 0 张，显存占用差不多。自己上传的大照片未在真机测。
 
 ### [2027-01-02] 3.0.0 的用户文档（DOCS-001 阶段 C，分支 `fix/toast-and-graph-view`）
 - **更新说明**：重写 [`v3.0.0.md`](docs/releases/v3.0.0.md)，新增应用内显示的 [`v3.0.0.txt`](docs/releases/v3.0.0.txt)；校验值由发版工具附上。
