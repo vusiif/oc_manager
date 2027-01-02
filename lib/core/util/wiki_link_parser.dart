@@ -15,6 +15,12 @@ class WikiLinkParser {
     return (target: target, display: display.isNotEmpty ? display : target);
   }
 
+  /// 去掉双链的方括号，只留显示名，用于不能点开链接的摘要
+  static String plainText(String text) => text.replaceAllMapped(
+    wikiLinkRegex,
+    (m) => parseLinkContent(m.group(1)!).display,
+  );
+
   /// 从一段文本中提取所有被引用的名字（去重并保留出现次序）
   static List<String> extractTargetNames(String text) {
     if (text.isEmpty || !text.contains('[[')) return const [];

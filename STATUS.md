@@ -11,7 +11,7 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.3.0+7`（已发布，3.0.0 开发中） | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **816 项通过、0 失败**（另有 127 项截图测试默认跳过） | 2027-01-01 实测；带截图运行 `test/ui_shots`、头像、补头像与资料表测试均通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
+| **测试套件状态** | **820 项通过、0 失败**（另有 127 项截图测试默认跳过） | 2027-01-02 实测；带截图运行 `test/ui_shots`、头像、补头像与资料表测试均通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
 | **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（409 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
@@ -19,23 +19,31 @@
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
 
-### [2027-01-02] 手机键盘不再挡住资料的常见选项（分支 `feat/avatar-templates`）
+### [2027-01-02] 在安卓模拟器上演练从 v2.3.0 搬家（MIGRATE-002）
+- **做法**：安卓 15 模拟器装 `Output/` 里的 v2.3.0 原包，恢复 `test/fixtures/backup_v2.3.0/` 的样本，再新建一个人物并配一张 5.5 MB 的照片，用 v2.3.0 导出完整项目包，在新版（调试版，`90c8479`）里恢复。
+- **结果**：26 张表共 86 行与旧版逐项相同，10 张图片逐字节相同，外键与完整性检查通过；深色主题当场生效；人物、关系图、百科、时间线、故事、回收站都能打开。编辑并保存旧人物后资料不丢；卸载旧版后新版数据仍在。
+- **发现并修好三处小问题**（分支 `fix/migration-findings`）：首页“从备份恢复”直接打开“备份与恢复”；安卓系统栏跟着应用主题，而不是跟着手机；时间线、百科与场景摘要、搜索结果和知识网络里的 `[[链接]]` 只显示名字。
+- **模拟器自身的问题**：`Pixel_9_Pro` 镜像的三个导航按钮深浅只跟系统主题走，系统自带相机也一样；应用交给系统的状态已核对正确，真机上请再看一眼。
+- **已改**：[搬家说明](docs/安卓搬家说明.md)第 3、4 步按新版界面重写。
+- **仍未验证**：正式签名包、真机，以及大量图片的搬家。
+
+### [2027-01-02] 手机键盘不再挡住资料的常见选项（PR #22 已合入 `main`）
 - **问题**（真机发现）：点发色、瞳色等格子时，选项伸到了键盘底下。菜单按没有键盘的屏幕高度排，页面也只把输入框滚到刚好露头。
 - **改法**：菜单只排在键盘以上；点格子时页面往上滚，给选项留出地方。屏幕太矮时选项自己可以滚动。点别处、点“收起”或收起键盘都会关掉选项，不必选一个；上下滑动不会关。代码在 [`character_info_widgets.dart`](lib/features/character/character_info_widgets.dart)。
 - **验证**：[`info_table_test.dart`](test/info_table_test.dart) 新增三种手机尺寸带键盘的测试，旧代码下都失败。另在安卓 15 模拟器上用真键盘点过各种关法。
 
-### [2027-01-02] Windows 版带上 VC++ 运行库（分支 `feat/avatar-templates`）
+### [2027-01-02] Windows 版带上 VC++ 运行库（PR #22 已合入 `main`）
 - **问题**：程序要用 `MSVCP140.dll`、`VCRUNTIME140.dll` 和 `VCRUNTIME140_1.dll`，以前的编译产物和安装包都没带，没装过运行库的电脑可能打不开。
 - **改法**：[`windows/CMakeLists.txt`](windows/CMakeLists.txt) 把编译器自带的运行库放在程序旁边，不需要管理员权限；[`installer.iss`](installer.iss) 发现缺少就拒绝打包，CI 发版同样受这道检查约束。
 - **验证**：本机编译出的目录和安装包里都有运行库；故意拿掉一个文件时打包失败。没有启动程序，也没在干净的电脑上试过。
 
-### [2027-01-01] 一键补头像（AVATAR-001，分支 `feat/avatar-templates`，Schema 保持 v17）
+### [2027-01-01] 一键补头像（AVATAR-001，PR #22 已合入 `main`，Schema 保持 v17）
 - **入口**：世界观的“…”菜单里“给没有图片的人配头像”；世界锁定时不可用，都有图片时只提示一句。隐藏了草稿人物时不包括草稿。
 - **先过目**：每人先配一张，照人设里的种族、身份、性别和颜色来；没写明角色的人用选定的风格（默认日常）。可以去掉某个人、给某个人换一张或整批再换。
 - **保存**：要么全部保存，要么都不保存，中途可取消；期间已经有了图片的人不会被覆盖。保存后可整批撤销，也只撤销这一批。不改“最近修改”时间，免得列表顺序全乱。撤销后图片文件仍留在本机，与单人撤销相同。
 - **代码与验证**：[`avatar_batch_provider.dart`](lib/providers/avatar_batch_provider.dart)、[`avatar_batch_dialog.dart`](lib/features/character/avatar_batch_dialog.dart)、[`avatar_batch_test.dart`](test/avatar_batch_test.dart)；测试数见上表。真机未测。
 
-### [2027-01-01] 人物资料表（PROFILE-001，分支 `feat/avatar-templates`，Schema 保持 v17）
+### [2027-01-01] 人物资料表（PROFILE-001，PR #22 已合入 `main`，Schema 保持 v17）
 - **阅读页**：头像与资料合成一张卡片，按小标题分组，没写的不显示；发色、瞳色、肤色带小色块。身份和分组从名字下面移进表里。
 - **编辑页**：表头里的项目直接列成格子，空格子不保存；性别、种族、发色、瞳色、肤色可点常见选项。“给这个人加一项”可选择是否给全世界都加。
 - **调整表头**：每个世界一套，可增删、改名、加小标题、拖动或用方向键排序，保存后可撤销。改名时写过的内容跟着走；去掉的表头，写过的内容留在各人的“其他”里。性别和身份可去掉，但不能改名。
@@ -44,7 +52,7 @@
 - **存放**：布局以 JSON 存在 `Settings` 键值表（`info_table_<世界 id>`、`info_table_default`），随数据库备份；`.ocpkg` 不带表头，导入后用默认表头，内容不受影响。代码在 [`info_table.dart`](lib/core/profile/info_table.dart) 与 [`info_table_provider.dart`](lib/providers/info_table_provider.dart)，原型见 [`character-info.html`](prototype/character-info.html)。
 - **验证**：[`info_table_test.dart`](test/info_table_test.dart)；测试数见上表。真机未测。
 
-### [2027-01-01] 头像的常见角色模板（AVATAR-001，分支 `feat/avatar-templates`，Schema 保持 v17）
+### [2027-01-01] 头像的常见角色模板（AVATAR-001，PR #22 已合入 `main`，Schema 保持 v17）
 - **常见角色**：第一屏先列出 22 种带名字的角色（猫娘、吸血鬼、骑士、女仆等），“换一批”和“随机换”只变发型、表情与配色，角色特征不变；数据在 [`avatar_templates.dart`](lib/core/avatar/avatar_templates.dart)。
 - **按人设排序**：种族、身份、标签里提到的角色排在最前，其次是简介；“吸血鬼猎人”“讨厌吸血鬼”这类说法不算。只在本机比对。
 - **发型和衣服跟着性别**：人物写了男或女，模板与随机搭配就先给相应的发型和衣服，名字也跟着变（猫耳少年、王子、执事等）；没写性别时看种族、身份和标签，仍看不出就不限。只影响推荐，“改一改”里部件照旧全有。规则在 [`avatar_gender.dart`](lib/core/avatar/avatar_gender.dart)。

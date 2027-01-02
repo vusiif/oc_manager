@@ -9,6 +9,7 @@ import '../../core/design/ui/ui.dart';
 import '../../core/services/global_search_service.dart';
 import '../../core/services/recent_items_service.dart';
 import '../../core/util/pinyin_search.dart';
+import '../../core/util/wiki_link_parser.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/world_provider.dart';
@@ -277,7 +278,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
               _SearchHitEntry(
                 kind: _SearchFilterKind.lore,
                 title: e.name,
-                subtitle: e.summary,
+                subtitle: WikiLinkParser.plainText(e.summary),
                 onExecute: (ctx, container) => openShellTarget(
                   ctx,
                   container,
@@ -313,7 +314,7 @@ class _UnifiedSearchDialogState extends ConsumerState<UnifiedSearchDialog> {
               _SearchHitEntry(
                 kind: _SearchFilterKind.story,
                 title: w.title,
-                subtitle: w.summary,
+                subtitle: WikiLinkParser.plainText(w.summary),
                 onExecute: (ctx, container) => openShellTarget(
                   ctx,
                   container,

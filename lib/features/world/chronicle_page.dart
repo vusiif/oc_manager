@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
+import '../../core/util/wiki_link_parser.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/timeline_provider.dart';
@@ -490,7 +491,7 @@ class _TimelineEventItem extends StatelessWidget {
               if (event.description.trim().isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(
-                  event.description.trim(),
+                  WikiLinkParser.plainText(event.description.trim()),
                   style: AppUiType.body(c, color: c.mute),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
