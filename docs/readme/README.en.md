@@ -16,7 +16,7 @@ Characters, relationships, stories and worlds, all in one good-looking notebook.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/relation-graph-dark.webp">
-  <img src="../images/relation-graph.webp" alt="Relationship graph: four characters linked as lovers, mentor and rivals" width="860">
+  <img src="../images/relation-graph.webp" alt="Relationship graph: several characters linked as lovers, mentor and rivals" width="860">
 </picture>
 
 </div>
@@ -37,18 +37,19 @@ The more characters you have, the more their details scatter. Bios sit in a note
 - 🎨 have a crowd of OCs and want a proper profile for each one
 - 🌍 love building worlds, from maps and factions to a full timeline
 
-No sign-up, no internet connection and no coding needed.
+No sign-up and no coding needed, and it works offline.
 
 ## What can it do?
 
 | Feature | What it does |
 | :--- | :--- |
-| 📇 **Character profiles** | Keep bios, notes, tags and art, plus an at-a-glance ability chart |
+| 📇 **Character profiles** | Details in one tidy table, plus bios, tags, a gallery and an ability chart |
+| 🎭 **Avatar maker** | No art yet? Start from a catgirl, vampire, knight or other familiar character and make it yours |
 | 🕸️ **Relationship graph** | Place characters on a canvas and draw a line to connect them |
 | 🌳 **Family tree** | Add parents, partners and children; generations are arranged for you |
-| 📖 **World encyclopedia** | Organise places, factions, species, items and powers |
+| 📖 **World encyclopedia** | Organise places, groups, species, items and powers, or see them all as a network |
 | ⏳ **Timeline** | Record world events and each character’s life in order |
-| 🎬 **Story workshop** | Outline by chapter and scene, and see who appears most |
+| 🎬 **Stories** | Outline by chapter and scene, and see who appears most |
 | 🔍 **Consistency check** | Spot slips such as a character showing up after their death |
 | 🖼️ **Export and share** | Make character posters or a printable setting book |
 
@@ -56,12 +57,12 @@ No sign-up, no internet connection and no coding needed.
 
 <table>
   <tr>
-    <td width="50%"><img src="../images/character.webp" alt="Character profile: bio and abilities on one page"><br><div align="center"><b>Character profile</b>: bio and abilities on one page</div></td>
-    <td width="50%"><img src="../images/world.webp" alt="Worlds: each world keeps its own cast"><br><div align="center"><b>Worlds</b>: each world keeps its own cast</div></td>
+    <td width="50%"><img src="../images/character.webp" alt="Character profile with a picture and a table of details"><br><div align="center"><b>Character profile</b>: every detail in one table</div></td>
+    <td width="50%"><img src="../images/world.webp" alt="A world with its characters shown as cards"><br><div align="center"><b>Worlds</b>: each world keeps its own cast</div></td>
   </tr>
   <tr>
-    <td width="50%"><img src="../images/analytics.webp" alt="Overview: find out who is best connected"><br><div align="center"><b>Overview</b>: find out who is best connected</div></td>
-    <td width="50%" align="center"><img src="../images/phone.webp" alt="On your phone: jot ideas down anywhere" width="180"><br><b>On your phone</b>: jot ideas down anywhere</td>
+    <td width="50%"><img src="../images/avatar.webp" alt="Avatar maker offering a choice of ready-made avatars"><br><div align="center"><b>Avatar maker</b>: pick one you like, then change it</div></td>
+    <td width="50%" align="center"><img src="../images/phone.webp" alt="A world on a phone" width="180"><br><b>On your phone</b>: jot ideas down anywhere</td>
   </tr>
 </table>
 
@@ -94,7 +95,7 @@ Every release page lists SHA-256 checksums, so you can confirm that a file has n
 
 ### 3. Start creating
 
-On first launch, tap **“体验示例世界观”** (Try the sample world) to open a ready-made example you can freely explore and edit. When you are comfortable, create a world of your own.
+On first launch, tap **“先看看示例”** (See an example first) to open a ready-made example you can freely explore and edit. When you are comfortable, create a world of your own.
 
 ## Questions
 
@@ -112,9 +113,11 @@ No. It is completely free, with no ads or in-app purchases, and all the source c
 
 <br>
 
-The app never uploads your content. There are no accounts or servers; your data stays on your own device.
+No. There are no accounts and the app never uploads your content; your data stays on your own device.
 
-On Windows it is stored in your Documents folder. If you sync that folder with OneDrive or a similar service, the files may be copied to your own cloud storage.
+The app goes online only to check for a new version, at most once a day, and sends none of your text or images. You can turn this off under “设置” (Settings).
+
+On Windows your data is stored in your Documents folder. If you sync that folder with OneDrive or a similar service, the files may be copied to your own cloud storage.
 
 </details>
 
@@ -123,9 +126,9 @@ On Windows it is stored in your Documents folder. If you sync that folder with O
 
 <br>
 
-Go to “设置” (Settings) → “导出完整项目包” (Export full project). You get one `.zip` file with all your text and images. On the new device, install the app and choose that file under “设置” → “恢复数据” (Restore data). This also works between PC and phone.
+On the home page, open “…” at the top right → “备份与恢复” (Back up and restore) → “导出完整备份” (Export full backup). You get one `.zip` file with all your text and images. On the new device, install the app, tap “从备份恢复” (Restore from backup) on the home page and choose that file. This also works between PC and phone.
 
-Restoring replaces the data already on that device. There is no automatic sync yet, so please back up regularly.
+Restoring replaces what is already on that device, but a copy is saved first, so you can always switch back. There is no automatic sync yet, so please back up regularly.
 
 </details>
 
@@ -134,7 +137,7 @@ Restoring replaces the data already on that device. There is no automatic sync y
 
 <br>
 
-Yes. Deleted characters and worlds go to the recycle bin and can be restored for 30 days. After that they are removed automatically.
+Yes. Deleted characters and worlds go to the recycle bin and can be restored for 30 days by default. You can change how long they are kept in the recycle bin.
 
 </details>
 
@@ -143,7 +146,9 @@ Yes. Deleted characters and worlds go to the recycle bin and can be restored for
 
 <br>
 
-Make a backup, then install the new version over the old one. Your data is kept. **On Android, do not uninstall the old version first**, because that erases your data.
+The app tells you when there is a new version. Make a backup, then install the new version over the old one. Your data is kept. **Do not uninstall the old version first**, because that may erase your data.
+
+**Moving from 2.3.0 or earlier to 3.0.0 on Android is the one exception**: the new version cannot replace the old one, so export your data from the old app and restore it in the new one. See the [moving guide](../安卓搬家说明.md) (Chinese).
 
 </details>
 
