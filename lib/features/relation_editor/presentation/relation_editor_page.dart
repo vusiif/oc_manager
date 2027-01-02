@@ -64,6 +64,9 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
   final GlobalKey _surfaceKey = GlobalKey();
 
   Size _canvasViewportSize = Size.zero;
+
+  /// The canvas [_showPeopleOnOpen] last looked at.
+  int? _openedCanvasId;
   bool _showLeftPanel = true;
   bool? _showRightPanelOverride;
   bool _isFullscreen = false;
@@ -118,7 +121,7 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
   }
 
   RelationEditorController _createController(GraphWorkspaceMode mode) {
-    return RelationEditorController(
+    final controller = RelationEditorController(
       repository: ref.read(graphRepositoryProvider),
       workspaceMode: mode,
       onFeedback: _showFeedback,
@@ -130,6 +133,34 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
       onContextMenuRequested: (localPos, target) =>
           unawaited(_actions.handleContextMenu(localPos, target)),
     );
+    _openedCanvasId = null;
+    controller.renderNotifier.addListener(_onRenderStateChanged);
+    return controller;
+  }
+
+  void _onRenderStateChanged() {
+    final canvasId = _controller.document.canvasId;
+    if (canvasId <= 0 || canvasId == _openedCanvasId) return;
+    _openedCanvasId = canvasId;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showPeopleOnOpen());
+  }
+
+  /// Fits the canvas when the stored view shows nobody, as happens when it was
+  /// saved on a larger screen. The stored view itself is left alone.
+  void _showPeopleOnOpen() {
+    if (!mounted || _canvasViewportSize.isEmpty) return;
+    final viewport = _controller.viewportController.viewport;
+    final screen = Offset.zero & _canvasViewportSize;
+    final people = _controller.interactionController
+        .getSceneGeometry()
+        .orderedNodes;
+    if (people.isEmpty ||
+        people.any(
+          (n) => screen.contains(viewport.worldToScreen(n.bounds.center)),
+        )) {
+      return;
+    }
+    _fitToContent(persist: false);
   }
 
   Future<void> _flushAndDisposeController(
@@ -255,13 +286,14 @@ class _RelationEditorPageState extends ConsumerState<RelationEditorPage>
     );
   }
 
-  void _fitToContent() {
+  void _fitToContent({bool persist = true}) {
     final bounds =
         _controller.interactionController.getSceneGeometry().contentBounds ??
         _controller.document.computeContentBounds();
     _controller.viewportController.fitToBounds(
       contentBounds: bounds,
       viewportSize: _canvasViewportSize,
+      schedulePersist: persist,
     );
   }
 

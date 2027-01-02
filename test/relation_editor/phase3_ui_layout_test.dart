@@ -742,5 +742,51 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       },
     );
+
+    for (final (name, x, fitted) in [
+      ('shows the people when the stored view shows nobody', -5000.0, true),
+      ('keeps a stored view that shows somebody', -120.0, false),
+    ]) {
+      testWidgets('opening a canvas $name', (tester) async {
+        await setViewportSize(tester, const Size(1280, 800));
+        final ids = await RelationEditorFixtures.seedStandardWorld(db);
+        final canvas = db.select(db.graphCanvases)
+          ..where((c) => c.id.equals(ids.defaultCanvasId));
+        await (db.update(db.graphCanvases)
+              ..where((c) => c.id.equals(ids.defaultCanvasId)))
+            .write(GraphCanvasesCompanion(viewportX: drift.Value(x)));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [databaseProvider.overrideWithValue(db)],
+            child: MaterialApp(home: RelationEditorPage(worldId: ids.worldId)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final surface = find.byType(RelationCanvasSurface);
+        final state = tester
+            .widget<RelationCanvasSurface>(surface)
+            .renderNotifier
+            .value;
+        final screen = Offset.zero & tester.getSize(surface);
+        final shown = state.document.nodes.values.where(
+          (n) => screen.contains(state.viewport.worldToScreen(n.bounds.center)),
+        );
+        if (fitted) {
+          expect(shown, hasLength(state.document.nodes.length));
+        } else {
+          expect(shown, isNotEmpty);
+          expect(state.viewport.translation.dx, x);
+        }
+
+        // Looking is not editing: the stored view stays as it was.
+        await tester.pump(const Duration(seconds: 2));
+        expect((await canvas.getSingle()).viewportX, x);
+
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 100));
+      });
+    }
   });
 }
