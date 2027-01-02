@@ -1,13 +1,17 @@
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:oc_manager/core/design/ui/ui.dart';
+import 'package:oc_manager/core/services/sample_world_service.dart';
 import 'package:oc_manager/core/theme/app_theme.dart';
 import 'package:oc_manager/data/database/app_database.dart';
 import 'package:oc_manager/features/character/character_detail_page.dart';
+import 'package:oc_manager/features/character/character_dialogs.dart';
 import 'package:oc_manager/features/main_shell.dart';
 import 'package:oc_manager/features/shell/app_shell_chrome.dart';
 import 'package:oc_manager/features/world/widgets/graph_viewport.dart';
@@ -161,6 +165,163 @@ void main() {
       await finish(tester, db3);
     });
   }
+
+  for (final textScale in [1.0, 2.0]) {
+    testWidgets('long text on a line is complete once enlarged ($textScale)', (
+      tester,
+    ) async {
+      const long = '小时候一起在港口长大，后来因为那场事故反目成仇，直到多年以后才重新和好的青梅竹马';
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = _phone;
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      var opened = 0;
+      GraphViewNode person(String id) => GraphViewNode(
+        id: id,
+        name: '人物$id',
+        picture: (d) => SizedBox.square(dimension: d),
+        onTap: () => opened++,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme(),
+          home: GraphViewport(
+            nodes: [person('a'), person('b'), person('c')],
+            edges: const [
+              GraphViewEdge(fromId: 'a', toId: 'b', label: long),
+              GraphViewEdge(fromId: 'a', toId: 'c', label: '同伴'),
+            ],
+            layoutKey: const [1],
+            computeLayout: (size) => GraphViewLayout(
+              positions: const {
+                'a': Offset(120, 300),
+                'b': Offset(270, 300),
+                'c': Offset(120, 600),
+              },
+              size: size,
+              diameter: 72,
+              followsViewport: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final label = find.text(long);
+      bool isCut() => tester
+          .renderObject<RenderParagraph>(
+            find.descendant(of: label, matching: find.byType(RichText)),
+          )
+          .didExceedMaxLines;
+      expect(isCut(), isTrue);
+      // The short one stays centred on its line.
+      expect(
+        (tester.getCenter(find.text('同伴')) - const Offset(120, 450)).distance,
+        lessThan(1),
+      );
+
+      Focus.of(tester.element(find.byType(InteractiveViewer))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.pumpAndSettle();
+      expect(isCut(), isFalse);
+
+      // Nothing is drawn over it, and the people under it can still be tapped.
+      final stack = find
+          .ancestor(of: label, matching: find.byType(Stack))
+          .first;
+      final order = tester.widget<Stack>(stack).children;
+      expect(
+        order.lastIndexWhere((w) => w.key is ValueKey<String>),
+        lessThan(order.length - 2),
+      );
+      await tester.tapAt(
+        tester.getCenter(find.byKey(const ValueKey('graph_node_a'))),
+      );
+      expect(opened, 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit0);
+      await tester.pumpAndSettle();
+      expect(isCut(), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
+  for (final size in [_desktop, _phone]) {
+    testWidgets('tapping the text on a line shows and edits it ($size)', (
+      tester,
+    ) async {
+      const long = '十年前在星门战役里各为其主，如今却不得不联手的老对手';
+      final (db, seed) = await createPrototypeSampleDatabase();
+      await (db.update(db.relations)..where((r) => r.note.equals('昔日同袍')))
+          .write(const RelationsCompanion(note: Value(long)));
+      await pump(tester, db, seed.starWorldId, WorldTab.rel, size: size);
+
+      await tester.tap(find.text(long));
+      await tester.pumpAndSettle();
+      expect(find.text('雷恩 和 卡修斯'), findsOneWidget);
+      expect(find.text('宿敌'), findsOneWidget);
+      expect(find.byType(SelectableText), findsOneWidget);
+
+      await tester.tap(find.text('编辑'));
+      await tester.pumpAndSettle();
+      expect(find.text('编辑雷恩的关系'), findsOneWidget);
+      expect(find.textContaining('有点长'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, long), '老对手');
+      await tester.pump();
+      expect(find.textContaining('12 个字以内'), findsOneWidget);
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.text('老对手'), findsOneWidget);
+      expect(find.text(long), findsNothing);
+      expect(tester.takeException(), isNull);
+      await finish(tester, db);
+    });
+  }
+
+  for (final size in [_desktop, _phone]) {
+    testWidgets('texts on the lines stay apart and inside ($size)', (
+      tester,
+    ) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final worldId = await SampleWorldService.createSampleWorld(db);
+      await pump(tester, db, worldId, WorldTab.rel, size: size);
+      final frame = tester.getRect(viewport);
+      final notes = [
+        for (final r in await db.select(db.relations).get()) r.note!,
+      ];
+      expect(notes, hasLength(4));
+      final rects = [
+        for (final note in notes)
+          tester.getRect(
+            find
+                .ancestor(
+                  of: find.text(note),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          ),
+      ];
+      for (var i = 0; i < rects.length; i++) {
+        final text = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text(notes[i]),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(text.didExceedMaxLines, isFalse, reason: notes[i]);
+        expect(frame.expandToInclude(rects[i]), frame, reason: notes[i]);
+        for (final other in rects.skip(i + 1)) {
+          expect(rects[i].overlaps(other), isFalse, reason: notes[i]);
+        }
+      }
+      await finish(tester, db);
+    });
+  }
+  test('twelve characters are not too long for a line', () {
+    expect(isLongRelationNote('一二三四五六七八九十一二'), isFalse);
+    expect(isLongRelationNote('一二三四五六七八九十一二三'), isTrue);
+    expect(isLongRelationNote('childhood friends'), isFalse);
+  });
 
   testWidgets('wheel, buttons and keyboard zoom; everything comes back', (
     tester,

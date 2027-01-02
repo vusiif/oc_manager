@@ -46,6 +46,11 @@ const Map<String, String> _loreRolePlaceholders = {
   'other': '相关',
 };
 
+/// Whether [note] is too long to be sure of fitting on a line of the relation
+/// graph: more than twelve Chinese characters, or about twice as many letters.
+bool isLongRelationNote(String note) =>
+    note.trim().runes.fold(0, (sum, r) => sum + (r > 0xff ? 2 : 1)) > 24;
+
 /// 3.0 "添加关系" / "编辑关系" dialog (`d-07`).
 Future<void> showCharacterRelationDialog({
   required BuildContext context,
@@ -53,6 +58,9 @@ Future<void> showCharacterRelationDialog({
   required int worldId,
   required int characterId,
   Relation? existing,
+
+  /// Whose relation it is, for pages that do not show it themselves.
+  String? ownerName,
 }) async {
   final allChars =
       ref.read(charactersByWorldProvider(worldId)).value ?? const <Character>[];
@@ -171,7 +179,11 @@ Future<void> showCharacterRelationDialog({
               );
 
         return UiDialog(
-          title: existing != null ? '编辑关系' : '添加关系',
+          title: existing == null
+              ? '添加关系'
+              : ownerName == null
+              ? '编辑关系'
+              : '编辑$ownerName的关系',
           body: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -182,6 +194,12 @@ Future<void> showCharacterRelationDialog({
                 label: '说明',
                 controller: noteCtrl,
                 placeholder: '可以不写，例如：把她带上船的人',
+                minLines: 1,
+                maxLines: 4,
+                helperText: isLongRelationNote(noteCtrl.text)
+                    ? '有点长，图上可能先显示一部分，放大或点一下看全文。'
+                    : '会写在关系图的连线上，12 个字以内看得最清楚。',
+                onChanged: (_) => setDialogState(() {}),
               ),
               const SizedBox(height: 10),
               UiCheckbox(
