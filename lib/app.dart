@@ -335,9 +335,56 @@ class _AppState extends ConsumerState<App> {
             const SingleActivator(LogicalKeyboardKey.slash, meta: true):
                 openHelp,
           },
-          child: child ?? const SizedBox.shrink(),
+          child: _SystemBars(child: child ?? const SizedBox.shrink()),
         );
       },
+    );
+  }
+}
+
+/// Keeps the system bars in the colours of the app, which may be dark while
+/// the phone is light, or the other way round.
+class _SystemBars extends StatelessWidget {
+  final Widget child;
+
+  const _SystemBars({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final media = MediaQuery.of(context);
+    final icons = isDark ? Brightness.light : Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: icons,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: context.uiColors.bg,
+        systemNavigationBarIconBrightness: icons,
+        systemNavigationBarContrastEnforced: false,
+      ),
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          child,
+          // Since Android 15 the app reaches below the navigation buttons, and
+          // the system would back them in the colours of the phone. With
+          // gestures there are no buttons, and the sides are reserved instead.
+          if (media.viewPadding.bottom > 0 &&
+              media.systemGestureInsets.left == 0)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: media.viewPadding.bottom,
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: context.uiColors.bg.withValues(alpha: 0.85),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

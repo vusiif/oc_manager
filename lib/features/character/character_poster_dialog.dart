@@ -128,13 +128,6 @@ class _CharacterPosterDialogState extends ConsumerState<CharacterPosterDialog> {
     }
   }
 
-  String _stripWikiBrackets(String raw) {
-    return raw.replaceAllMapped(
-      WikiLinkParser.wikiLinkRegex,
-      (m) => WikiLinkParser.parseLinkContent(m.group(1) ?? '').display,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.uiColors;
@@ -181,7 +174,7 @@ class _CharacterPosterDialogState extends ConsumerState<CharacterPosterDialog> {
         themeType: _selectedTheme,
         imagePath: selectedPath,
         quoteText: _quoteController.text.trim(),
-        bioText: _stripWikiBrackets(widget.character.description),
+        bioText: WikiLinkParser.plainText(widget.character.description),
         stats: stats,
         tags: tags,
         showStats: _showStats,

@@ -12,6 +12,7 @@ import 'package:oc_manager/providers/backlink_provider.dart';
 import 'provider_test_utils.dart';
 import 'package:oc_manager/features/character/character_detail_page.dart';
 import 'package:oc_manager/features/character/character_profile_widgets.dart';
+import 'package:oc_manager/features/world/chronicle_page.dart';
 import 'package:flutter/gestures.dart';
 
 /// Taps [text] inside the rich text; false when it is not a link.
@@ -80,6 +81,40 @@ void main() {
       createdAt: DateTime(2026, 1, 1),
       updatedAt: DateTime(2026, 1, 1),
     );
+
+    test('plainText keeps only what a reader should see', () {
+      expect(
+        WikiLinkParser.plainText('在 [[翡翠之塔]] 遇见 [[艾琳|她]]。'),
+        '在 翡翠之塔 遇见 她。',
+      );
+      expect(WikiLinkParser.plainText('没有链接，[[未写完'), '没有链接，[[未写完');
+    });
+
+    testWidgets('the timeline shows links without brackets', (tester) async {
+      final worldId = await db
+          .into(db.worlds)
+          .insert(WorldsCompanion.insert(name: '世界'));
+      await db
+          .into(db.timelineEvents)
+          .insert(
+            TimelineEventsCompanion.insert(
+              worldId: worldId,
+              year: '118 年',
+              title: '点灯',
+              description: const Value('在 [[翡翠之塔]] 顶部点亮新灯火。'),
+            ),
+          );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: MaterialApp(home: ChroniclePage(worldId: worldId)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('在 翡翠之塔 顶部点亮新灯火。'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 100));
+    });
 
     test('WikiLinkParser extractTargetNames and hasReferenceTo', () {
       const text = '幼年与 [[ 艾莉丝 ]] 和 [[罗兰]] 结伴，后来遇到 [[艾莉丝]] 与 [[  ]] 以及普通文本。';

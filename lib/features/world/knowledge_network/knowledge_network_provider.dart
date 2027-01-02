@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/util/wiki_link_parser.dart';
 import '../../../providers/character_provider.dart';
 import '../../../providers/relation_provider.dart';
 import '../../../providers/lore_provider.dart';
@@ -65,7 +66,9 @@ final knowledgeNetworkGraphProvider =
           rawId: l.id,
           type: NetworkNodeType.fromKey(l.entityType),
           label: l.name,
-          subtitle: l.summary.isNotEmpty ? l.summary : l.tags,
+          subtitle: l.summary.isNotEmpty
+              ? WikiLinkParser.plainText(l.summary)
+              : l.tags,
           imagePath: l.coverImagePath,
           entity: l,
         );

@@ -870,7 +870,7 @@ class LoreEntryPageState extends ConsumerState<LoreEntryPage> {
               if (entity.summary.trim().isNotEmpty) ...[
                 const SizedBox(height: AppUiSpace.s8),
                 Text(
-                  entity.summary.trim(),
+                  WikiLinkParser.plainText(entity.summary.trim()),
                   style: AppUiType.body(
                     c,
                     color: c.mute,

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
+import '../../core/util/wiki_link_parser.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/database_provider.dart';
 import '../../providers/character_provider.dart';
@@ -1271,7 +1272,7 @@ class StoryWorkbenchPageState extends ConsumerState<StoryWorkbenchPage> {
               if (scene.summary.trim().isNotEmpty) ...[
                 const SizedBox(height: AppUiSpace.s14),
                 Text(
-                  scene.summary.trim(),
+                  WikiLinkParser.plainText(scene.summary.trim()),
                   style: AppUiType.body(
                     c,
                     color: c.mute,

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
+import '../../core/util/wiki_link_parser.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/lore_provider.dart';
 import '../../providers/world_provider.dart';
@@ -706,9 +707,11 @@ class _LoreListRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.uiColors;
     final typeConfig = LoreEntityType.fromKey(entity.entityType);
-    final summary = entity.summary.trim().isNotEmpty
-        ? entity.summary.trim()
-        : entity.content.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final summary = WikiLinkParser.plainText(
+      entity.summary.trim().isNotEmpty
+          ? entity.summary.trim()
+          : entity.content.trim().replaceAll(RegExp(r'\s+'), ' '),
+    );
 
     return Semantics(
       button: true,

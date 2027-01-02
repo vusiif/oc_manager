@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/design/ui/ui.dart';
@@ -8,6 +7,7 @@ import '../../core/services/sample_world_service.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/character_provider.dart';
 import '../../providers/world_provider.dart';
+import '../settings/backup_restore_dialog.dart';
 import '../world/world_dialog.dart';
 import 'workspace_recent_section.dart';
 
@@ -68,7 +68,7 @@ class WorkspaceHubView extends ConsumerWidget {
                   ),
                   UiButton.quiet(
                     label: '从备份恢复',
-                    onPressed: () => _openBackupRestore(context),
+                    onPressed: () => BackupRestoreDialog.show(context),
                   ),
                 ],
               ),
@@ -169,15 +169,6 @@ class WorkspaceHubView extends ConsumerWidget {
     } catch (e) {
       if (!context.mounted) return;
       showUiToast(context, '导入示例世界观失败：$e');
-    }
-  }
-
-  void _openBackupRestore(BuildContext context) {
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.push('/settings');
-    } else {
-      showUiToast(context, '请在设置中打开备份与恢复');
     }
   }
 }
