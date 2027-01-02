@@ -11,13 +11,18 @@
 | :--- | :--- | :--- |
 | **应用版本** | `v2.3.0+7`（已发布，3.0.0 开发中） | 已统一对齐 `pubspec.yaml`、`installer.iss`、`README.md`、`PROGRESS.md`、`ROADMAP.md` 与 `CLAUDE.md` |
 | **底层数据库** | Drift SQLite **Schema v17** | 26 张表、13 个 DAO、31 个高频外键索引、`graph_canvases.canvas_type`（关系/家谱画布隔离）与 `graph_layouts` 画布级唯一约束，覆盖世界观、人物/属性/画廊、关系/双模式多画布、编年史、百科层级与双关系表、版本历史及故事工坊 |
-| **测试套件状态** | **812 项通过、0 失败**（另有 127 项截图测试默认跳过） | 2027-01-01 实测；带截图运行 `test/ui_shots`、头像、补头像与资料表测试均通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
+| **测试套件状态** | **816 项通过、0 失败**（另有 127 项截图测试默认跳过） | 2027-01-01 实测；带截图运行 `test/ui_shots`、头像、补头像与资料表测试均通过。3.0 界面重构中，旧界面的测试已改为检查新界面的同一行为 |
 | **代码静态分析** | **0 Issues Found** | `dart format --output=none --set-exit-if-changed lib test tool`（409 文件 0 变更）与 `flutter analyze` 零错误、零警告 |
 | **系统架构** | Flutter 3.50+ / Dart 3.14+ + Riverpod 3.5 + Drift + sqlite3 3.x | 本地优先（Local-First）、沙盒隔离、无 EOL 依赖 |
 
 ---
 
 ## 🔄 2. 最近会话变更记录 (Session Changelog)
+
+### [2027-01-02] 手机键盘不再挡住资料的常见选项（分支 `feat/avatar-templates`）
+- **问题**（真机发现）：点发色、瞳色等格子时，选项伸到了键盘底下。菜单按没有键盘的屏幕高度排，页面也只把输入框滚到刚好露头。
+- **改法**：菜单只排在键盘以上；点格子时页面往上滚，给选项留出地方。屏幕太矮时选项自己可以滚动。点别处、点“收起”或收起键盘都会关掉选项，不必选一个；上下滑动不会关。代码在 [`character_info_widgets.dart`](lib/features/character/character_info_widgets.dart)。
+- **验证**：[`info_table_test.dart`](test/info_table_test.dart) 新增三种手机尺寸带键盘的测试，旧代码下都失败。另在安卓 15 模拟器上用真键盘点过各种关法。
 
 ### [2027-01-02] Windows 版带上 VC++ 运行库（分支 `feat/avatar-templates`）
 - **问题**：程序要用 `MSVCP140.dll`、`VCRUNTIME140.dll` 和 `VCRUNTIME140_1.dll`，以前的编译产物和安装包都没带，没装过运行库的电脑可能打不开。

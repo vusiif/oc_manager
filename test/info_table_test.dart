@@ -346,6 +346,116 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('the choices go away without choosing one', (tester) async {
+      const size = Size(412, 915);
+      await open(tester, size: size);
+      await tap(tester, find.text('编辑').first);
+      addTearDown(tester.view.resetViewInsets);
+      final hair = cell('发色').first;
+      bool focused() => tester.widget<TextField>(hair).focusNode!.hasFocus;
+
+      Future<void> choose() async {
+        await tester.tap(hair);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        await tester.pumpAndSettle();
+        expect(find.text('粉色'), findsOneWidget);
+      }
+
+      Future<void> expectClosed(String how) async {
+        await tester.pumpAndSettle();
+        expect(find.text('粉色'), findsNothing, reason: how);
+        expect(focused(), isFalse, reason: how);
+        expect(tester.widget<TextField>(hair).controller!.text, isEmpty);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+      }
+
+      await Scrollable.ensureVisible(tester.element(hair), alignment: 0.5);
+      await choose();
+      await tester.tap(find.text('瞳色').first);
+      await expectClosed('a tap elsewhere');
+
+      await choose();
+      await tester.tap(find.text('收起'));
+      await expectClosed('the button');
+
+      await choose();
+      tester.view.resetViewInsets();
+      await expectClosed('no keyboard');
+
+      // Scrolling is not a tap, and the keyboard stays for another field.
+      await choose();
+      await tester.drag(find.text('发色').first, const Offset(0, -40));
+      await tester.pumpAndSettle();
+      expect(find.text('粉色'), findsOneWidget);
+      await tester.tap(cell('身份').first);
+      await tester.pumpAndSettle();
+      expect(find.text('粉色'), findsNothing);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await close(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    for (final (size, scale, all) in const [
+      (Size(412, 915), 1.0, true),
+      (Size(390, 844), 1.15, true),
+      // Too little room for everything: the choices scroll.
+      (Size(360, 640), 1.3, false),
+    ]) {
+      testWidgets('the keyboard leaves the choices visible at $size x$scale', (
+        tester,
+      ) async {
+        if (isUpdatingUiShots) await loadRealFontsForShots(tester);
+        await open(tester, size: size, scale: scale);
+        await tap(tester, find.text('编辑').first);
+        const keyboard = 320.0;
+        addTearDown(tester.view.resetViewInsets);
+        for (final (name, first, last) in const [
+          ('性别', '女', '无'),
+          ('发色', '黑色', '绿色'),
+          ('瞳色', '黑色', '灰色'),
+        ]) {
+          // From the bottom of the page, once with the keyboard coming up and
+          // then with it already there.
+          final field = cell(name).first;
+          await Scrollable.ensureVisible(tester.element(field), alignment: 1);
+          await tester.pumpAndSettle();
+          await tester.tap(field);
+          await tester.pump();
+          tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+          await tester.pumpAndSettle();
+          if (name == '性别') await tester.enterText(field, '');
+          await tester.pumpAndSettle();
+          final top = size.height - keyboard;
+          expect(tester.getRect(field).top, greaterThanOrEqualTo(0));
+          expect(
+            tester.getRect(find.text(first).last).bottom,
+            lessThanOrEqualTo(top),
+            reason: '$name: $first',
+          );
+          if (all) {
+            expect(
+              tester.getRect(find.text(last).last).bottom,
+              lessThanOrEqualTo(top),
+              reason: '$name: $last',
+            );
+          }
+          if (isUpdatingUiShots) {
+            await expectLater(
+              find.byType(MaterialApp),
+              matchesGoldenFile(
+                '../build/ui_shots/info/keyboard-${size.width.round()}-$name.png',
+              ),
+            );
+          }
+          // And it can really be tapped there.
+          await tester.tap(find.text(first).last);
+          await tester.pumpAndSettle();
+          expect(tester.widget<TextField>(field).controller!.text, first);
+        }
+        await close(tester);
+      });
+    }
+
     for (final (size, scale) in const [
       (Size(360, 640), 1.3),
       (Size(390, 844), 1.0),

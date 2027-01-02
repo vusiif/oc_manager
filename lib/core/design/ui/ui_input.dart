@@ -32,6 +32,9 @@ class UiTextField extends StatefulWidget {
   final String? semanticLabel;
   final int? maxLength;
 
+  /// Room kept around the text when it is scrolled into view.
+  final EdgeInsets scrollPadding;
+
   const UiTextField({
     super.key,
     this.label,
@@ -53,6 +56,7 @@ class UiTextField extends StatefulWidget {
     this.trailing,
     this.semanticLabel,
     this.maxLength,
+    this.scrollPadding = const EdgeInsets.all(20),
   });
 
   @override
@@ -141,6 +145,7 @@ class _UiTextFieldState extends State<UiTextField> {
                 maxLines: widget.maxLines,
                 minLines: widget.minLines,
                 maxLength: widget.maxLength,
+                scrollPadding: widget.scrollPadding,
                 keyboardType: widget.keyboardType,
                 onChanged: widget.onChanged,
                 onSubmitted: widget.onSubmitted,

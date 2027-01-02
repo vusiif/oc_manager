@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -283,17 +286,72 @@ class _InfoCellField extends StatefulWidget {
   State<_InfoCellField> createState() => _InfoCellFieldState();
 }
 
-class _InfoCellFieldState extends State<_InfoCellField> {
+class _InfoCellFieldState extends State<_InfoCellField>
+    with WidgetsBindingObserver {
   final _focus = FocusNode();
 
   /// Enter only takes a choice after the arrow keys went to it.
   final _choosing = ValueNotifier(false);
 
+  double _keyboard = 0;
+  PointerDownEvent? _downElsewhere;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _focus.addListener(_stopChoosing);
     widget.cell.controller.addListener(_stopChoosing);
+  }
+
+  /// Putting the keyboard away puts the choices away as well.
+  @override
+  void didChangeMetrics() {
+    final keyboard = View.of(context).viewInsets.bottom;
+    final wentAway = _keyboard > 0 && keyboard == 0;
+    _keyboard = keyboard;
+    if (!_focus.hasFocus) return;
+    if (wentAway && _choices.containsKey(widget.cell.name)) {
+      _close();
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _close() => _focus.unfocus();
+
+  /// A touch elsewhere leaves a field focused on phones, and the choices would
+  /// keep covering the next fields. Scrolling does not count as a tap.
+  void _onTapElsewhere(PointerUpEvent event) {
+    final down = _downElsewhere;
+    _downElsewhere = null;
+    if (down?.pointer == event.pointer &&
+        (event.position - down!.position).distance < kTouchSlop) {
+      _close();
+    }
+  }
+
+  /// A [Scaffold] hides the keyboard from what is inside it, but the choices
+  /// are laid out on the whole screen.
+  MediaQueryData _screen(BuildContext context) => MediaQuery.of(
+    context,
+  ).copyWith(viewInsets: MediaQueryData.fromView(View.of(context)).viewInsets);
+
+  /// Brings the field up far enough for the choices below it to be seen.
+  double _roomForChoices(BuildContext context) {
+    final screen = _screen(context);
+    final visible =
+        screen.size.height -
+        screen.viewInsets.bottom -
+        MediaQueryData.fromView(View.of(context)).viewPadding.top -
+        AppUiSize.headerMinHeight;
+    return math.max(
+      20,
+      math.min(
+        screen.textScaler.scale(230),
+        visible - screen.textScaler.scale(60),
+      ),
+    );
   }
 
   void _stopChoosing() => _choosing.value = false;
@@ -311,6 +369,7 @@ class _InfoCellFieldState extends State<_InfoCellField> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.cell.controller.removeListener(_stopChoosing);
     _choosing.dispose();
     _focus.dispose();
@@ -331,6 +390,9 @@ class _InfoCellFieldState extends State<_InfoCellField> {
           // Long texts stay visible, except where the arrow keys choose.
           maxLines: onChoose == null && !isNumber ? 6 : 1,
           minLines: 1,
+          scrollPadding: onChoose == null
+              ? const EdgeInsets.all(20)
+              : EdgeInsets.fromLTRB(20, 20, 20, _roomForChoices(context)),
           onSubmitted: onChoose == null
               ? null
               : (_) {
@@ -382,33 +444,43 @@ class _InfoCellFieldState extends State<_InfoCellField> {
           child: choices == null
               ? _field()
               : LayoutBuilder(
-                  builder: (context, constraints) => RawAutocomplete<String>(
-                    textEditingController: controller,
-                    focusNode: _focus,
-                    optionsBuilder: (value) {
-                      final text = value.text.trim();
-                      return choices.where(
-                        (choice) =>
-                            choice != text &&
-                            (text.isEmpty ||
-                                choices.contains(text) ||
-                                choice.contains(text)),
-                      );
-                    },
-                    fieldViewBuilder: (_, _, _, onChoose) => Focus(
-                      canRequestFocus: false,
-                      skipTraversal: true,
-                      onKeyEvent: _onKey,
-                      child: _field(onChoose: onChoose),
-                    ),
-                    optionsViewBuilder: (context, onSelected, options) =>
-                        _ChoiceMenu(
-                          name: name,
-                          width: constraints.maxWidth,
-                          options: options,
-                          choosing: _choosing,
-                          onSelected: onSelected,
+                  builder: (context, constraints) => MediaQuery(
+                    data: _screen(context),
+                    child: TapRegion(
+                      // The choices and other text fields are in this group.
+                      groupId: EditableText,
+                      onTapOutside: (event) => _downElsewhere = event,
+                      onTapUpOutside: _onTapElsewhere,
+                      child: RawAutocomplete<String>(
+                        textEditingController: controller,
+                        focusNode: _focus,
+                        optionsBuilder: (value) {
+                          final text = value.text.trim();
+                          return choices.where(
+                            (choice) =>
+                                choice != text &&
+                                (text.isEmpty ||
+                                    choices.contains(text) ||
+                                    choice.contains(text)),
+                          );
+                        },
+                        fieldViewBuilder: (_, _, _, onChoose) => Focus(
+                          canRequestFocus: false,
+                          skipTraversal: true,
+                          onKeyEvent: _onKey,
+                          child: _field(onChoose: onChoose),
                         ),
+                        optionsViewBuilder: (context, onSelected, options) =>
+                            _ChoiceMenu(
+                              name: name,
+                              width: constraints.maxWidth,
+                              options: options,
+                              choosing: _choosing,
+                              onSelected: onSelected,
+                              onClose: _close,
+                            ),
+                      ),
+                    ),
                   ),
                 ),
         ),
@@ -424,6 +496,7 @@ class _ChoiceMenu extends StatelessWidget {
   final Iterable<String> options;
   final ValueListenable<bool> choosing;
   final ValueChanged<String> onSelected;
+  final VoidCallback onClose;
 
   const _ChoiceMenu({
     required this.name,
@@ -431,6 +504,7 @@ class _ChoiceMenu extends StatelessWidget {
     required this.options,
     required this.choosing,
     required this.onSelected,
+    required this.onClose,
   });
 
   @override
@@ -510,6 +584,29 @@ class _ChoiceMenu extends StatelessWidget {
                           ),
                         ),
                       ),
+                    InkWell(
+                      borderRadius: AppUiRadius.brInput,
+                      onTap: onClose,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: AppUiSize.minTap,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 5,
+                            children: [
+                              UiIcon(UiIconName.close, size: 16, color: c.mute),
+                              Text(
+                                '收起',
+                                style: AppUiType.body(c, color: c.mute),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
