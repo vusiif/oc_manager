@@ -187,6 +187,12 @@ class ImageStorageService {
     return _resolveWithinBase(storedPath, base.path);
   }
 
+  /// Like [resolveImageFile], but at once, so that a picture already in memory
+  /// can be shown in the first frame. Null as well when the base directory is
+  /// not known yet: ask [resolveImageFile] then.
+  File? resolveImageFileNow(String? storedPath) =>
+      tryResolveSync(storedPath, _baseDir?.path);
+
   /// Synchronously checks if a path exists strictly within the sandbox (fast fallback).
   /// Requires [baseDirPath] to verify the sandbox boundary.
   static File? tryResolveSync(String? storedPath, String? baseDirPath) {
