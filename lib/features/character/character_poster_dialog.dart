@@ -415,6 +415,7 @@ class _PosterPreviewCard extends StatelessWidget {
             child: CharacterPortraitImage(
               avatarPath: imagePath,
               borderRadius: 0,
+              fullSize: true,
             ),
           ),
           Padding(

@@ -10,8 +10,20 @@ import '../../../core/design/ui/ui.dart';
 const double kGraphEdgeLabelMinScale = 0.75;
 const double kGraphNameMinScale = 0.45;
 
+/// From this zoom level on, the text on the lines is shown in full and in front
+/// of the pictures. Below it, long text is cut so that it hides nobody.
+const double kGraphFullLabelMinScale = 1.3;
+
 const double _kMaxScale = 2.5;
 const double _kButtonsWidth = 60;
+
+class _PlacedLabel {
+  final GraphViewEdge edge;
+  final String text;
+  final Rect rect;
+
+  const _PlacedLabel(this.edge, this.text, this.rect);
+}
 
 class GraphViewNode {
   final String id;
@@ -35,11 +47,15 @@ class GraphViewEdge {
   final String label;
   final bool dashed;
 
+  /// Called when the text on the line is tapped.
+  final VoidCallback? onTap;
+
   const GraphViewEdge({
     required this.fromId,
     required this.toId,
     this.label = '',
     this.dashed = false,
+    this.onTap,
   });
 }
 
@@ -110,6 +126,7 @@ class _GraphViewportState extends State<GraphViewport>
   bool _focused = false;
   bool _showNames = true;
   bool _showEdgeLabels = true;
+  bool _fullEdgeLabels = false;
   String? _markedId;
 
   @override
@@ -196,6 +213,7 @@ class _GraphViewportState extends State<GraphViewport>
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     _showNames = _scale >= kGraphNameMinScale;
     _showEdgeLabels = _scale >= kGraphEdgeLabelMinScale;
+    _fullEdgeLabels = _scale >= kGraphFullLabelMinScale;
   }
 
   void _onViewChanged() {
@@ -203,10 +221,14 @@ class _GraphViewportState extends State<GraphViewport>
     _keepInSight();
     final names = _scale >= kGraphNameMinScale;
     final labels = _scale >= kGraphEdgeLabelMinScale;
-    if (names != _showNames || labels != _showEdgeLabels) {
+    final fullLabels = _scale >= kGraphFullLabelMinScale;
+    if (names != _showNames ||
+        labels != _showEdgeLabels ||
+        fullLabels != _fullEdgeLabels) {
       setState(() {
         _showNames = names;
         _showEdgeLabels = labels;
+        _fullEdgeLabels = fullLabels;
       });
     }
   }
@@ -412,6 +434,11 @@ class _GraphViewportState extends State<GraphViewport>
       for (final e in widget.edges)
         if (positions.containsKey(e.fromId) && positions.containsKey(e.toId)) e,
     ];
+    final labels = [
+      if (_showEdgeLabels)
+        for (final label in _placeLabels(c, edges, nodes))
+          _buildEdgeLabel(c, label),
+    ];
     return SizedBox.fromSize(
       size: layout.size,
       child: Stack(
@@ -426,16 +453,10 @@ class _GraphViewportState extends State<GraphViewport>
               ),
             ),
           ),
-          if (_showEdgeLabels)
-            for (final e in edges)
-              if (e.label.trim().isNotEmpty)
-                _buildEdgeLabel(
-                  c,
-                  (positions[e.fromId]! + positions[e.toId]!) / 2,
-                  e.label.trim(),
-                ),
+          if (!_fullEdgeLabels) ...labels,
           for (final n in nodes)
             _buildNode(c, n, positions[n.id]!, layout.diameter),
+          if (_fullEdgeLabels) ...labels,
         ],
       ),
     );
@@ -501,25 +522,137 @@ class _GraphViewportState extends State<GraphViewport>
     );
   }
 
-  Widget _buildEdgeLabel(AppUiColors c, Offset mid, String label) {
+  /// Finds a place for the text of every line: on the line, inside the canvas
+  /// and, where possible, clear of people and of other text.
+  List<_PlacedLabel> _placeLabels(
+    AppUiColors c,
+    List<GraphViewEdge> edges,
+    List<GraphViewNode> nodes,
+  ) {
+    final layout = _layout!;
+    final scaler = MediaQuery.textScalerOf(context);
+    final grow = (scaler.scale(13) / 13).clamp(1.0, 1.5);
+    final canvas = (Offset.zero & layout.size).deflate(4);
+    final taken = [
+      for (final n in nodes)
+        Rect.fromLTWH(
+          layout.positions[n.id]!.dx - layout.diameter / 2,
+          layout.positions[n.id]!.dy - layout.diameter / 2,
+          layout.diameter,
+          layout.diameter + 6 + scaler.scale(24),
+        ),
+    ];
+    final painter = TextPainter(
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      ellipsis: _fullEdgeLabels ? null : '…',
+    );
+    final placed = <_PlacedLabel>[];
+
+    for (final e in edges) {
+      final text = e.label.trim().replaceAll(RegExp(r'\s+'), ' ');
+      if (text.isEmpty) continue;
+      final from = layout.positions[e.fromId]!;
+      final gap = layout.positions[e.toId]! - from;
+
+      // Two people side by side leave only the space between their pictures.
+      final sideBySide = gap.dy.abs() < layout.diameter + 48;
+      final room = _fullEdgeLabels
+          ? 152.0 * grow
+          : sideBySide
+          ? (gap.dx.abs() - layout.diameter - 24).clamp(88.0, 150.0 * grow)
+          : 112.0 * grow;
+      painter
+        ..text = TextSpan(
+          text: text,
+          style: AppUiType.caption(c, color: c.ink),
+        )
+        ..maxLines = 1
+        ..layout();
+      final full = painter.width;
+      if (full > room) {
+        // Lines of about the same length, not one character left over.
+        final lines = math.max(2, (full / room).ceil());
+        painter
+          ..maxLines = _fullEdgeLabels ? null : 2
+          ..layout(
+            maxWidth: math.min(room, full / lines + scaler.scale(13) * 1.2),
+          );
+      }
+      final size = Size(painter.width.ceilToDouble() + 18, painter.height + 4);
+
+      Rect? best;
+      var bestOverlap = double.infinity;
+      for (final at in const [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) {
+        final center = from + gap * at;
+        final rect = Rect.fromCenter(
+          center: Offset(
+            _within(center.dx, size.width, canvas.left, canvas.right),
+            _within(center.dy, size.height, canvas.top, canvas.bottom),
+          ),
+          width: size.width,
+          height: size.height,
+        );
+        var overlap = 0.0;
+        for (final other in taken) {
+          final shared = rect.intersect(other);
+          if (shared.width > 0 && shared.height > 0) {
+            overlap += shared.width * shared.height;
+          }
+        }
+        if (overlap < bestOverlap) {
+          best = rect;
+          bestOverlap = overlap;
+        }
+        if (overlap == 0) break;
+      }
+      taken.add(best!.inflate(2));
+      placed.add(_PlacedLabel(e, text, best));
+    }
+    painter.dispose();
+    return placed;
+  }
+
+  static double _within(double center, double extent, double min, double max) =>
+      extent >= max - min
+      ? (min + max) / 2
+      : center.clamp(min + extent / 2, max - extent / 2);
+
+  Widget _buildEdgeLabel(AppUiColors c, _PlacedLabel label) {
+    final onTap = label.edge.onTap;
+    // Easier to hit. People in front of it still come first.
+    final around = _fullEdgeLabels ? 0.0 : 8.0;
     return Positioned(
-      left: mid.dx - 44,
-      top: mid.dy - 12,
-      width: 88,
+      left: label.rect.left,
+      top: label.rect.top - around,
+      width: label.rect.width,
       child: IgnorePointer(
-        child: Center(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: c.card,
-              borderRadius: BorderRadius.circular(10),
-            ),
+        ignoring: onTap == null,
+        child: Semantics(
+          button: onTap != null,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: Text(
-                label,
-                style: AppUiType.caption(c, color: c.ink),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              padding: EdgeInsets.symmetric(vertical: around),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: c.card,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    label.text,
+                    style: AppUiType.caption(c, color: c.ink),
+                    textAlign: TextAlign.center,
+                    maxLines: _fullEdgeLabels ? null : 2,
+                    overflow: _fullEdgeLabels ? null : TextOverflow.ellipsis,
+                  ),
+                ),
               ),
             ),
           ),

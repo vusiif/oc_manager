@@ -169,6 +169,10 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
 
     final filtered = _cachedFiltered;
     final pageItems = _pageSlice(filtered);
+    final hasPages = filtered.length > _pageSize;
+    // On a phone the "新建人物" button floats over the bottom of the page, so
+    // the paging ends the list, which leaves room for that button.
+    final pagerInList = hasPages && !isWide;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -192,30 +196,31 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
                         child: ListView.builder(
                           controller: _verticalScroll,
                           padding: EdgeInsets.only(bottom: isWide ? 32 : 96),
-                          itemCount: pageItems.length,
-                          itemBuilder: (context, index) => _TableCharacterRow(
-                            character: pageItems[index],
-                            role: meta.roleOf(pageItems[index].id),
-                            groupNames: meta.groupNamesOf(
-                              pageItems[index].id,
-                              groupsById,
-                            ),
-                            tags: meta.tagsOf(pageItems[index].id),
-                            groups: groups,
-                            isWide: isWide,
-                            isLocked: isLocked,
-                            onSelect: () => widget.onCharacterSelected?.call(
-                              pageItems[index].id,
-                            ),
-                          ),
+                          itemCount: pageItems.length + (pagerInList ? 1 : 0),
+                          itemBuilder: (context, index) =>
+                              index == pageItems.length
+                              ? _buildListPager(c, filtered.length)
+                              : _TableCharacterRow(
+                                  character: pageItems[index],
+                                  role: meta.roleOf(pageItems[index].id),
+                                  groupNames: meta.groupNamesOf(
+                                    pageItems[index].id,
+                                    groupsById,
+                                  ),
+                                  tags: meta.tagsOf(pageItems[index].id),
+                                  groups: groups,
+                                  isWide: isWide,
+                                  isLocked: isLocked,
+                                  onSelect: () => widget.onCharacterSelected
+                                      ?.call(pageItems[index].id),
+                                ),
                         ),
                       ),
                     ],
                   ),
                 ),
         ),
-        if (filtered.length > _pageSize)
-          _buildPaginationBar(c, pad, filtered.length),
+        if (hasPages && isWide) _buildPaginationBar(c, pad, filtered.length),
       ],
     );
   }
@@ -365,8 +370,18 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
     );
   }
 
+  Widget _buildListPager(AppUiColors c, int totalCount) => Padding(
+    padding: const EdgeInsets.only(top: AppUiSpace.s16),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppUiSpace.s8,
+      runSpacing: AppUiSpace.s8,
+      children: [_pageText(c, totalCount), _pageButtons(totalCount)],
+    ),
+  );
+
   Widget _buildPaginationBar(AppUiColors c, double pad, int totalCount) {
-    final totalPages = (totalCount / _pageSize).ceil();
     return Container(
       decoration: BoxDecoration(
         color: c.bg,
@@ -375,39 +390,40 @@ class _WorldTableViewState extends ConsumerState<WorldTableView> {
       padding: EdgeInsets.symmetric(horizontal: pad, vertical: AppUiSpace.s8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            '第 ${_currentPage + 1} / $totalPages 页 · 共 $totalCount 条',
-            style: AppUiType.caption(c),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Tooltip(
-                message: '上一页',
-                child: UiButton.quiet(
-                  label: '上一页',
-                  onPressed: _currentPage > 0
-                      ? () => _setPage(_currentPage - 1)
-                      : null,
-                ),
-              ),
-              const SizedBox(width: AppUiSpace.s8),
-              Tooltip(
-                message: '下一页',
-                child: UiButton.quiet(
-                  label: '下一页',
-                  onPressed: _currentPage + 1 < totalPages
-                      ? () => _setPage(_currentPage + 1)
-                      : null,
-                ),
-              ),
-            ],
-          ),
-        ],
+        children: [_pageText(c, totalCount), _pageButtons(totalCount)],
       ),
     );
   }
+
+  int _pageCount(int totalCount) => (totalCount / _pageSize).ceil();
+
+  Widget _pageText(AppUiColors c, int totalCount) => Text(
+    '第 ${_currentPage + 1} / ${_pageCount(totalCount)} 页 · 共 $totalCount 条',
+    style: AppUiType.caption(c),
+  );
+
+  Widget _pageButtons(int totalCount) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Tooltip(
+        message: '上一页',
+        child: UiButton.quiet(
+          label: '上一页',
+          onPressed: _currentPage > 0 ? () => _setPage(_currentPage - 1) : null,
+        ),
+      ),
+      const SizedBox(width: AppUiSpace.s8),
+      Tooltip(
+        message: '下一页',
+        child: UiButton.quiet(
+          label: '下一页',
+          onPressed: _currentPage + 1 < _pageCount(totalCount)
+              ? () => _setPage(_currentPage + 1)
+              : null,
+        ),
+      ),
+    ],
+  );
 }
 
 class _TableCharacterRow extends ConsumerStatefulWidget {

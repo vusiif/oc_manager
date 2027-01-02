@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../character/character_dialogs.dart';
 import '../../core/constants/character_status.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
@@ -167,6 +168,56 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
       final msg = e is WorldLockedException ? e.toString() : '删除画布失败：$e';
       showUiToast(context, msg);
     }
+  }
+
+  /// Everything about one line of the graph, which has little room for text.
+  Future<void> _showRelation(Relation r, List<Character> characters) async {
+    String nameOf(int id) =>
+        characters.where((ch) => ch.id == id).firstOrNull?.name ?? '';
+    final note = r.note?.trim() ?? '';
+    final edit = await showUiDialog<bool>(
+      context: context,
+      builder: (dialogCtx) {
+        final c = dialogCtx.uiColors;
+        return UiDialog(
+          title:
+              '${nameOf(r.fromCharacterId)} ${r.isBidirectional ? '和' : '→'} '
+              '${nameOf(r.toCharacterId)}',
+          mini: true,
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(r.relationType, style: AppUiType.body(c, color: c.mute)),
+              if (note.isNotEmpty) ...[
+                const SizedBox(height: AppUiSpace.s8),
+                SelectableText(note, style: AppUiType.body(c)),
+              ],
+            ],
+          ),
+          actions: [
+            UiButton.quiet(
+              label: '关闭',
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+            ),
+            if (!widget.isLocked)
+              UiButton.primary(
+                label: '编辑',
+                onPressed: () => Navigator.of(dialogCtx).pop(true),
+              ),
+          ],
+        );
+      },
+    );
+    if (edit != true || !mounted) return;
+    await showCharacterRelationDialog(
+      context: context,
+      ref: ref,
+      worldId: widget.worldId,
+      characterId: r.fromCharacterId,
+      existing: r,
+      ownerName: nameOf(r.fromCharacterId),
+    );
   }
 
   UiMenuItem _hideDraftsItem() {
@@ -482,6 +533,7 @@ class _WorldRelationTabViewState extends ConsumerState<WorldRelationTabView> {
         canvasId: activeCanvas?.id,
         isFamilyTree: isTree,
         onOpenCharacter: widget.onOpenCharacter,
+        onOpenRelation: (r) => _showRelation(r, characters),
       ),
       below: [
         if (isTree) ...[
@@ -504,6 +556,7 @@ class _ReadOnlyGraphSurface extends StatelessWidget {
   /// people who are not on it.
   final bool hasHidden;
   final ValueChanged<int>? onOpenCharacter;
+  final ValueChanged<Relation> onOpenRelation;
 
   /// Up to this many people are arranged within the visible area.
   static const _maxPeopleInView = 10;
@@ -517,6 +570,7 @@ class _ReadOnlyGraphSurface extends StatelessWidget {
     this.canvasId,
     this.hasHidden = false,
     this.onOpenCharacter,
+    required this.onOpenRelation,
   });
 
   @override
@@ -586,6 +640,7 @@ class _ReadOnlyGraphSurface extends StatelessWidget {
                 ? r.note!.trim()
                 : r.relationType,
             dashed: _isDashed(r),
+            onTap: () => onOpenRelation(r),
           ),
       ],
       layoutKey: [

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/character_status.dart';
+import '../../core/design/components/cover_file_image.dart';
 import '../../core/design/ui/ui.dart';
 import '../../core/services/world_lock_guard.dart';
 import '../../core/storage/image_storage_service.dart';
@@ -502,11 +503,15 @@ Future<void> showCharacterStatusDialog({
 
 /// Renders a character portrait image (when stored in sandbox) or the 3.0 grey
 /// portrait placeholder (`UiPortraitPlaceholder`).
-class CharacterPortraitImage extends StatelessWidget {
+class CharacterPortraitImage extends StatefulWidget {
   final String? avatarPath;
   final double borderRadius;
   final double? width;
   final double? height;
+
+  /// Keeps every pixel of the picture, for exports larger than the screen.
+  /// Otherwise it is decoded at the size it is shown at.
+  final bool fullSize;
 
   const CharacterPortraitImage({
     super.key,
@@ -514,48 +519,103 @@ class CharacterPortraitImage extends StatelessWidget {
     this.borderRadius = AppUiRadius.card,
     this.width,
     this.height,
+    this.fullSize = false,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final path = avatarPath;
-    if (path == null || path.trim().isEmpty) {
-      return UiPortraitPlaceholder(
-        width: width,
-        height: height,
-        borderRadius: borderRadius,
-      );
-    }
+  State<CharacterPortraitImage> createState() => _CharacterPortraitImageState();
+}
 
-    return FutureBuilder<File?>(
-      future: ImageStorageService.instance.resolveImageFile(path),
-      builder: (context, snapshot) {
-        final file = snapshot.data;
-        if (file == null) {
-          return UiPortraitPlaceholder(
-            width: width,
-            height: height,
-            borderRadius: borderRadius,
-          );
-        }
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(borderRadius),
-          child: SizedBox(
-            width: width,
-            height: height,
-            child: Image.file(
-              file,
-              fit: BoxFit.cover,
-              alignment: Alignment.topCenter,
-              errorBuilder: (_, _, _) => UiPortraitPlaceholder(
-                width: width,
-                height: height,
-                borderRadius: borderRadius,
+class _CharacterPortraitImageState extends State<CharacterPortraitImage> {
+  /// Files up to this size are decoded in a few milliseconds. The avatars drawn
+  /// by the app take about 40 KB.
+  static const _quickBytes = 512 * 1024;
+
+  File? _file;
+  bool _quick = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant CharacterPortraitImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.avatarPath != widget.avatarPath) _file = null;
+    if (_file == null) _resolve();
+  }
+
+  Future<void> _resolve() async {
+    final path = widget.avatarPath;
+    if (path == null || path.trim().isEmpty) return;
+    final now = ImageStorageService.instance.resolveImageFileNow(path);
+    if (now != null) return _use(now);
+    final file = await ImageStorageService.instance.resolveImageFile(path);
+    if (file == null || !mounted || widget.avatarPath != path) return;
+    setState(() => _use(file));
+  }
+
+  void _use(File file) {
+    _file = file;
+    try {
+      _quick = file.lengthSync() <= _quickBytes;
+    } on FileSystemException {
+      _quick = false;
+    }
+  }
+
+  Widget _placeholder() => UiPortraitPlaceholder(
+    width: widget.width,
+    height: widget.height,
+    borderRadius: widget.borderRadius,
+  );
+
+  /// In steps, so that resizing a window does not decode again all the time.
+  static int _pixels(double size) => (size / 32).ceil() * 32;
+
+  Widget _image(File file, ImageProvider provider) {
+    // [Image] waits while a list is flung, which shows as gaps. That is right
+    // for large photos only: many of them would pile up.
+    if (_quick) provider.resolve(createLocalImageConfiguration(context));
+    return Image(
+      // The old size stays until the new one is ready, but never the picture of
+      // somebody else.
+      key: ValueKey(file.path),
+      gaplessPlayback: true,
+      image: provider,
+      fit: BoxFit.cover,
+      alignment: Alignment.topCenter,
+      errorBuilder: (_, _, _) => _placeholder(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final file = _file;
+    if (file == null) return _placeholder();
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(widget.borderRadius),
+      child: SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: widget.fullSize
+            ? _image(file, FileImage(file))
+            : LayoutBuilder(
+                builder: (context, constraints) => _image(
+                  file,
+                  constraints.hasBoundedWidth && constraints.hasBoundedHeight
+                      ? CoverFileImage(
+                          file,
+                          width: _pixels(constraints.maxWidth * ratio),
+                          height: _pixels(constraints.maxHeight * ratio),
+                        )
+                      : FileImage(file),
+                ),
               ),
-            ),
-          ),
-        );
-      },
+      ),
     );
   }
 }

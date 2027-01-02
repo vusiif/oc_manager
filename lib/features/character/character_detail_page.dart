@@ -2307,12 +2307,7 @@ class _RelationsReadGrid extends StatelessWidget {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    Text(
-                                      sub,
-                                      style: AppUiType.caption(c),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                                    Text(sub, style: AppUiType.caption(c)),
                                   ],
                                 ),
                               ),

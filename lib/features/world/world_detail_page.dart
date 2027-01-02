@@ -652,6 +652,8 @@ class _WorldDetailPageState extends ConsumerState<WorldDetailPage> {
             pad,
             isWide ? 48 : 96,
           ),
+          // Loads the pictures before they scroll into view.
+          scrollCacheExtent: const ScrollCacheExtent.viewport(2),
           itemCount: rowCount,
           itemBuilder: (context, rowIndex) {
             final start = rowIndex * cols;
