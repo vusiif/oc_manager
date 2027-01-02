@@ -944,6 +944,16 @@ class _MainShellState extends ConsumerState<MainShell> implements ShellHost {
           autofocus: true,
           child: Scaffold(
             backgroundColor: c.bg,
+            // Placed by the Scaffold, so that toasts stay clear of both.
+            floatingActionButton: narrowFab,
+            floatingActionButtonAnimator:
+                FloatingActionButtonAnimator.noAnimation,
+            bottomNavigationBar: showBottomNav
+                ? AppShellBottomNav(
+                    activeTab: _activeTab,
+                    onSelectTab: _selectTab,
+                  )
+                : null,
             body: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -975,28 +985,11 @@ class _MainShellState extends ConsumerState<MainShell> implements ShellHost {
                           onUnlock: () => _toggleWorldLock(world),
                         ),
                       Expanded(
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: _buildBody(
-                                worldAsync: worldAsync,
-                                isLocked: isLocked,
-                              ),
-                            ),
-                            if (narrowFab != null)
-                              Positioned(
-                                right: AppUiSize.pagePadNarrow,
-                                bottom: AppUiSize.pagePadNarrow,
-                                child: narrowFab,
-                              ),
-                          ],
+                        child: _buildBody(
+                          worldAsync: worldAsync,
+                          isLocked: isLocked,
                         ),
                       ),
-                      if (showBottomNav)
-                        AppShellBottomNav(
-                          activeTab: _activeTab,
-                          onSelectTab: _selectTab,
-                        ),
                     ],
                   ),
                 ),

@@ -124,6 +124,8 @@ void showUiToastOn(
       behavior: SnackBarBehavior.floating,
       elevation: 0,
       backgroundColor: Colors.transparent,
+      // Without the outline of the theme, which is as wide as the page.
+      shape: const RoundedRectangleBorder(),
       padding: EdgeInsets.zero,
       duration:
           duration ?? Duration(milliseconds: onAction != null ? 5000 : 2600),
