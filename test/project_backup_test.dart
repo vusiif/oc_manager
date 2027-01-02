@@ -728,8 +728,7 @@ void main() {
         final kept = Directory(p.join(docs.path, keptDir));
         if (kept.existsSync()) kept.deleteSync(recursive: true);
         final baseDir = await ImageStorageService.instance.getBaseDir();
-        baseDir.deleteSync(recursive: true);
-        baseDir.createSync(recursive: true);
+        await emptyDir(baseDir);
       });
 
       Future<String> makeBundle(String worldName) async {
